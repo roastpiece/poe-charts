@@ -1562,6 +1562,9 @@
 
 	input,
 	select {
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
 		background: #0f172a;
 		color: #e2e8f0;
 		border: 1px solid #334155;
