@@ -10,6 +10,12 @@
 		type ISeriesApi,
 		type UTCTimestamp
 	} from 'lightweight-charts';
+	import {
+		DrawingManager,
+		getToolRegistry,
+		type DrawingToolDefinition,
+		type SerializedDrawing
+	} from 'lightweight-charts-drawing';
 
 	type MarketValues = {
 		lowest_ratio: Record<string, number>;
@@ -115,6 +121,7 @@
 	let priceChart: IChartApi | null = null;
 	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
 	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
+	let drawingManager: DrawingManager | null = null;
 	const indicatorSeries = new Map<number, ISeriesApi<'Line'>>();
 
 	let league = $state('Allflame');
@@ -145,6 +152,10 @@
 	let nextIndicatorId = 1;
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
 	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
+	let drawingToolOptions = $state<DrawingToolDefinition[]>([]);
+	let activeDrawingTool = $state('');
+	let drawingDataText = $state('');
+	let drawingStatus = $state('');
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
@@ -198,6 +209,8 @@
 		'#14b8a6'
 	];
 
+	const TOOL_NAME_EXCLUDES = new Set(['Select']);
+
 	let activeBaseCurrency = '';
 	let activeQuoteCurrency = '';
 	let autoPairReversed = $state(false);
@@ -210,6 +223,49 @@
 	const inFlightRanges = new Set<string>();
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
+
+	const setDrawingTool = (nextTool: string) => {
+		activeDrawingTool = nextTool;
+		drawingManager?.setActiveTool(nextTool || null);
+		drawingStatus = nextTool ? `Tool active: ${nextTool}` : 'Drawing tool disabled';
+	};
+
+	const clearDrawings = () => {
+		if (!drawingManager) return;
+		drawingManager.clearAll();
+		drawingStatus = 'All drawings cleared';
+	};
+
+	const exportDrawings = () => {
+		if (!drawingManager) return;
+		const drawings = drawingManager.exportDrawings();
+		drawingDataText = JSON.stringify(drawings, null, 2);
+		drawingStatus = `Exported ${drawings.length} drawing${drawings.length === 1 ? '' : 's'}`;
+	};
+
+	const importDrawings = () => {
+		if (!drawingManager) return;
+		if (!drawingDataText.trim()) {
+			drawingStatus = 'Paste drawing JSON before importing';
+			return;
+		}
+
+		try {
+			const parsed = JSON.parse(drawingDataText) as SerializedDrawing[];
+			if (!Array.isArray(parsed)) {
+				drawingStatus = 'Drawing JSON must be an array';
+				return;
+			}
+
+			const registry = getToolRegistry();
+			drawingManager.importDrawings(parsed, (type, data) => {
+				return registry.createDrawing(type, data.id, data.anchors, data.style, data.options);
+			});
+			drawingStatus = `Imported ${parsed.length} drawing${parsed.length === 1 ? '' : 's'}`;
+		} catch {
+			drawingStatus = 'Invalid drawing JSON';
+		}
+	};
 
 	const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
 		const seen = new Set<string>();
@@ -1161,6 +1217,13 @@
 			borderVisible: false
 		});
 
+		drawingManager = new DrawingManager();
+		drawingManager.attach(priceChart, priceSeries, priceChartContainer);
+		drawingToolOptions = getToolRegistry()
+			.getAll()
+			.filter((tool) => !TOOL_NAME_EXCLUDES.has(tool.name))
+			.sort((a, b) => a.name.localeCompare(b.name));
+
 		volumeSeries = priceChart.addSeries(
 			HistogramSeries,
 			{
@@ -1209,6 +1272,8 @@
 		return () => {
 			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
 			resizeObserver.disconnect();
+			drawingManager?.detach();
+			drawingManager = null;
 			clearIndicatorSeries();
 			priceChart?.remove();
 			priceChart = null;
@@ -1369,6 +1434,33 @@
 			</select>
 			<button type="button" class="indicator-add-button" onclick={() => addIndicator()}>+ Add</button>
 		</div>
+
+		<div class="indicator-toolbar-main drawing-toolbar-main">
+			<span class="toolbar-label">Draw</span>
+			<select
+				class="indicator-select"
+				value={activeDrawingTool}
+				onchange={(event) => setDrawingTool((event.currentTarget as HTMLSelectElement).value)}
+			>
+				<option value="">None</option>
+				{#each drawingToolOptions as tool}
+					<option value={tool.type}>{tool.name}</option>
+				{/each}
+			</select>
+			<button type="button" class="indicator-add-button" onclick={() => clearDrawings()}>Clear</button>
+			<button type="button" class="indicator-add-button" onclick={() => exportDrawings()}>Export</button>
+			<button type="button" class="indicator-add-button" onclick={() => importDrawings()}>Import</button>
+		</div>
+
+		<textarea
+			class="drawing-json"
+			bind:value={drawingDataText}
+			placeholder="Drawing JSON for export/import"
+			spellcheck="false"
+		></textarea>
+		{#if drawingStatus}
+			<p class="viz-note drawing-status">{drawingStatus}</p>
+		{/if}
 
 		{#if indicatorConfigs.length > 0}
 			<div class="indicator-chip-row">
@@ -1669,6 +1761,29 @@
 		background: #0ea5e9;
 	}
 
+	.drawing-toolbar-main .indicator-add-button {
+		margin-left: 0;
+	}
+
+	.drawing-json {
+		width: 100%;
+		min-height: 6rem;
+		max-height: 12rem;
+		resize: vertical;
+		border: 1px solid #334155;
+		border-radius: 0.5rem;
+		background: #0a1020;
+		color: #dbeafe;
+		padding: 0.5rem 0.6rem;
+		font-size: 0.78rem;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+			'Courier New', monospace;
+	}
+
+	.drawing-status {
+		margin: 0.1rem 0 0;
+	}
+
 	.indicator-chip-row {
 		display: flex;
 		flex-wrap: wrap;
@@ -1777,6 +1892,10 @@
 			margin-left: 0;
 		}
 
+		.drawing-toolbar-main {
+			gap: 0.4rem;
+		}
+
 		.indicator-settings-grid {
 			grid-template-columns: 1fr 1fr;
 		}
@@ -1800,6 +1919,10 @@
 		.indicator-placement,
 		.indicator-add-button {
 			width: 100%;
+		}
+
+		.drawing-json {
+			min-height: 5.2rem;
 		}
 
 		.indicator-chip {
