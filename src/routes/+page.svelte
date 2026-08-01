@@ -40,6 +40,7 @@
 	type OptionsResult = {
 		leagues: string[];
 		league: string;
+		marketOptions?: Array<{ value: string; label: string }>;
 		marketFiles: string[];
 		error?: string;
 	};
@@ -56,7 +57,7 @@
 	let error = $state('');
 	let optionError = $state('');
 	let leagueOptions = $state<string[]>([]);
-	let marketFileOptions = $state<string[]>([]);
+	let marketFileOptions = $state<Array<{ value: string; label: string }>>([]);
 
 	const getMidRatio = (entry: MarketSeriesEntry, baseCurrency: string): number | null => {
 		const low = entry.lowest_ratio?.[baseCurrency];
@@ -141,10 +142,13 @@
 
 		leagueOptions = payload.leagues;
 		league = payload.league;
-		marketFileOptions = payload.marketFiles;
+		marketFileOptions =
+			payload.marketOptions && payload.marketOptions.length > 0
+				? payload.marketOptions
+				: payload.marketFiles.map((entry) => ({ value: entry, label: entry }));
 
-		if (!marketFileOptions.includes(marketFile)) {
-			marketFile = marketFileOptions[0] ?? '';
+		if (!marketFileOptions.some((entry) => entry.value === marketFile)) {
+			marketFile = marketFileOptions[0]?.value ?? '';
 		}
 
 		loadingOptions = false;
@@ -235,7 +239,7 @@
 			Market Pair
 			<select bind:value={marketFile} disabled={loadingOptions || marketFileOptions.length === 0}>
 				{#each marketFileOptions as option}
-					<option value={option}>{option}</option>
+					<option value={option.value}>{option.label}</option>
 				{/each}
 			</select>
 		</label>
