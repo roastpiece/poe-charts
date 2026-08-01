@@ -15,6 +15,19 @@ type MarketOption = {
 	label: string;
 };
 
+type CurrencyOption = {
+	key: string;
+	path: string;
+	label: string;
+};
+
+type MarketPairOption = {
+	value: string;
+	label: string;
+	base: CurrencyOption;
+	quote: CurrencyOption;
+};
+
 let baseItemsByPathLowerCache: Map<string, string> | null = null;
 
 const getBaseItemsByPathLower = async (): Promise<Map<string, string>> => {
@@ -63,6 +76,38 @@ const toMarketOption = (marketFile: string, baseItemsByPathLower: Map<string, st
 	};
 };
 
+const toMarketPairOption = (
+	marketFile: string,
+	baseItemsByPathLower: Map<string, string>
+): MarketPairOption | null => {
+	const separatorIndex = marketFile.indexOf('-');
+	if (separatorIndex <= 0 || separatorIndex >= marketFile.length - 1) return null;
+
+	const leftKey = marketFile.slice(0, separatorIndex);
+	const rightKey = marketFile.slice(separatorIndex + 1);
+
+	const leftPath = decodeMarketPart(leftKey);
+	const rightPath = decodeMarketPart(rightKey);
+
+	const leftName = baseItemsByPathLower.get(leftPath.toLowerCase()) ?? getFallbackName(leftPath);
+	const rightName = baseItemsByPathLower.get(rightPath.toLowerCase()) ?? getFallbackName(rightPath);
+
+	return {
+		value: marketFile,
+		label: `${leftName} / ${rightName}`,
+		base: {
+			key: leftKey,
+			path: leftPath,
+			label: leftName
+		},
+		quote: {
+			key: rightKey,
+			path: rightPath,
+			label: rightName
+		}
+	};
+};
+
 const isDirectory = async (targetPath: string): Promise<boolean> => {
 	try {
 		const stat = await fs.stat(targetPath);
@@ -103,11 +148,16 @@ export const GET: RequestHandler = async ({ url }) => {
 		.sort((a, b) => a.localeCompare(b));
 	const baseItemsByPathLower = await getBaseItemsByPathLower();
 	const marketOptions = marketFiles.map((marketFile) => toMarketOption(marketFile, baseItemsByPathLower));
+	const marketPairs = marketFiles
+		.map((marketFile) => toMarketPairOption(marketFile, baseItemsByPathLower))
+		.filter((entry): entry is MarketPairOption => entry !== null)
+		.sort((a, b) => a.label.localeCompare(b.label));
 
 	return json({
 		leagues,
 		league: activeLeague,
 		marketFiles,
-		marketOptions
+		marketOptions,
+		marketPairs
 	});
 };

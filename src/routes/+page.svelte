@@ -40,24 +40,117 @@
 	type OptionsResult = {
 		leagues: string[];
 		league: string;
-		marketOptions?: Array<{ value: string; label: string }>;
+		marketPairs?: Array<{
+			value: string;
+			label: string;
+			base: { key: string; path: string; label: string };
+			quote: { key: string; path: string; label: string };
+		}>;
 		marketFiles: string[];
 		error?: string;
+	};
+
+	type CurrencyOption = {
+		key: string;
+		path: string;
+		label: string;
+	};
+
+	type MarketPairOption = {
+		value: string;
+		label: string;
+		base: CurrencyOption;
+		quote: CurrencyOption;
 	};
 
 	let chartContainer: HTMLDivElement;
 	let chart: IChartApi | null = null;
 	let series: ISeriesApi<'Area'> | null = null;
 
-	let league = $state('Standard');
-	let marketFile = $state('chaos-divine');
-	let hours = $state(1);
+	let league = $state('Allflame');
+	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
+	let hours = $state(72);
 	let loading = $state(false);
 	let loadingOptions = $state(false);
 	let error = $state('');
 	let optionError = $state('');
 	let leagueOptions = $state<string[]>([]);
-	let marketFileOptions = $state<Array<{ value: string; label: string }>>([]);
+	let marketPairs = $state<MarketPairOption[]>([]);
+	let baseCurrencyOptions = $state<CurrencyOption[]>([]);
+	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
+	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
+	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
+
+	const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
+		const seen = new Set<string>();
+		const result: T[] = [];
+		for (const item of items) {
+			if (seen.has(item.key)) continue;
+			seen.add(item.key);
+			result.push(item);
+		}
+		return result;
+	};
+
+	const getQuoteOptions = (baseKey: string): CurrencyOption[] => {
+		return uniqueByKey(
+			marketPairs
+				.filter((pair) => pair.base.key === baseKey)
+				.map((pair) => pair.quote)
+				.sort((a, b) => a.label.localeCompare(b.label))
+		);
+	};
+
+	const syncPairSelection = () => {
+		if (marketPairs.length === 0) {
+			baseCurrencyOptions = [];
+			quoteCurrencyOptions = [];
+			baseCurrencyKey = '';
+			quoteCurrencyKey = '';
+			marketFile = '';
+			return;
+		}
+
+		baseCurrencyOptions = uniqueByKey(
+			marketPairs.map((pair) => pair.base).sort((a, b) => a.label.localeCompare(b.label))
+		);
+
+		if (!baseCurrencyOptions.some((entry) => entry.key === baseCurrencyKey)) {
+			baseCurrencyKey = baseCurrencyOptions[0]?.key ?? '';
+		}
+
+		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+		if (!quoteCurrencyOptions.some((entry) => entry.key === quoteCurrencyKey)) {
+			quoteCurrencyKey = quoteCurrencyOptions[0]?.key ?? '';
+		}
+
+		const selectedPair = marketPairs.find(
+			(entry) => entry.base.key === baseCurrencyKey && entry.quote.key === quoteCurrencyKey
+		);
+
+		if (!selectedPair) {
+			const firstForBase = marketPairs.find((entry) => entry.base.key === baseCurrencyKey) ?? marketPairs[0];
+			baseCurrencyKey = firstForBase.base.key;
+			quoteCurrencyKey = firstForBase.quote.key;
+			marketFile = firstForBase.value;
+			quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+			return;
+		}
+
+		marketFile = selectedPair.value;
+	};
+
+	const onBaseCurrencyChange = () => {
+		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+		if (!quoteCurrencyOptions.some((entry) => entry.key === quoteCurrencyKey)) {
+			quoteCurrencyKey = quoteCurrencyOptions[0]?.key ?? '';
+		}
+		syncPairSelection();
+	};
+
+	const onQuoteCurrencyChange = () => {
+		syncPairSelection();
+	};
 
 	const getMidRatio = (entry: MarketSeriesEntry, baseCurrency: string): number | null => {
 		const low = entry.lowest_ratio?.[baseCurrency];
@@ -142,14 +235,25 @@
 
 		leagueOptions = payload.leagues;
 		league = payload.league;
-		marketFileOptions =
-			payload.marketOptions && payload.marketOptions.length > 0
-				? payload.marketOptions
-				: payload.marketFiles.map((entry) => ({ value: entry, label: entry }));
-
-		if (!marketFileOptions.some((entry) => entry.value === marketFile)) {
-			marketFile = marketFileOptions[0]?.value ?? '';
+		marketPairs = payload.marketPairs ?? [];
+		if (marketPairs.length === 0) {
+			marketPairs = payload.marketFiles
+				.map((entry) => {
+					const separatorIndex = entry.indexOf('-');
+					if (separatorIndex <= 0 || separatorIndex >= entry.length - 1) return null;
+					const left = entry.slice(0, separatorIndex);
+					const right = entry.slice(separatorIndex + 1);
+					return {
+						value: entry,
+						label: entry,
+						base: { key: left, path: left.replaceAll('_', '/'), label: left },
+						quote: { key: right, path: right.replaceAll('_', '/'), label: right }
+					};
+				})
+				.filter((entry): entry is MarketPairOption => entry !== null);
 		}
+
+		syncPairSelection();
 
 		loadingOptions = false;
 		return true;
@@ -199,7 +303,7 @@
 		chart.applyOptions({ width: chartContainer.clientWidth });
 
 		void (async () => {
-			const loaded = await loadOptions();
+			const loaded = await loadOptions(league);
 			if (!loaded || !marketFile) return;
 			await loadData();
 		})();
@@ -236,10 +340,27 @@
 		</label>
 
 		<label>
-			Market Pair
-			<select bind:value={marketFile} disabled={loadingOptions || marketFileOptions.length === 0}>
-				{#each marketFileOptions as option}
-					<option value={option.value}>{option.label}</option>
+			Base Currency
+			<select
+				bind:value={baseCurrencyKey}
+				onchange={() => onBaseCurrencyChange()}
+				disabled={loadingOptions || baseCurrencyOptions.length === 0}
+			>
+				{#each baseCurrencyOptions as option}
+					<option value={option.key}>{option.label}</option>
+				{/each}
+			</select>
+		</label>
+
+		<label>
+			Quote Currency
+			<select
+				bind:value={quoteCurrencyKey}
+				onchange={() => onQuoteCurrencyChange()}
+				disabled={loadingOptions || quoteCurrencyOptions.length === 0}
+			>
+				{#each quoteCurrencyOptions as option}
+					<option value={option.key}>{option.label}</option>
 				{/each}
 			</select>
 		</label>
@@ -287,7 +408,7 @@
 	.controls {
 		margin: 1.25rem 0;
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 0.75rem;
 		align-items: end;
 	}
