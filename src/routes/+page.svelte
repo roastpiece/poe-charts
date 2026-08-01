@@ -128,10 +128,14 @@
 	let marketPairs = $state<MarketPairOption[]>([]);
 	let baseCurrencyOptions = $state<CurrencyOption[]>([]);
 	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
+	let leagueInput = $state('Allflame');
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
 	let baseCurrencyInput = $state('');
 	let quoteCurrencyInput = $state('');
+	let showLeagueOptions = $state(false);
+	let showBaseOptions = $state(false);
+	let showQuoteOptions = $state(false);
 	let forcePairReverse = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
@@ -211,7 +215,27 @@
 		);
 	};
 
-	const formatCurrencyDisplay = (option: CurrencyOption): string => `${option.label} [${option.key}]`;
+	const formatCurrencyDisplay = (option: CurrencyOption): string => option.label;
+
+	const optionSearchText = (option: CurrencyOption): string => `${option.label} ${option.key}`.toLowerCase();
+
+	const filteredLeagueOptions = (): string[] => {
+		const query = leagueInput.trim().toLowerCase();
+		if (!query) return leagueOptions.slice(0, 100);
+		return leagueOptions.filter((entry) => entry.toLowerCase().includes(query)).slice(0, 100);
+	};
+
+	const filteredBaseCurrencyOptions = (): CurrencyOption[] => {
+		const query = baseCurrencyInput.trim().toLowerCase();
+		if (!query) return baseCurrencyOptions.slice(0, 120);
+		return baseCurrencyOptions.filter((entry) => optionSearchText(entry).includes(query)).slice(0, 120);
+	};
+
+	const filteredQuoteCurrencyOptions = (): CurrencyOption[] => {
+		const query = quoteCurrencyInput.trim().toLowerCase();
+		if (!query) return quoteCurrencyOptions.slice(0, 120);
+		return quoteCurrencyOptions.filter((entry) => optionSearchText(entry).includes(query)).slice(0, 120);
+	};
 
 	const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null => {
 		const normalized = input.trim();
@@ -236,6 +260,7 @@
 
 		baseCurrencyInput = selectedBase ? formatCurrencyDisplay(selectedBase) : baseCurrencyKey;
 		quoteCurrencyInput = selectedQuote ? formatCurrencyDisplay(selectedQuote) : quoteCurrencyKey;
+		leagueInput = league;
 	};
 
 	const syncPairSelection = () => {
@@ -301,6 +326,7 @@
 		}
 
 		baseCurrencyKey = resolvedKey;
+		showBaseOptions = false;
 		onBaseCurrencyChange();
 	};
 
@@ -312,6 +338,49 @@
 		}
 
 		quoteCurrencyKey = resolvedKey;
+		showQuoteOptions = false;
+		onQuoteCurrencyChange();
+	};
+
+	const onLeagueInputChange = async () => {
+		const normalized = leagueInput.trim();
+		if (!normalized) {
+			leagueInput = league;
+			showLeagueOptions = false;
+			return;
+		}
+
+		const matched = leagueOptions.find((entry) => entry.toLowerCase() === normalized.toLowerCase());
+		if (!matched) {
+			leagueInput = league;
+			showLeagueOptions = false;
+			return;
+		}
+
+		league = matched;
+		leagueInput = matched;
+		showLeagueOptions = false;
+		await onLeagueChange();
+	};
+
+	const selectLeagueOption = async (value: string) => {
+		league = value;
+		leagueInput = value;
+		showLeagueOptions = false;
+		await onLeagueChange();
+	};
+
+	const selectBaseCurrencyOption = (option: CurrencyOption) => {
+		baseCurrencyKey = option.key;
+		baseCurrencyInput = option.label;
+		showBaseOptions = false;
+		onBaseCurrencyChange();
+	};
+
+	const selectQuoteCurrencyOption = (option: CurrencyOption) => {
+		quoteCurrencyKey = option.key;
+		quoteCurrencyInput = option.label;
+		showQuoteOptions = false;
 		onQuoteCurrencyChange();
 	};
 
@@ -862,6 +931,7 @@
 
 		leagueOptions = payload.leagues;
 		league = payload.league;
+		leagueInput = league;
 		marketPairs = payload.marketPairs ?? [];
 		if (marketPairs.length === 0) {
 			marketPairs = payload.marketFiles
@@ -1000,50 +1070,76 @@
 	>
 		<label>
 			League
-			<input
-				type="search"
-				list="league-options-list"
-				bind:value={league}
-				onchange={() => void onLeagueChange()}
-				disabled={loadingOptions}
-			/>
-			<datalist id="league-options-list">
-				{#each leagueOptions as option}
-					<option value={option}></option>
-				{/each}
-			</datalist>
+			<div class="search-combobox">
+				<input
+					type="search"
+					bind:value={leagueInput}
+					onfocus={() => (showLeagueOptions = true)}
+					oninput={() => (showLeagueOptions = true)}
+					onblur={() => setTimeout(() => (showLeagueOptions = false), 120)}
+					onchange={() => void onLeagueInputChange()}
+					disabled={loadingOptions}
+				/>
+				{#if showLeagueOptions && filteredLeagueOptions().length > 0}
+					<div class="search-menu">
+						{#each filteredLeagueOptions() as option}
+							<button type="button" class="search-item" onclick={() => void selectLeagueOption(option)}>
+								{option}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		</label>
 
 		<label>
 			Base Currency
-			<input
-				type="search"
-				list="base-currency-options-list"
-				bind:value={baseCurrencyInput}
-				onchange={() => onBaseCurrencyInputChange()}
-				disabled={loadingOptions || baseCurrencyOptions.length === 0}
-			/>
-			<datalist id="base-currency-options-list">
-				{#each baseCurrencyOptions as option}
-					<option value={formatCurrencyDisplay(option)}></option>
-				{/each}
-			</datalist>
+			<div class="search-combobox">
+				<input
+					type="search"
+					bind:value={baseCurrencyInput}
+					onfocus={() => (showBaseOptions = true)}
+					oninput={() => (showBaseOptions = true)}
+					onblur={() => setTimeout(() => (showBaseOptions = false), 120)}
+					onchange={() => onBaseCurrencyInputChange()}
+					disabled={loadingOptions || baseCurrencyOptions.length === 0}
+				/>
+				{#if showBaseOptions && filteredBaseCurrencyOptions().length > 0}
+					<div class="search-menu">
+						{#each filteredBaseCurrencyOptions() as option}
+							<button type="button" class="search-item" onclick={() => selectBaseCurrencyOption(option)}>
+								<span>{option.label}</span>
+								<span class="search-item-key">{option.key}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		</label>
 
 		<label>
 			Quote Currency
-			<input
-				type="search"
-				list="quote-currency-options-list"
-				bind:value={quoteCurrencyInput}
-				onchange={() => onQuoteCurrencyInputChange()}
-				disabled={loadingOptions || quoteCurrencyOptions.length === 0}
-			/>
-			<datalist id="quote-currency-options-list">
-				{#each quoteCurrencyOptions as option}
-					<option value={formatCurrencyDisplay(option)}></option>
-				{/each}
-			</datalist>
+			<div class="search-combobox">
+				<input
+					type="search"
+					bind:value={quoteCurrencyInput}
+					onfocus={() => (showQuoteOptions = true)}
+					oninput={() => (showQuoteOptions = true)}
+					onblur={() => setTimeout(() => (showQuoteOptions = false), 120)}
+					onchange={() => onQuoteCurrencyInputChange()}
+					disabled={loadingOptions || quoteCurrencyOptions.length === 0}
+				/>
+				{#if showQuoteOptions && filteredQuoteCurrencyOptions().length > 0}
+					<div class="search-menu">
+						{#each filteredQuoteCurrencyOptions() as option}
+							<button type="button" class="search-item" onclick={() => selectQuoteCurrencyOption(option)}>
+								<span>{option.label}</span>
+								<span class="search-item-key">{option.key}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		</label>
 
 		<button disabled={loading} type="submit">{loading ? 'Loading...' : 'Refresh chart'}</button>
@@ -1253,6 +1349,56 @@
 		gap: 0.35rem;
 		font-size: 0.92rem;
 		color: #cbd5e1;
+		position: relative;
+	}
+
+	.search-combobox {
+		position: relative;
+	}
+
+	.search-menu {
+		position: absolute;
+		top: calc(100% + 0.28rem);
+		left: 0;
+		right: 0;
+		max-height: 17rem;
+		overflow-y: auto;
+		overflow-x: hidden;
+		z-index: 30;
+		background: #0b1220;
+		border: 1px solid #334155;
+		border-radius: 0.5rem;
+		padding: 0.25rem;
+		box-shadow: 0 8px 18px rgba(2, 6, 23, 0.55);
+	}
+
+	.search-item {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.45rem;
+		text-align: left;
+		padding: 0.42rem 0.48rem;
+		border: none;
+		border-radius: 0.4rem;
+		background: transparent;
+		color: #e2e8f0;
+		font-size: 0.84rem;
+		cursor: pointer;
+	}
+
+	.search-item:hover {
+		background: #172036;
+	}
+
+	.search-item-key {
+		color: #94a3b8;
+		font-size: 0.72rem;
+		white-space: nowrap;
+		max-width: 40%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	input,
