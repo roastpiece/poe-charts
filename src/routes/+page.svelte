@@ -136,6 +136,8 @@
 	let showLeagueOptions = $state(false);
 	let showBaseOptions = $state(false);
 	let showQuoteOptions = $state(false);
+	const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+	let selectedTimeZone = $state(browserTimeZone);
 	let forcePairReverse = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
@@ -146,6 +148,19 @@
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
+	const TIMEZONE_OPTIONS = Array.from(
+		new Set([
+			'UTC',
+			browserTimeZone,
+			'America/New_York',
+			'America/Chicago',
+			'America/Los_Angeles',
+			'Europe/London',
+			'Europe/Berlin',
+			'Asia/Tokyo',
+			'Australia/Sydney'
+		])
+	);
 
 	const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
 		{ value: 'average-price', label: 'Average Price' },
@@ -363,6 +378,24 @@
 		await onLeagueChange();
 	};
 
+	const onLeagueInputKeyDown = async (event: KeyboardEvent) => {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const matches = filteredLeagueOptions();
+			if (matches.length > 0) {
+				await selectLeagueOption(matches[0]);
+				return;
+			}
+			await onLeagueInputChange();
+			return;
+		}
+
+		if (event.key === 'Escape') {
+			showLeagueOptions = false;
+			leagueInput = league;
+		}
+	};
+
 	const selectLeagueOption = async (value: string) => {
 		league = value;
 		leagueInput = value;
@@ -377,11 +410,47 @@
 		onBaseCurrencyChange();
 	};
 
+	const onBaseCurrencyInputKeyDown = (event: KeyboardEvent) => {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const matches = filteredBaseCurrencyOptions();
+			if (matches.length > 0) {
+				selectBaseCurrencyOption(matches[0]);
+				return;
+			}
+			onBaseCurrencyInputChange();
+			return;
+		}
+
+		if (event.key === 'Escape') {
+			showBaseOptions = false;
+			syncCurrencyInputs();
+		}
+	};
+
 	const selectQuoteCurrencyOption = (option: CurrencyOption) => {
 		quoteCurrencyKey = option.key;
 		quoteCurrencyInput = option.label;
 		showQuoteOptions = false;
 		onQuoteCurrencyChange();
+	};
+
+	const onQuoteCurrencyInputKeyDown = (event: KeyboardEvent) => {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const matches = filteredQuoteCurrencyOptions();
+			if (matches.length > 0) {
+				selectQuoteCurrencyOption(matches[0]);
+				return;
+			}
+			onQuoteCurrencyInputChange();
+			return;
+		}
+
+		if (event.key === 'Escape') {
+			showQuoteOptions = false;
+			syncCurrencyInputs();
+		}
 	};
 
 	const getValueByKey = (record: Record<string, number> | undefined, key: string): number | undefined => {
@@ -395,6 +464,60 @@
 		}
 
 		return undefined;
+	};
+
+	const toUtcMillis = (time: unknown): number | null => {
+		if (typeof time === 'number' && Number.isFinite(time)) {
+			return Math.floor(time * 1000);
+		}
+
+		if (
+			time &&
+			typeof time === 'object' &&
+			'year' in time &&
+			'month' in time &&
+			'day' in time
+		) {
+			const year = Number((time as { year: unknown }).year);
+			const month = Number((time as { month: unknown }).month);
+			const day = Number((time as { day: unknown }).day);
+			if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+				return Date.UTC(year, month - 1, day);
+			}
+		}
+
+		return null;
+	};
+
+	const createChartTimeFormatter = (timeZone: string) => {
+		const formatter = new Intl.DateTimeFormat('en-GB', {
+			timeZone,
+			year: '2-digit',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		});
+
+		return (time: unknown): string => {
+			const millis = toUtcMillis(time);
+			if (millis == null) return '';
+			return formatter.format(new Date(millis));
+		};
+	};
+
+	const applyTimeZoneToChart = () => {
+		if (!priceChart) return;
+		priceChart.applyOptions({
+			localization: {
+				timeFormatter: createChartTimeFormatter(selectedTimeZone)
+			}
+		});
+	};
+
+	const onTimeZoneChange = () => {
+		applyTimeZoneToChart();
 	};
 
 	const getRatioBounds = (
@@ -988,6 +1111,9 @@
 			timeScale: {
 				borderColor: '#334155',
 				timeVisible: true
+			},
+			localization: {
+				timeFormatter: createChartTimeFormatter(selectedTimeZone)
 			}
 		});
 
@@ -1076,6 +1202,7 @@
 					bind:value={leagueInput}
 					onfocus={() => (showLeagueOptions = true)}
 					oninput={() => (showLeagueOptions = true)}
+					onkeydown={(event) => void onLeagueInputKeyDown(event)}
 					onblur={() => setTimeout(() => (showLeagueOptions = false), 120)}
 					onchange={() => void onLeagueInputChange()}
 					disabled={loadingOptions}
@@ -1083,7 +1210,14 @@
 				{#if showLeagueOptions && filteredLeagueOptions().length > 0}
 					<div class="search-menu">
 						{#each filteredLeagueOptions() as option}
-							<button type="button" class="search-item" onclick={() => void selectLeagueOption(option)}>
+							<button
+								type="button"
+								class="search-item"
+								onmousedown={(event) => {
+									event.preventDefault();
+									void selectLeagueOption(option);
+								}}
+							>
 								{option}
 							</button>
 						{/each}
@@ -1100,6 +1234,7 @@
 					bind:value={baseCurrencyInput}
 					onfocus={() => (showBaseOptions = true)}
 					oninput={() => (showBaseOptions = true)}
+					onkeydown={(event) => onBaseCurrencyInputKeyDown(event)}
 					onblur={() => setTimeout(() => (showBaseOptions = false), 120)}
 					onchange={() => onBaseCurrencyInputChange()}
 					disabled={loadingOptions || baseCurrencyOptions.length === 0}
@@ -1107,7 +1242,14 @@
 				{#if showBaseOptions && filteredBaseCurrencyOptions().length > 0}
 					<div class="search-menu">
 						{#each filteredBaseCurrencyOptions() as option}
-							<button type="button" class="search-item" onclick={() => selectBaseCurrencyOption(option)}>
+							<button
+								type="button"
+								class="search-item"
+								onmousedown={(event) => {
+									event.preventDefault();
+									selectBaseCurrencyOption(option);
+								}}
+							>
 								<span>{option.label}</span>
 								<span class="search-item-key">{option.key}</span>
 							</button>
@@ -1125,6 +1267,7 @@
 					bind:value={quoteCurrencyInput}
 					onfocus={() => (showQuoteOptions = true)}
 					oninput={() => (showQuoteOptions = true)}
+					onkeydown={(event) => onQuoteCurrencyInputKeyDown(event)}
 					onblur={() => setTimeout(() => (showQuoteOptions = false), 120)}
 					onchange={() => onQuoteCurrencyInputChange()}
 					disabled={loadingOptions || quoteCurrencyOptions.length === 0}
@@ -1132,7 +1275,14 @@
 				{#if showQuoteOptions && filteredQuoteCurrencyOptions().length > 0}
 					<div class="search-menu">
 						{#each filteredQuoteCurrencyOptions() as option}
-							<button type="button" class="search-item" onclick={() => selectQuoteCurrencyOption(option)}>
+							<button
+								type="button"
+								class="search-item"
+								onmousedown={(event) => {
+									event.preventDefault();
+									selectQuoteCurrencyOption(option);
+								}}
+							>
 								<span>{option.label}</span>
 								<span class="search-item-key">{option.key}</span>
 							</button>
@@ -1140,6 +1290,15 @@
 					</div>
 				{/if}
 			</div>
+		</label>
+
+		<label>
+			Timezone
+			<select bind:value={selectedTimeZone} onchange={() => onTimeZoneChange()}>
+				{#each TIMEZONE_OPTIONS as zone}
+					<option value={zone}>{zone}</option>
+				{/each}
+			</select>
 		</label>
 
 		<button disabled={loading} type="submit">{loading ? 'Loading...' : 'Refresh chart'}</button>
@@ -1307,7 +1466,7 @@
 	.controls {
 		margin: 1.25rem 0;
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 0.75rem;
 		align-items: end;
 	}
