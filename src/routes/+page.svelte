@@ -4,6 +4,7 @@
 		CandlestickSeries,
 		ColorType,
 		createChart,
+		HistogramSeries,
 		type IChartApi,
 		type ISeriesApi,
 		type UTCTimestamp
@@ -27,6 +28,12 @@
 		high: number;
 		low: number;
 		close: number;
+	};
+
+	type VolumePoint = {
+		time: UTCTimestamp;
+		value: number;
+		color?: string;
 	};
 
 	type ApiResult = {
@@ -68,9 +75,10 @@
 		quote: CurrencyOption;
 	};
 
-	let chartContainer: HTMLDivElement;
-	let chart: IChartApi | null = null;
-	let series: ISeriesApi<'Candlestick'> | null = null;
+	let priceChartContainer: HTMLDivElement;
+	let priceChart: IChartApi | null = null;
+	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
+	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
 
 	let league = $state('Allflame');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
@@ -194,21 +202,28 @@
 		return { low: only, high: only };
 	};
 
-	const renderChart = (points: CandlePoint[], fitContent = true) => {
-		if (!chartContainer) return;
-		if (!chart || !series) return;
-		series.setData(points);
-		if (fitContent) chart.timeScale().fitContent();
+	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[], fitContent = true) => {
+		if (!priceChartContainer) return;
+		if (!priceChart || !priceSeries || !volumeSeries) return;
+
+		priceSeries.setData(candles);
+		volumeSeries.setData(volumes);
+
+		if (fitContent) {
+			priceChart.timeScale().fitContent();
+		}
 	};
 
-	const getChartHeight = (): number => Math.max(360, chartContainer?.clientHeight || window.innerHeight - 260);
+	const getChartHeight = (): number =>
+		Math.max(420, priceChartContainer?.clientHeight || Math.floor(window.innerHeight - 250));
 
 	const resetLoadedData = () => {
 		loadedEntries.clear();
 		loadedStart = null;
 		loadedEnd = null;
 		activeBaseCurrency = '';
-		series?.setData([]);
+		priceSeries?.setData([]);
+		volumeSeries?.setData([]);
 	};
 
 	const toTimestampSeconds = (value: unknown): number | null => {
@@ -234,7 +249,7 @@
 
 		const allEntries = Array.from(loadedEntries.values()).sort((a, b) => a.timestamp - b.timestamp);
 		if (allEntries.length === 0) {
-			renderChart([], fitContent);
+			renderCharts([], [], fitContent);
 			loadedStart = null;
 			loadedEnd = null;
 			return;
@@ -266,7 +281,20 @@
 			})
 			.filter((point): point is CandlePoint => point !== null);
 
-		renderChart(chartPoints, fitContent);
+		const volumePoints: VolumePoint[] = allEntries
+			.map<VolumePoint | null>((entry) => {
+				const volume = getValueByKey(entry.volume_traded, activeBaseCurrency);
+				if (volume == null) return null;
+
+				return {
+					time: entry.timestamp as UTCTimestamp,
+					value: volume,
+					color: 'rgba(14, 165, 233, 0.65)'
+				};
+			})
+			.filter((point): point is VolumePoint => point !== null);
+
+		renderCharts(chartPoints, volumePoints, fitContent);
 	};
 
 	const fetchRange = async (
@@ -301,9 +329,7 @@
 			}
 
 			activeBaseCurrency = payload.marketPair[0] ?? activeBaseCurrency;
-			for (const entry of payload.data) {
-				loadedEntries.set(entry.timestamp, entry);
-			}
+			for (const entry of payload.data) loadedEntries.set(entry.timestamp, entry);
 
 			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
 			return true;
@@ -341,10 +367,10 @@
 	};
 
 	const maybeLoadMoreForVisibleRange = async () => {
-		if (!chart || loading) return;
+		if (!priceChart || loading) return;
 		if (loadedStart == null || loadedEnd == null) return;
 
-		const visibleRange = chart.timeScale().getVisibleRange();
+		const visibleRange = priceChart.timeScale().getVisibleRange();
 		if (!visibleRange) return;
 
 		const visibleStart = toTimestampSeconds(visibleRange.from);
@@ -428,7 +454,7 @@
 	};
 
 	onMount(() => {
-		chart = createChart(chartContainer, {
+		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
 			layout: {
 				background: { type: ColorType.Solid, color: '#0f172a' },
@@ -447,26 +473,46 @@
 			}
 		});
 
-		series = chart.addSeries(CandlestickSeries, {
+		priceSeries = priceChart.addSeries(CandlestickSeries, {
 			upColor: '#22c55e',
 			downColor: '#ef4444',
 			wickUpColor: '#22c55e',
 			wickDownColor: '#ef4444',
 			borderVisible: false
 		});
+		priceChart.priceScale('right').applyOptions({
+			scaleMargins: {
+				top: 0.08,
+				bottom: 0.32
+			}
+		});
+
+		volumeSeries = priceChart.addSeries(HistogramSeries, {
+			priceFormat: { type: 'volume' },
+			priceScaleId: 'volume'
+		});
+		priceChart.priceScale('volume').applyOptions({
+			scaleMargins: {
+				top: 0.74,
+				bottom: 0
+			},
+			borderColor: '#334155'
+		});
 
 		const resizeObserver = new ResizeObserver(() => {
-			chart?.applyOptions({
-				width: chartContainer.clientWidth,
+			priceChart?.applyOptions({
+				width: priceChartContainer.clientWidth,
 				height: getChartHeight()
 			});
 		});
-		resizeObserver.observe(chartContainer);
-		chart.applyOptions({ width: chartContainer.clientWidth, height: getChartHeight() });
+		resizeObserver.observe(priceChartContainer);
+		priceChart.applyOptions({ width: priceChartContainer.clientWidth, height: getChartHeight() });
 
-		chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+		const onRangeChange = () => {
 			void maybeLoadMoreForVisibleRange();
-		});
+		};
+
+		priceChart.timeScale().subscribeVisibleTimeRangeChange(onRangeChange);
 
 		void (async () => {
 			const loaded = await loadOptions(league);
@@ -475,13 +521,12 @@
 		})();
 
 		return () => {
-			chart?.timeScale().unsubscribeVisibleTimeRangeChange(() => {
-				void maybeLoadMoreForVisibleRange();
-			});
+			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
 			resizeObserver.disconnect();
-			chart?.remove();
-			chart = null;
-			series = null;
+			priceChart?.remove();
+			priceChart = null;
+			priceSeries = null;
+			volumeSeries = null;
 		};
 	});
 </script>
@@ -545,7 +590,7 @@
 		<p class="error">{optionError}</p>
 	{/if}
 
-	<div class="chart" bind:this={chartContainer}></div>
+	<div class="chart chart-main" bind:this={priceChartContainer}></div>
 	{#if error}
 		<p class="error">{error}</p>
 	{/if}
@@ -621,10 +666,14 @@
 	.chart {
 		width: 100%;
 		flex: 1;
-		min-height: 360px;
+		min-height: 520px;
 		border: 1px solid #334155;
 		border-radius: 0.5rem;
 		overflow: hidden;
+	}
+
+	.chart-main {
+		height: calc(100vh - 235px);
 	}
 
 	.error {
@@ -640,6 +689,11 @@
 	@media (max-width: 560px) {
 		.controls {
 			grid-template-columns: 1fr;
+		}
+
+		.chart-main {
+			height: calc(100vh - 300px);
+			min-height: 420px;
 		}
 	}
 </style>
