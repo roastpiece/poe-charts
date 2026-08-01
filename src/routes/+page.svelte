@@ -32,7 +32,7 @@
 	let realm = $state('pc');
 	let league = $state('Standard');
 	let marketId = $state('chaos|divine');
-	let hours = $state(24);
+	let hours = $state(1);
 	let loading = $state(false);
 	let error = $state('');
 	let oauthLoading = $state(false);
@@ -79,6 +79,7 @@
 	};
 
 	const authorizeCxapi = async () => {
+		return;
 		oauthLoading = true;
 		oauthStatus = '';
 
@@ -169,7 +170,7 @@
 		<label>
 			Realm
 			<select bind:value={realm}>
-				<option value="pc">pc</option>
+				<option selected value="">pc</option>
 				<option value="xbox">xbox</option>
 				<option value="sony">sony</option>
 				<option value="poe2">poe2</option>

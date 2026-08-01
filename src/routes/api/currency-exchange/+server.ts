@@ -2,21 +2,10 @@ import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
 import { getServiceAccessToken } from '$lib/server/poe-oauth';
+import type { ExchangeMarket, ExchangeResponse } from '$lib/interfaces';
 
-type ExchangeMarket = {
-	league: string;
-	market_id: string;
-	lowest_ratio?: Record<string, number>;
-	highest_ratio?: Record<string, number>;
-};
-
-type ExchangeResponse = {
-	next_change_id: number;
-	markets: ExchangeMarket[];
-};
-
-const API_BASE = 'https://api.pathofexile.com';
-const DEFAULT_HOURS = 24;
+const API_BASE = 'https://web.poecdn.com/api';
+const DEFAULT_HOURS = 1;
 const MAX_HOURS = 168;
 
 const toHourTimestamp = (timestampMs: number): number =>
@@ -40,39 +29,17 @@ const getMidRatio = (market: ExchangeMarket, baseCurrency: string): number | nul
 };
 
 export const GET: RequestHandler = async ({ fetch, url }) => {
-	const realm = url.searchParams.get('realm') ?? 'pc';
+	let realm: string|null = null
+	if (url.searchParams.has('realm') && url.searchParams.get('realm') !== '')
+ 		realm = url.searchParams.get('realm');
+
 	const league = url.searchParams.get('league') ?? 'Standard';
 	const marketId = url.searchParams.get('marketId') ?? 'chaos|divine';
-	const hours = Math.max(1, Math.min(toNumber(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
-	let token: string | undefined = env.POE_ACCESS_TOKEN;
 
-	if (!token) {
-		try {
-			token = await getServiceAccessToken(fetch);
-		} catch (oauthError) {
-			return json(
-				{
-					error: 'Failed to acquire OAuth access token',
-					details: oauthError instanceof Error ? oauthError.message : 'Unknown OAuth error'
-				},
-				{ status: 502 }
-			);
-		}
-	}
-
-	if (!token) {
-		return json(
-			{
-				error:
-					'Missing authentication. Set POE_ACCESS_TOKEN, or configure POE_CLIENT_ID + POE_CLIENT_SECRET for OAuth client_credentials.'
-			},
-			{ status: 400 }
-		);
-	}
-
-	const headers = {
-		Authorization: `Bearer ${token}`
-	};
+	let hours: number|null = null;
+	if (url.searchParams.has('hours'))
+		hours = Math.max(1, Math.min(toNumber(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
+	else hours = DEFAULT_HOURS;
 
 	const nowHour = toHourTimestamp(Date.now());
 	const points: Array<{ time: number; value: number }> = [];
@@ -81,9 +48,11 @@ export const GET: RequestHandler = async ({ fetch, url }) => {
 
 	for (let i = hours; i >= 1; i -= 1) {
 		const hourId = nowHour - i * 3600;
-		const response = await fetch(`${API_BASE}/currency-exchange/${realm}/${hourId}`, {
-			headers
-		});
+		let url = `${API_BASE}/currency-exchange/`;
+		if (realm != null) url += `${realm}/`;
+		url += `${hourId}`;
+		console.log(url);
+		const response = await fetch(url);
 
 		if (!response.ok) {
 			const body = await response.text();
