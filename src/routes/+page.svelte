@@ -130,6 +130,8 @@
 	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
+	let baseCurrencyInput = $state('');
+	let quoteCurrencyInput = $state('');
 	let forcePairReverse = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
@@ -139,6 +141,7 @@
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
+	const RATIO_OUTLIER_MULTIPLIER = 4;
 
 	const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
 		{ value: 'average-price', label: 'Average Price' },
@@ -208,12 +211,41 @@
 		);
 	};
 
+	const formatCurrencyDisplay = (option: CurrencyOption): string => `${option.label} [${option.key}]`;
+
+	const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null => {
+		const normalized = input.trim();
+		if (!normalized) return null;
+
+		const byKey = options.find((entry) => entry.key === normalized);
+		if (byKey) return byKey.key;
+
+		const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
+		if (bracketMatch?.[1]) {
+			const byBracketKey = options.find((entry) => entry.key === bracketMatch[1]);
+			if (byBracketKey) return byBracketKey.key;
+		}
+
+		const byLabel = options.find((entry) => entry.label.toLowerCase() === normalized.toLowerCase());
+		return byLabel?.key ?? null;
+	};
+
+	const syncCurrencyInputs = () => {
+		const selectedBase = baseCurrencyOptions.find((entry) => entry.key === baseCurrencyKey);
+		const selectedQuote = quoteCurrencyOptions.find((entry) => entry.key === quoteCurrencyKey);
+
+		baseCurrencyInput = selectedBase ? formatCurrencyDisplay(selectedBase) : baseCurrencyKey;
+		quoteCurrencyInput = selectedQuote ? formatCurrencyDisplay(selectedQuote) : quoteCurrencyKey;
+	};
+
 	const syncPairSelection = () => {
 		if (marketPairs.length === 0) {
 			baseCurrencyOptions = [];
 			quoteCurrencyOptions = [];
 			baseCurrencyKey = '';
 			quoteCurrencyKey = '';
+			baseCurrencyInput = '';
+			quoteCurrencyInput = '';
 			marketFile = '';
 			return;
 		}
@@ -241,10 +273,12 @@
 			quoteCurrencyKey = firstForBase.quote.key;
 			marketFile = firstForBase.value;
 			quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+			syncCurrencyInputs();
 			return;
 		}
 
 		marketFile = selectedPair.value;
+		syncCurrencyInputs();
 	};
 
 	const onBaseCurrencyChange = () => {
@@ -257,6 +291,28 @@
 
 	const onQuoteCurrencyChange = () => {
 		syncPairSelection();
+	};
+
+	const onBaseCurrencyInputChange = () => {
+		const resolvedKey = resolveCurrencyKeyFromInput(baseCurrencyInput, baseCurrencyOptions);
+		if (!resolvedKey) {
+			syncCurrencyInputs();
+			return;
+		}
+
+		baseCurrencyKey = resolvedKey;
+		onBaseCurrencyChange();
+	};
+
+	const onQuoteCurrencyInputChange = () => {
+		const resolvedKey = resolveCurrencyKeyFromInput(quoteCurrencyInput, quoteCurrencyOptions);
+		if (!resolvedKey) {
+			syncCurrencyInputs();
+			return;
+		}
+
+		quoteCurrencyKey = resolvedKey;
+		onQuoteCurrencyChange();
 	};
 
 	const getValueByKey = (record: Record<string, number> | undefined, key: string): number | undefined => {
@@ -275,7 +331,8 @@
 	const getRatioBounds = (
 		entry: MarketSeriesEntry,
 		baseCurrency: string,
-		quoteCurrency: string
+		quoteCurrency: string,
+		referenceRate?: number | null
 	): { low: number; high: number } | null => {
 		const toRate = (record: Record<string, number> | undefined): number | null => {
 			if (!record) return null;
@@ -290,10 +347,32 @@
 			(value): value is number => value != null && Number.isFinite(value)
 		);
 
-		if (rates.length === 0) return null;
-		if (rates.length === 1) return { low: rates[0], high: rates[0] };
-		const low = Math.min(...rates);
-		const high = Math.max(...rates);
+		const canUseReference =
+			typeof referenceRate === 'number' && Number.isFinite(referenceRate) && referenceRate > 0;
+		const filteredRates = canUseReference
+			? rates.filter(
+					(rate) =>
+						rate >= (referenceRate as number) / RATIO_OUTLIER_MULTIPLIER &&
+						rate <= (referenceRate as number) * RATIO_OUTLIER_MULTIPLIER
+				)
+			: rates;
+
+		const usableRates =
+			filteredRates.length > 0
+				? filteredRates
+				: canUseReference && rates.length > 0
+					? [
+							...rates
+						].sort(
+							(a, b) => Math.abs(a - (referenceRate as number)) - Math.abs(b - (referenceRate as number))
+						)
+						.slice(0, 1)
+					: rates;
+
+		if (usableRates.length === 0) return null;
+		if (usableRates.length === 1) return { low: usableRates[0], high: usableRates[0] };
+		const low = Math.min(...usableRates);
+		const high = Math.max(...usableRates);
 		return { low, high };
 	};
 
@@ -611,10 +690,16 @@
 		const chartBaseCurrency = shouldReverse ? activeQuoteCurrency : activeBaseCurrency;
 		const chartQuoteCurrency = shouldReverse ? activeBaseCurrency : activeQuoteCurrency;
 
-		let previousClose: number | null = null;
+		const referenceRate = getRepresentativeRate(allEntries, activeBaseCurrency, activeQuoteCurrency);
+		let previousClose: number | null = referenceRate;
 		const chartPoints: CandlePoint[] = allEntries
 			.map((entry) => {
-				const bounds = getRatioBounds(entry, chartBaseCurrency, chartQuoteCurrency);
+				const bounds = getRatioBounds(
+					entry,
+					chartBaseCurrency,
+					chartQuoteCurrency,
+					previousClose ?? referenceRate
+				);
 				if (bounds == null) return null;
 
 				const mid = (bounds.low + bounds.high) / 2;
@@ -915,37 +1000,50 @@
 	>
 		<label>
 			League
-			<select bind:value={league} onchange={() => void onLeagueChange()} disabled={loadingOptions}>
+			<input
+				type="search"
+				list="league-options-list"
+				bind:value={league}
+				onchange={() => void onLeagueChange()}
+				disabled={loadingOptions}
+			/>
+			<datalist id="league-options-list">
 				{#each leagueOptions as option}
-					<option value={option}>{option}</option>
+					<option value={option}></option>
 				{/each}
-			</select>
+			</datalist>
 		</label>
 
 		<label>
 			Base Currency
-			<select
-				bind:value={baseCurrencyKey}
-				onchange={() => onBaseCurrencyChange()}
+			<input
+				type="search"
+				list="base-currency-options-list"
+				bind:value={baseCurrencyInput}
+				onchange={() => onBaseCurrencyInputChange()}
 				disabled={loadingOptions || baseCurrencyOptions.length === 0}
-			>
+			/>
+			<datalist id="base-currency-options-list">
 				{#each baseCurrencyOptions as option}
-					<option value={option.key}>{option.label}</option>
+					<option value={formatCurrencyDisplay(option)}></option>
 				{/each}
-			</select>
+			</datalist>
 		</label>
 
 		<label>
 			Quote Currency
-			<select
-				bind:value={quoteCurrencyKey}
-				onchange={() => onQuoteCurrencyChange()}
+			<input
+				type="search"
+				list="quote-currency-options-list"
+				bind:value={quoteCurrencyInput}
+				onchange={() => onQuoteCurrencyInputChange()}
 				disabled={loadingOptions || quoteCurrencyOptions.length === 0}
-			>
+			/>
+			<datalist id="quote-currency-options-list">
 				{#each quoteCurrencyOptions as option}
-					<option value={option.key}>{option.label}</option>
+					<option value={formatCurrencyDisplay(option)}></option>
 				{/each}
-			</select>
+			</datalist>
 		</label>
 
 		<button disabled={loading} type="submit">{loading ? 'Loading...' : 'Refresh chart'}</button>
