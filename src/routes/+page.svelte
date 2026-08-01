@@ -458,7 +458,12 @@
 			height: getChartHeight(),
 			layout: {
 				background: { type: ColorType.Solid, color: '#0f172a' },
-				textColor: '#cbd5e1'
+				textColor: '#cbd5e1',
+				panes: {
+					enableResize: true,
+					separatorColor: '#1f2937',
+					separatorHoverColor: 'rgba(100, 116, 139, 0.35)'
+				}
 			},
 			grid: {
 				vertLines: { color: '#1e293b' },
@@ -480,24 +485,28 @@
 			wickDownColor: '#ef4444',
 			borderVisible: false
 		});
-		priceChart.priceScale('right').applyOptions({
-			scaleMargins: {
-				top: 0.08,
-				bottom: 0.32
-			}
-		});
 
-		volumeSeries = priceChart.addSeries(HistogramSeries, {
+		volumeSeries = priceChart.addSeries(
+			HistogramSeries,
+			{
 			priceFormat: { type: 'volume' },
-			priceScaleId: 'volume'
-		});
-		priceChart.priceScale('volume').applyOptions({
-			scaleMargins: {
-				top: 0.74,
-				bottom: 0
+			priceScaleId: 'right'
 			},
-			borderColor: '#334155'
-		});
+			1
+		);
+
+		const panes = priceChart.panes();
+		if (panes.length > 1) {
+			panes[0].setStretchFactor(0.74);
+			panes[1].setStretchFactor(0.26);
+			priceChart.priceScale('right', 1).applyOptions({
+				borderColor: '#334155',
+				scaleMargins: {
+					top: 0.08,
+					bottom: 0.08
+				}
+			});
+		}
 
 		const resizeObserver = new ResizeObserver(() => {
 			priceChart?.applyOptions({
