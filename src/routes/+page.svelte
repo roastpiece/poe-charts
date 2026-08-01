@@ -9,34 +9,66 @@
 		type UTCTimestamp
 	} from 'lightweight-charts';
 
+	type MarketValues = {
+		lowest_ratio: Record<string, number>;
+		highest_ratio: Record<string, number>;
+		volume_traded: Record<string, number>;
+		highest_stock: Record<string, number>;
+		lowest_stock: Record<string, number>;
+	};
+
+	type MarketSeriesEntry = {
+		timestamp: number;
+	} & MarketValues;
+
 	type SeriesPoint = {
 		time: UTCTimestamp;
 		value: number;
 	};
 
 	type ApiResult = {
-		points: Array<{ time: number; value: number }>;
+		marketId: string;
+		marketFile: string;
+		marketPair: [string, string];
+		from: number;
+		to: number;
+		hours: number;
+		data: MarketSeriesEntry[];
 		error?: string;
-		details?: string;
 	};
-	type OAuthStatusResult = {
-		ok?: boolean;
+
+	type OptionsResult = {
+		leagues: string[];
+		league: string;
+		marketFiles: string[];
 		error?: string;
-		message?: string;
 	};
 
 	let chartContainer: HTMLDivElement;
 	let chart: IChartApi | null = null;
 	let series: ISeriesApi<'Area'> | null = null;
 
-	let realm = $state('pc');
 	let league = $state('Standard');
-	let marketId = $state('chaos|divine');
+	let marketFile = $state('chaos-divine');
 	let hours = $state(1);
 	let loading = $state(false);
+	let loadingOptions = $state(false);
 	let error = $state('');
-	let oauthLoading = $state(false);
-	let oauthStatus = $state('');
+	let optionError = $state('');
+	let leagueOptions = $state<string[]>([]);
+	let marketFileOptions = $state<string[]>([]);
+
+	const getMidRatio = (entry: MarketSeriesEntry, baseCurrency: string): number | null => {
+		const low = entry.lowest_ratio?.[baseCurrency];
+		const high = entry.highest_ratio?.[baseCurrency];
+
+		if (typeof low !== 'number' && typeof high !== 'number') return null;
+		if (typeof low === 'number' && typeof high === 'number') {
+			return (low + high) / 2;
+		}
+
+		return low ?? high ?? null;
+	};
 
 	const renderChart = (points: SeriesPoint[]) => {
 		if (!chartContainer) return;
@@ -46,49 +78,87 @@
 	};
 
 	const loadData = async () => {
+		if (!marketFile) {
+			error = 'No market file selected.';
+			return;
+		}
+
 		loading = true;
 		error = '';
 
 		const query = new URLSearchParams({
-			realm,
 			league,
-			marketId,
+			marketFile,
 			hours: String(hours)
 		});
 
-		const response = await fetch(`/api/currency-exchange?${query.toString()}`);
+		const response = await fetch(`/api/market-series?${query.toString()}`);
 		const payload = (await response.json()) as ApiResult;
 
 		if (!response.ok) {
-			error = payload.details ? `${payload.error}: ${payload.details}` : payload.error ?? 'Request failed.';
+			error = payload.error ?? 'Request failed.';
 			loading = false;
 			return;
 		}
 
-		if (!payload.points.length) {
+		if (!payload.data.length) {
 			error =
 				'No data returned for that pair/league in the selected time window. Try a different market or more hours.';
 		}
 
-		const chartPoints: SeriesPoint[] = payload.points.map((point) => ({
-			time: point.time as UTCTimestamp,
-			value: point.value
-		}));
+		const baseCurrency = payload.marketPair[0]?.toLowerCase() ?? '';
+		const chartPoints: SeriesPoint[] = payload.data
+			.map((entry) => {
+				const ratio = getMidRatio(entry, baseCurrency);
+				if (ratio == null) return null;
+
+				return {
+					time: entry.timestamp as UTCTimestamp,
+					value: ratio
+				};
+			})
+			.filter((point): point is SeriesPoint => point !== null);
+
 		renderChart(chartPoints);
 		loading = false;
 	};
 
-	const authorizeCxapi = async () => {
-		return;
-		oauthLoading = true;
-		oauthStatus = '';
+	const loadOptions = async (nextLeague?: string) => {
+		loadingOptions = true;
+		optionError = '';
 
-		const response = await fetch('/api/oauth/cxapi-status');
-		const payload = (await response.json()) as OAuthStatusResult;
-		oauthStatus = response.ok
-			? payload.message ?? 'OAuth authorization succeeded.'
-			: payload.error ?? 'OAuth authorization failed.';
-		oauthLoading = false;
+		const params = new URLSearchParams();
+		if (nextLeague) params.set('league', nextLeague);
+
+		const response = await fetch(`/api/market-options?${params.toString()}`);
+		const payload = (await response.json()) as OptionsResult;
+
+		if (!response.ok) {
+			optionError = payload.error ?? 'Failed to load market options.';
+			loadingOptions = false;
+			return false;
+		}
+
+		leagueOptions = payload.leagues;
+		league = payload.league;
+		marketFileOptions = payload.marketFiles;
+
+		if (!marketFileOptions.includes(marketFile)) {
+			marketFile = marketFileOptions[0] ?? '';
+		}
+
+		loadingOptions = false;
+		return true;
+	};
+
+	const onLeagueChange = async () => {
+		const loaded = await loadOptions(league);
+		if (!loaded) return;
+		if (!marketFile) {
+			error = 'No market files available for selected league.';
+			return;
+		}
+		void loadData();
 	};
 
 	onMount(() => {
@@ -124,7 +194,11 @@
 		resizeObserver.observe(chartContainer);
 		chart.applyOptions({ width: chartContainer.clientWidth });
 
-		void loadData();
+		void (async () => {
+			const loaded = await loadOptions();
+			if (!loaded || !marketFile) return;
+			await loadData();
+		})();
 
 		return () => {
 			resizeObserver.disconnect();
@@ -138,27 +212,8 @@
 <main class="page">
 	<h1>Path of Exile Currency Exchange Chart</h1>
 	<p>
-		Data source: <code>GET /currency-exchange[/&lt;realm&gt;][/&lt;id&gt;]</code>. This requires the
-		<code>service:cxapi</code> OAuth scope. If configured, the server can fetch this token via OAuth
-		client credentials automatically.
+		Data source: local market series files generated by the cache migration pipeline.
 	</p>
-	<p>
-		Need full OAuth token operations? Open <a href="/tokens">Token Manager</a>.
-	</p>
-	<div class="oauth-actions">
-		<button type="button" onclick={() => void authorizeCxapi()} disabled={oauthLoading}>
-			{oauthLoading ? 'Authorizing...' : 'Authorize service:cxapi'}
-		</button>
-		<a href="https://www.pathofexile.com/developer/docs/authorization" target="_blank" rel="noreferrer">
-			OAuth docs
-		</a>
-		<a href="https://www.pathofexile.com/developer" target="_blank" rel="noreferrer">
-			Create/manage OAuth client
-		</a>
-	</div>
-	{#if oauthStatus}
-		<p class="oauth-status">{oauthStatus}</p>
-	{/if}
 
 	<form
 		class="controls"
@@ -168,23 +223,21 @@
 		}}
 	>
 		<label>
-			Realm
-			<select bind:value={realm}>
-				<option selected value="">pc</option>
-				<option value="xbox">xbox</option>
-				<option value="sony">sony</option>
-				<option value="poe2">poe2</option>
+			League
+			<select bind:value={league} onchange={() => void onLeagueChange()} disabled={loadingOptions}>
+				{#each leagueOptions as option}
+					<option value={option}>{option}</option>
+				{/each}
 			</select>
 		</label>
 
 		<label>
-			League
-			<input bind:value={league} placeholder="Standard" />
-		</label>
-
-		<label>
-			Market ID
-			<input bind:value={marketId} placeholder="chaos|divine" />
+			Market Pair
+			<select bind:value={marketFile} disabled={loadingOptions || marketFileOptions.length === 0}>
+				{#each marketFileOptions as option}
+					<option value={option}>{option}</option>
+				{/each}
+			</select>
 		</label>
 
 		<label>
@@ -194,6 +247,9 @@
 
 		<button disabled={loading} type="submit">{loading ? 'Loading...' : 'Refresh chart'}</button>
 	</form>
+	{#if optionError}
+		<p class="error">{optionError}</p>
+	{/if}
 
 	<div class="chart" bind:this={chartContainer}></div>
 	{#if error}
@@ -227,31 +283,9 @@
 	.controls {
 		margin: 1.25rem 0;
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 0.75rem;
 		align-items: end;
-	}
-
-	.oauth-actions {
-		display: flex;
-		gap: 0.75rem;
-		align-items: center;
-		margin: 1rem 0;
-		flex-wrap: wrap;
-	}
-
-	.oauth-actions a {
-		color: #7dd3fc;
-		text-decoration: none;
-		font-size: 0.95rem;
-	}
-
-	.oauth-actions a:hover {
-		text-decoration: underline;
-	}
-
-	.oauth-status {
-		margin-top: 0;
 	}
 
 	label {
