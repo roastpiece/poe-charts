@@ -138,6 +138,7 @@
 	let showQuoteOptions = $state(false);
 	const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 	let selectedTimeZone = $state(browserTimeZone);
+	let urlSyncEnabled = false;
 	let forcePairReverse = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
@@ -230,6 +231,36 @@
 		);
 	};
 
+	const hydrateSelectionFromUrl = () => {
+		if (typeof window === 'undefined') return;
+		const url = new URL(window.location.href);
+		const leagueParam = url.searchParams.get('league');
+		const baseParam = url.searchParams.get('base');
+		const quoteParam = url.searchParams.get('quote');
+
+		if (leagueParam && leagueParam.length > 0) {
+			league = leagueParam;
+			leagueInput = leagueParam;
+		}
+
+		if (baseParam && baseParam.length > 0) {
+			baseCurrencyKey = baseParam;
+		}
+
+		if (quoteParam && quoteParam.length > 0) {
+			quoteCurrencyKey = quoteParam;
+		}
+	};
+
+	const syncSelectionToUrl = () => {
+		if (typeof window === 'undefined' || !urlSyncEnabled) return;
+		const url = new URL(window.location.href);
+		url.searchParams.set('league', league);
+		url.searchParams.set('base', baseCurrencyKey);
+		url.searchParams.set('quote', quoteCurrencyKey);
+		window.history.replaceState(window.history.state, '', url);
+	};
+
 	const formatCurrencyDisplay = (option: CurrencyOption): string => option.label;
 
 	const optionSearchText = (option: CurrencyOption): string => `${option.label} ${option.key}`.toLowerCase();
@@ -314,11 +345,13 @@
 			marketFile = firstForBase.value;
 			quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
 			syncCurrencyInputs();
+			syncSelectionToUrl();
 			return;
 		}
 
 		marketFile = selectedPair.value;
 		syncCurrencyInputs();
+		syncSelectionToUrl();
 	};
 
 	const onBaseCurrencyChange = () => {
@@ -1090,6 +1123,9 @@
 	};
 
 	onMount(() => {
+		hydrateSelectionFromUrl();
+		urlSyncEnabled = true;
+
 		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
 			layout: {
@@ -1166,6 +1202,7 @@
 		void (async () => {
 			const loaded = await loadOptions(league);
 			if (!loaded || !marketFile) return;
+			syncSelectionToUrl();
 			await loadData();
 		})();
 
