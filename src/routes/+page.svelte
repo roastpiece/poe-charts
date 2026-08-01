@@ -33,8 +33,10 @@
 		marketId: string;
 		marketFile: string;
 		marketPair: [string, string];
-		from: number;
-		to: number;
+		start: number;
+		end: number;
+		from?: number;
+		to?: number;
 		hours: number;
 		data: MarketSeriesEntry[];
 		error?: string;
@@ -83,6 +85,16 @@
 	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
+
+	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
+	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
+
+	let activeBaseCurrency = '';
+	let loadedStart: number | null = null;
+	let loadedEnd: number | null = null;
+	let requestVersion = 0;
+	const loadedEntries = new Map<number, MarketSeriesEntry>();
+	const inFlightRanges = new Set<string>();
 
 	const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
 		const seen = new Set<string>();
@@ -182,49 +194,59 @@
 		return { low: only, high: only };
 	};
 
-	const renderChart = (points: CandlePoint[]) => {
+	const renderChart = (points: CandlePoint[], fitContent = true) => {
 		if (!chartContainer) return;
 		if (!chart || !series) return;
 		series.setData(points);
-		chart.timeScale().fitContent();
+		if (fitContent) chart.timeScale().fitContent();
 	};
 
 	const getChartHeight = (): number => Math.max(360, chartContainer?.clientHeight || window.innerHeight - 260);
 
-	const loadData = async () => {
-		if (!marketFile) {
-			error = 'No market file selected.';
+	const resetLoadedData = () => {
+		loadedEntries.clear();
+		loadedStart = null;
+		loadedEnd = null;
+		activeBaseCurrency = '';
+		series?.setData([]);
+	};
+
+	const toTimestampSeconds = (value: unknown): number | null => {
+		if (typeof value === 'number' && Number.isFinite(value)) return Math.floor(value);
+		if (typeof value === 'string') {
+			const parsed = Date.parse(value);
+			return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : null;
+		}
+		if (value && typeof value === 'object' && 'year' in value && 'month' in value && 'day' in value) {
+			const year = Number((value as { year: unknown }).year);
+			const month = Number((value as { month: unknown }).month);
+			const day = Number((value as { day: unknown }).day);
+			if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+				return Math.floor(Date.UTC(year, month - 1, day) / 1000);
+			}
+		}
+
+		return null;
+	};
+
+	const rebuildSeriesFromLoadedEntries = (fitContent = false) => {
+		if (!activeBaseCurrency) return;
+
+		const allEntries = Array.from(loadedEntries.values()).sort((a, b) => a.timestamp - b.timestamp);
+		if (allEntries.length === 0) {
+			renderChart([], fitContent);
+			loadedStart = null;
+			loadedEnd = null;
 			return;
 		}
 
-		loading = true;
-		error = '';
+		loadedStart = allEntries[0].timestamp;
+		loadedEnd = allEntries[allEntries.length - 1].timestamp;
 
-		const query = new URLSearchParams({
-			league,
-			marketFile,
-			hours: String(hours)
-		});
-
-		const response = await fetch(`/api/market-series?${query.toString()}`);
-		const payload = (await response.json()) as ApiResult;
-
-		if (!response.ok) {
-			error = payload.error ?? 'Request failed.';
-			loading = false;
-			return;
-		}
-
-		if (!payload.data.length) {
-			error =
-				'No data returned for that pair/league in the selected time window. Try a different market or more hours.';
-		}
-
-		const baseCurrency = payload.marketPair[0] ?? '';
 		let previousClose: number | null = null;
-		const chartPoints: CandlePoint[] = payload.data
+		const chartPoints: CandlePoint[] = allEntries
 			.map((entry) => {
-				const bounds = getRatioBounds(entry, baseCurrency);
+				const bounds = getRatioBounds(entry, activeBaseCurrency);
 				if (bounds == null) return null;
 
 				const mid = (bounds.low + bounds.high) / 2;
@@ -244,8 +266,113 @@
 			})
 			.filter((point): point is CandlePoint => point !== null);
 
-		renderChart(chartPoints);
+		renderChart(chartPoints, fitContent);
+	};
+
+	const fetchRange = async (
+		start: number,
+		end: number,
+		options: { fitContent?: boolean; currentRequestVersion: number }
+	): Promise<boolean> => {
+		if (!marketFile) return false;
+		if (start > end) return false;
+		if (options.currentRequestVersion !== requestVersion) return false;
+
+		const rangeKey = `${league}:${marketFile}:${start}:${end}`;
+		if (inFlightRanges.has(rangeKey)) return false;
+		inFlightRanges.add(rangeKey);
+
+		try {
+			const query = new URLSearchParams({
+				league,
+				marketFile,
+				start: String(start),
+				end: String(end)
+			});
+
+			const response = await fetch(`/api/market-series?${query.toString()}`);
+			const payload = (await response.json()) as ApiResult;
+
+			if (options.currentRequestVersion !== requestVersion) return false;
+
+			if (!response.ok) {
+				error = payload.error ?? 'Request failed.';
+				return false;
+			}
+
+			activeBaseCurrency = payload.marketPair[0] ?? activeBaseCurrency;
+			for (const entry of payload.data) {
+				loadedEntries.set(entry.timestamp, entry);
+			}
+
+			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
+			return true;
+		} finally {
+			inFlightRanges.delete(rangeKey);
+		}
+	};
+
+	const loadData = async () => {
+		if (!marketFile) {
+			error = 'No market file selected.';
+			return;
+		}
+
+		loading = true;
+		error = '';
+
+		requestVersion += 1;
+		const currentRequestVersion = requestVersion;
+		resetLoadedData();
+
+		const end = Math.floor(Date.now() / 1000);
+		const start = end - hours * 3600;
+		const loaded = await fetchRange(start, end, {
+			fitContent: true,
+			currentRequestVersion
+		});
+
+		if (loaded && loadedEntries.size === 0) {
+			error =
+				'No data returned for that pair/league in the selected time window. Try a different market or more hours.';
+		}
+
 		loading = false;
+	};
+
+	const maybeLoadMoreForVisibleRange = async () => {
+		if (!chart || loading) return;
+		if (loadedStart == null || loadedEnd == null) return;
+
+		const visibleRange = chart.timeScale().getVisibleRange();
+		if (!visibleRange) return;
+
+		const visibleStart = toTimestampSeconds(visibleRange.from);
+		const visibleEnd = toTimestampSeconds(visibleRange.to);
+		if (visibleStart == null || visibleEnd == null) return;
+
+		const currentRequestVersion = requestVersion;
+		const chunkSeconds = Math.max(hours * 3600, MIN_AUTO_LOAD_CHUNK_SECONDS);
+
+		if (visibleStart <= loadedStart + AUTO_LOAD_MARGIN_SECONDS) {
+			const extraEnd = loadedStart - 3600;
+			const extraStart = extraEnd - chunkSeconds;
+			if (extraStart <= extraEnd) {
+				await fetchRange(extraStart, extraEnd, {
+					fitContent: false,
+					currentRequestVersion
+				});
+			}
+		}
+
+		if (visibleEnd >= loadedEnd - AUTO_LOAD_MARGIN_SECONDS) {
+			const extraStart = loadedEnd + 3600;
+			const extraEnd = extraStart + chunkSeconds;
+			await fetchRange(extraStart, extraEnd, {
+				fitContent: false,
+				currentRequestVersion
+			});
+		}
 	};
 
 	const loadOptions = async (nextLeague?: string) => {
@@ -337,6 +464,10 @@
 		resizeObserver.observe(chartContainer);
 		chart.applyOptions({ width: chartContainer.clientWidth, height: getChartHeight() });
 
+		chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+			void maybeLoadMoreForVisibleRange();
+		});
+
 		void (async () => {
 			const loaded = await loadOptions(league);
 			if (!loaded || !marketFile) return;
@@ -344,6 +475,9 @@
 		})();
 
 		return () => {
+			chart?.timeScale().unsubscribeVisibleTimeRangeChange(() => {
+				void maybeLoadMoreForVisibleRange();
+			});
 			resizeObserver.disconnect();
 			chart?.remove();
 			chart = null;

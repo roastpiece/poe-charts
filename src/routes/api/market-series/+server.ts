@@ -33,14 +33,14 @@ export const GET: RequestHandler = async ({ url }) => {
 	const marketFile = url.searchParams.get('marketFile');
 
 	const now = Math.floor(Date.now() / 1000);
-	const to = toUnixSeconds(url.searchParams.get('to'), now);
+	const end = toUnixSeconds(url.searchParams.get('end') ?? url.searchParams.get('to'), now);
 
 	const hours = Math.max(1, Math.min(toNumber(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
-	const fromByHours = to - hours * 3600;
-	const from = toUnixSeconds(url.searchParams.get('from'), fromByHours);
+	const startByHours = end - hours * 3600;
+	const start = toUnixSeconds(url.searchParams.get('start') ?? url.searchParams.get('from'), startByHours);
 
-	if (from > to) {
-		return json({ error: 'Invalid timeframe: `from` must be less than or equal to `to`.' }, { status: 400 });
+	if (start > end) {
+		return json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });
 	}
 
 	const marketFileName = marketFile && marketFile.length > 0 ? marketFile : toMarketFileName(marketPair);
@@ -64,7 +64,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const data = market.data
-		.filter((entry) => entry.timestamp >= from && entry.timestamp <= to)
+		.filter((entry) => entry.timestamp >= start && entry.timestamp <= end)
 		.sort((a, b) => a.timestamp - b.timestamp);
 
 	return json({
@@ -72,8 +72,10 @@ export const GET: RequestHandler = async ({ url }) => {
 		marketId: market.market_id,
 		marketFile: marketFileName,
 		marketPair: market.market_pair,
-		from,
-		to,
+		start,
+		end,
+		from: start,
+		to: end,
 		hours,
 		data
 	});
