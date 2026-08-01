@@ -155,7 +155,8 @@
 	let drawingToolOptions = $state<DrawingToolDefinition[]>([]);
 	let activeDrawingTool = $state('');
 	let drawingDataText = $state('');
-	let drawingStatus = $state('');
+	let showDrawingDataModal = $state(false);
+	let drawingModalMode = $state<'import' | 'export'>('export');
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
@@ -227,44 +228,43 @@
 	const setDrawingTool = (nextTool: string) => {
 		activeDrawingTool = nextTool;
 		drawingManager?.setActiveTool(nextTool || null);
-		drawingStatus = nextTool ? `Tool active: ${nextTool}` : 'Drawing tool disabled';
 	};
 
 	const clearDrawings = () => {
 		if (!drawingManager) return;
 		drawingManager.clearAll();
-		drawingStatus = 'All drawings cleared';
 	};
 
 	const exportDrawings = () => {
 		if (!drawingManager) return;
 		const drawings = drawingManager.exportDrawings();
 		drawingDataText = JSON.stringify(drawings, null, 2);
-		drawingStatus = `Exported ${drawings.length} drawing${drawings.length === 1 ? '' : 's'}`;
+		drawingModalMode = 'export';
+		showDrawingDataModal = true;
+	};
+
+	const openImportDrawings = () => {
+		drawingModalMode = 'import';
+		showDrawingDataModal = true;
 	};
 
 	const importDrawings = () => {
 		if (!drawingManager) return;
-		if (!drawingDataText.trim()) {
-			drawingStatus = 'Paste drawing JSON before importing';
-			return;
-		}
+		if (!drawingDataText.trim()) return;
 
 		try {
 			const parsed = JSON.parse(drawingDataText) as SerializedDrawing[];
-			if (!Array.isArray(parsed)) {
-				drawingStatus = 'Drawing JSON must be an array';
-				return;
-			}
+			if (!Array.isArray(parsed)) return;
 
 			const registry = getToolRegistry();
 			drawingManager.importDrawings(parsed, (type, data) => {
 				return registry.createDrawing(type, data.id, data.anchors, data.style, data.options);
 			});
-			drawingStatus = `Imported ${parsed.length} drawing${parsed.length === 1 ? '' : 's'}`;
-		} catch {
-			drawingStatus = 'Invalid drawing JSON';
-		}
+		} catch {}
+	};
+
+	const closeDrawingModal = () => {
+		showDrawingDataModal = false;
 	};
 
 	const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
@@ -1433,9 +1433,6 @@
 				<option value="pane">Pane</option>
 			</select>
 			<button type="button" class="indicator-add-button" onclick={() => addIndicator()}>+ Add</button>
-		</div>
-
-		<div class="indicator-toolbar-main drawing-toolbar-main">
 			<span class="toolbar-label">Draw</span>
 			<select
 				class="indicator-select"
@@ -1449,18 +1446,8 @@
 			</select>
 			<button type="button" class="indicator-add-button" onclick={() => clearDrawings()}>Clear</button>
 			<button type="button" class="indicator-add-button" onclick={() => exportDrawings()}>Export</button>
-			<button type="button" class="indicator-add-button" onclick={() => importDrawings()}>Import</button>
+			<button type="button" class="indicator-add-button" onclick={() => openImportDrawings()}>Import</button>
 		</div>
-
-		<textarea
-			class="drawing-json"
-			bind:value={drawingDataText}
-			placeholder="Drawing JSON for export/import"
-			spellcheck="false"
-		></textarea>
-		{#if drawingStatus}
-			<p class="viz-note drawing-status">{drawingStatus}</p>
-		{/if}
 
 		{#if indicatorConfigs.length > 0}
 			<div class="indicator-chip-row">
@@ -1563,6 +1550,46 @@
 	<div class="chart chart-main" bind:this={priceChartContainer}></div>
 	{#if error}
 		<p class="error">{error}</p>
+	{/if}
+
+	{#if showDrawingDataModal}
+		<div
+			class="drawing-modal-backdrop"
+			role="button"
+			tabindex="0"
+			onclick={(event) => {
+				if (event.currentTarget === event.target) closeDrawingModal();
+			}}
+			onkeydown={(event) => {
+				if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') {
+					event.preventDefault();
+					closeDrawingModal();
+				}
+			}}
+		>
+			<div class="drawing-modal">
+				<div class="drawing-modal-header">
+					<h2>{drawingModalMode === 'export' ? 'Export Drawings' : 'Import Drawings'}</h2>
+					<button type="button" class="drawing-modal-close" onclick={() => closeDrawingModal()}>x</button>
+				</div>
+				<textarea
+					class="drawing-json"
+					bind:value={drawingDataText}
+					placeholder="Drawing JSON"
+					spellcheck="false"
+				></textarea>
+				<div class="drawing-modal-actions">
+					{#if drawingModalMode === 'import'}
+						<button type="button" class="indicator-add-button" onclick={() => importDrawings()}>
+							Import
+						</button>
+					{/if}
+					<button type="button" class="indicator-add-button" onclick={() => closeDrawingModal()}>
+						Done
+					</button>
+				</div>
+			</div>
+		</div>
 	{/if}
 </main>
 
@@ -1727,6 +1754,7 @@
 	.indicator-toolbar-main {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.45rem;
 		padding: 0.35rem 0.45rem;
 		border: 1px solid #334155;
@@ -1761,14 +1789,10 @@
 		background: #0ea5e9;
 	}
 
-	.drawing-toolbar-main .indicator-add-button {
-		margin-left: 0;
-	}
-
 	.drawing-json {
 		width: 100%;
-		min-height: 6rem;
-		max-height: 12rem;
+		min-height: 14rem;
+		max-height: 52vh;
 		resize: vertical;
 		border: 1px solid #334155;
 		border-radius: 0.5rem;
@@ -1780,8 +1804,55 @@
 			'Courier New', monospace;
 	}
 
-	.drawing-status {
-		margin: 0.1rem 0 0;
+	.drawing-modal-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 120;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+		background: rgba(2, 6, 23, 0.7);
+	}
+
+	.drawing-modal {
+		width: min(760px, 95vw);
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		padding: 0.85rem;
+		border-radius: 0.7rem;
+		border: 1px solid #334155;
+		background: #0b1220;
+		box-shadow: 0 22px 55px rgba(2, 6, 23, 0.55);
+	}
+
+	.drawing-modal-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+
+	.drawing-modal-header h2 {
+		margin: 0;
+		font-size: 1rem;
+		font-weight: 600;
+		color: #dbeafe;
+	}
+
+	.drawing-modal-close {
+		padding: 0.24rem 0.55rem;
+		font-size: 0.85rem;
+		line-height: 1;
+		border-radius: 0.36rem;
+		background: #1e293b;
+	}
+
+	.drawing-modal-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.45rem;
 	}
 
 	.indicator-chip-row {
@@ -1884,16 +1955,8 @@
 			grid-template-columns: 1fr 1fr;
 		}
 
-		.indicator-toolbar-main {
-			flex-wrap: wrap;
-		}
-
 		.indicator-add-button {
 			margin-left: 0;
-		}
-
-		.drawing-toolbar-main {
-			gap: 0.4rem;
 		}
 
 		.indicator-settings-grid {
@@ -1922,7 +1985,12 @@
 		}
 
 		.drawing-json {
-			min-height: 5.2rem;
+			min-height: 11rem;
+		}
+
+		.drawing-modal {
+			width: 100%;
+			max-width: none;
 		}
 
 		.indicator-chip {
