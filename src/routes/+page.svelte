@@ -119,7 +119,7 @@
 
 	let league = $state('Allflame');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
-	let hours = $state(72);
+	let hours = $state(168);
 	let loading = $state(false);
 	let loadingOptions = $state(false);
 	let error = $state('');
@@ -130,6 +130,8 @@
 	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
+	let forcePairReverse = $state(false);
+	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
 	let nextIndicatorId = 1;
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
@@ -174,6 +176,8 @@
 	];
 
 	let activeBaseCurrency = '';
+	let activeQuoteCurrency = '';
+	let autoPairReversed = $state(false);
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
 	let requestVersion = 0;
@@ -268,18 +272,44 @@
 		return undefined;
 	};
 
-	const getRatioBounds = (entry: MarketSeriesEntry, baseCurrency: string): { low: number; high: number } | null => {
-		const low = getValueByKey(entry.lowest_ratio, baseCurrency);
-		const high = getValueByKey(entry.highest_ratio, baseCurrency);
+	const getRatioBounds = (
+		entry: MarketSeriesEntry,
+		baseCurrency: string,
+		quoteCurrency: string
+	): { low: number; high: number } | null => {
+		const toRate = (record: Record<string, number> | undefined): number | null => {
+			if (!record) return null;
+			const baseAmount = getValueByKey(record, baseCurrency);
+			const quoteAmount = getValueByKey(record, quoteCurrency);
+			if (baseAmount == null || quoteAmount == null) return null;
+			if (!Number.isFinite(baseAmount) || baseAmount === 0 || !Number.isFinite(quoteAmount)) return null;
+			return quoteAmount / baseAmount;
+		};
 
-		if (low == null && high == null) return null;
-		if (low != null && high != null) {
-			return low <= high ? { low, high } : { low: high, high: low };
+		const rates = [toRate(entry.lowest_ratio), toRate(entry.highest_ratio)].filter(
+			(value): value is number => value != null && Number.isFinite(value)
+		);
+
+		if (rates.length === 0) return null;
+		if (rates.length === 1) return { low: rates[0], high: rates[0] };
+		const low = Math.min(...rates);
+		const high = Math.max(...rates);
+		return { low, high };
+	};
+
+	const getRepresentativeRate = (
+		entries: MarketSeriesEntry[],
+		baseCurrency: string,
+		quoteCurrency: string
+	): number | null => {
+		for (let index = entries.length - 1; index >= 0; index -= 1) {
+			const bounds = getRatioBounds(entries[index], baseCurrency, quoteCurrency);
+			if (bounds == null) continue;
+			const mid = (bounds.low + bounds.high) / 2;
+			if (Number.isFinite(mid)) return mid;
 		}
 
-		const only = low ?? high;
-		if (only == null) return null;
-		return { low: only, high: only };
+		return null;
 	};
 
 	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[], fitContent = true) => {
@@ -525,11 +555,17 @@
 		refreshIndicators();
 	};
 
+	const refreshVisualization = () => {
+		if (loadedEntries.size === 0) return;
+		rebuildSeriesFromLoadedEntries(false);
+	};
+
 	const resetLoadedData = () => {
 		loadedEntries.clear();
 		loadedStart = null;
 		loadedEnd = null;
 		activeBaseCurrency = '';
+		activeQuoteCurrency = '';
 		latestCandles = [];
 		latestVolumes = [];
 		priceSeries?.setData([]);
@@ -556,7 +592,7 @@
 	};
 
 	const rebuildSeriesFromLoadedEntries = (fitContent = false) => {
-		if (!activeBaseCurrency) return;
+		if (!activeBaseCurrency || !activeQuoteCurrency) return;
 
 		const allEntries = Array.from(loadedEntries.values()).sort((a, b) => a.timestamp - b.timestamp);
 		if (allEntries.length === 0) {
@@ -569,10 +605,16 @@
 		loadedStart = allEntries[0].timestamp;
 		loadedEnd = allEntries[allEntries.length - 1].timestamp;
 
+		const representativeRate = getRepresentativeRate(allEntries, activeBaseCurrency, activeQuoteCurrency);
+		autoPairReversed = Boolean(autoReverseIfQuoteLower && representativeRate != null && representativeRate < 1);
+		const shouldReverse = forcePairReverse || autoPairReversed;
+		const chartBaseCurrency = shouldReverse ? activeQuoteCurrency : activeBaseCurrency;
+		const chartQuoteCurrency = shouldReverse ? activeBaseCurrency : activeQuoteCurrency;
+
 		let previousClose: number | null = null;
 		const chartPoints: CandlePoint[] = allEntries
 			.map((entry) => {
-				const bounds = getRatioBounds(entry, activeBaseCurrency);
+				const bounds = getRatioBounds(entry, chartBaseCurrency, chartQuoteCurrency);
 				if (bounds == null) return null;
 
 				const mid = (bounds.low + bounds.high) / 2;
@@ -594,7 +636,7 @@
 
 		const volumePoints: VolumePoint[] = allEntries
 			.map<VolumePoint | null>((entry) => {
-				const volume = getValueByKey(entry.volume_traded, activeBaseCurrency);
+				const volume = getValueByKey(entry.volume_traded, chartBaseCurrency);
 				if (volume == null) return null;
 
 				return {
@@ -644,6 +686,7 @@
 			}
 
 			activeBaseCurrency = payload.marketPair[0] ?? activeBaseCurrency;
+			activeQuoteCurrency = payload.marketPair[1] ?? activeQuoteCurrency;
 			for (const entry of payload.data) loadedEntries.set(entry.timestamp, entry);
 
 			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
@@ -905,13 +948,22 @@
 			</select>
 		</label>
 
-		<label>
-			Hours
-			<input type="number" min="1" max="168" bind:value={hours} />
-		</label>
-
 		<button disabled={loading} type="submit">{loading ? 'Loading...' : 'Refresh chart'}</button>
 	</form>
+
+	<div class="viz-options">
+		<label class="checkbox-label">
+			<input type="checkbox" bind:checked={forcePairReverse} onchange={() => refreshVisualization()} />
+			Reverse base/quote for chart
+		</label>
+		<label class="checkbox-label">
+			<input type="checkbox" bind:checked={autoReverseIfQuoteLower} onchange={() => refreshVisualization()} />
+			Auto-reverse when quote is below base
+		</label>
+		{#if autoPairReversed}
+			<span class="viz-note">Auto reverse active</span>
+		{/if}
+	</div>
 
 	<section class="indicator-toolbar">
 		<div class="indicator-toolbar-main">
@@ -1061,9 +1113,40 @@
 	.controls {
 		margin: 1.25rem 0;
 		display: grid;
-		grid-template-columns: repeat(5, minmax(0, 1fr));
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 0.75rem;
 		align-items: end;
+	}
+
+	.viz-options {
+		display: flex;
+		gap: 1rem;
+		align-items: center;
+		flex-wrap: wrap;
+		margin: -0.35rem 0 0.75rem;
+	}
+
+	.checkbox-label {
+		display: inline-flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.84rem;
+		color: #bfdbfe;
+	}
+
+	.checkbox-label input {
+		width: 0.95rem;
+		height: 0.95rem;
+	}
+
+	.viz-note {
+		font-size: 0.78rem;
+		color: #93c5fd;
+		padding: 0.2rem 0.45rem;
+		border: 1px solid #334155;
+		border-radius: 999px;
+		background: #0b1220;
 	}
 
 	label {
@@ -1259,6 +1342,10 @@
 	@media (max-width: 560px) {
 		.controls {
 			grid-template-columns: 1fr;
+		}
+
+		.viz-options {
+			margin-top: -0.15rem;
 		}
 
 		.chart-main {
