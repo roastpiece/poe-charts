@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
-		AreaSeries,
+		CandlestickSeries,
 		ColorType,
 		createChart,
 		type IChartApi,
@@ -21,9 +21,12 @@
 		timestamp: number;
 	} & MarketValues;
 
-	type SeriesPoint = {
+	type CandlePoint = {
 		time: UTCTimestamp;
-		value: number;
+		open: number;
+		high: number;
+		low: number;
+		close: number;
 	};
 
 	type ApiResult = {
@@ -65,7 +68,7 @@
 
 	let chartContainer: HTMLDivElement;
 	let chart: IChartApi | null = null;
-	let series: ISeriesApi<'Area'> | null = null;
+	let series: ISeriesApi<'Candlestick'> | null = null;
 
 	let league = $state('Allflame');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
@@ -152,24 +155,41 @@
 		syncPairSelection();
 	};
 
-	const getMidRatio = (entry: MarketSeriesEntry, baseCurrency: string): number | null => {
-		const low = entry.lowest_ratio?.[baseCurrency];
-		const high = entry.highest_ratio?.[baseCurrency];
+	const getValueByKey = (record: Record<string, number> | undefined, key: string): number | undefined => {
+		if (!record) return undefined;
+		const direct = record[key];
+		if (typeof direct === 'number') return direct;
 
-		if (typeof low !== 'number' && typeof high !== 'number') return null;
-		if (typeof low === 'number' && typeof high === 'number') {
-			return (low + high) / 2;
+		const targetKey = key.toLowerCase();
+		for (const [entryKey, value] of Object.entries(record)) {
+			if (entryKey.toLowerCase() === targetKey) return value;
 		}
 
-		return low ?? high ?? null;
+		return undefined;
 	};
 
-	const renderChart = (points: SeriesPoint[]) => {
+	const getRatioBounds = (entry: MarketSeriesEntry, baseCurrency: string): { low: number; high: number } | null => {
+		const low = getValueByKey(entry.lowest_ratio, baseCurrency);
+		const high = getValueByKey(entry.highest_ratio, baseCurrency);
+
+		if (low == null && high == null) return null;
+		if (low != null && high != null) {
+			return low <= high ? { low, high } : { low: high, high: low };
+		}
+
+		const only = low ?? high;
+		if (only == null) return null;
+		return { low: only, high: only };
+	};
+
+	const renderChart = (points: CandlePoint[]) => {
 		if (!chartContainer) return;
 		if (!chart || !series) return;
 		series.setData(points);
 		chart.timeScale().fitContent();
 	};
+
+	const getChartHeight = (): number => Math.max(360, chartContainer?.clientHeight || window.innerHeight - 260);
 
 	const loadData = async () => {
 		if (!marketFile) {
@@ -200,18 +220,29 @@
 				'No data returned for that pair/league in the selected time window. Try a different market or more hours.';
 		}
 
-		const baseCurrency = payload.marketPair[0]?.toLowerCase() ?? '';
-		const chartPoints: SeriesPoint[] = payload.data
+		const baseCurrency = payload.marketPair[0] ?? '';
+		let previousClose: number | null = null;
+		const chartPoints: CandlePoint[] = payload.data
 			.map((entry) => {
-				const ratio = getMidRatio(entry, baseCurrency);
-				if (ratio == null) return null;
+				const bounds = getRatioBounds(entry, baseCurrency);
+				if (bounds == null) return null;
+
+				const mid = (bounds.low + bounds.high) / 2;
+				const open = previousClose ?? mid;
+				const close = mid;
+				const high = Math.max(bounds.high, open, close);
+				const low = Math.min(bounds.low, open, close);
+				previousClose = close;
 
 				return {
 					time: entry.timestamp as UTCTimestamp,
-					value: ratio
+					open,
+					high,
+					low,
+					close
 				};
 			})
-			.filter((point): point is SeriesPoint => point !== null);
+			.filter((point): point is CandlePoint => point !== null);
 
 		renderChart(chartPoints);
 		loading = false;
@@ -271,7 +302,7 @@
 
 	onMount(() => {
 		chart = createChart(chartContainer, {
-			height: 420,
+			height: getChartHeight(),
 			layout: {
 				background: { type: ColorType.Solid, color: '#0f172a' },
 				textColor: '#cbd5e1'
@@ -289,18 +320,22 @@
 			}
 		});
 
-		series = chart.addSeries(AreaSeries, {
-			topColor: 'rgba(14, 165, 233, 0.42)',
-			bottomColor: 'rgba(14, 165, 233, 0.02)',
-			lineColor: '#0ea5e9',
-			lineWidth: 2
+		series = chart.addSeries(CandlestickSeries, {
+			upColor: '#22c55e',
+			downColor: '#ef4444',
+			wickUpColor: '#22c55e',
+			wickDownColor: '#ef4444',
+			borderVisible: false
 		});
 
 		const resizeObserver = new ResizeObserver(() => {
-			chart?.applyOptions({ width: chartContainer.clientWidth });
+			chart?.applyOptions({
+				width: chartContainer.clientWidth,
+				height: getChartHeight()
+			});
 		});
 		resizeObserver.observe(chartContainer);
-		chart.applyOptions({ width: chartContainer.clientWidth });
+		chart.applyOptions({ width: chartContainer.clientWidth, height: getChartHeight() });
 
 		void (async () => {
 			const loaded = await loadOptions(league);
@@ -391,9 +426,12 @@
 	}
 
 	.page {
-		max-width: 1100px;
-		margin: 0 auto;
-		padding: 2rem 1rem 3rem;
+		width: 100%;
+		min-height: 100vh;
+		padding: 1.25rem;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
 	}
 
 	h1 {
@@ -448,7 +486,8 @@
 
 	.chart {
 		width: 100%;
-		height: 420px;
+		flex: 1;
+		min-height: 360px;
 		border: 1px solid #334155;
 		border-radius: 0.5rem;
 		overflow: hidden;
