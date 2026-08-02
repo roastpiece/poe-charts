@@ -10,7 +10,7 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-        "fetch": "node scripts/updateCache.ts"
+        "fetch": "node scripts/updateCache.ts && git add static/cache static/markets && git commit -m \"update data\""
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-auto": "^7.0.0",
