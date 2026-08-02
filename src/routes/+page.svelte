@@ -174,8 +174,11 @@
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
+	const INITIAL_RIGHT_OFFSET_BARS = 8;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
 	const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
+	const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
+	const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
 	const TIMEZONE_OPTIONS = Array.from(
 		new Set([
 			'UTC',
@@ -229,6 +232,7 @@
 
 	let activeBaseCurrency = '';
 	let activeQuoteCurrency = '';
+	let activeLeague = '';
 	let autoPairReversed = $state(false);
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
@@ -280,7 +284,138 @@
 		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
 		quoteCurrencyKey = pair.quote.key;
 		syncPairSelection();
-		await loadData();
+		await loadDataForSelectedPair();
+	};
+
+	const getDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
+		return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
+	};
+
+	const getIndicatorsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
+		return `${PAIR_INDICATORS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
+	};
+
+	const importSerializedDrawings = (serialized: SerializedDrawing[]) => {
+		if (!drawingManager) return;
+		const registry = getToolRegistry();
+		drawingManager.importDrawings(serialized, (type, data) => {
+			return registry.createDrawing(type, data.id, data.anchors, data.style, data.options);
+		});
+	};
+
+	const persistCurrentPairDrawings = () => {
+		if (typeof window === 'undefined' || !drawingManager) return;
+		const pairBaseKey = activeBaseCurrency || baseCurrencyKey;
+		const pairQuoteKey = activeQuoteCurrency || quoteCurrencyKey;
+		const pairLeague = activeLeague || league;
+		if (!pairBaseKey || !pairQuoteKey || !pairLeague) return;
+
+		const storageKey = getDrawingsStorageKey(pairLeague, pairBaseKey, pairQuoteKey);
+		const drawings = drawingManager.exportDrawings();
+		if (drawings.length === 0) {
+			window.localStorage.removeItem(storageKey);
+			return;
+		}
+
+		window.localStorage.setItem(storageKey, JSON.stringify(drawings));
+	};
+
+	const persistCurrentPairIndicators = () => {
+		if (typeof window === 'undefined') return;
+		const pairBaseKey = activeBaseCurrency || baseCurrencyKey;
+		const pairQuoteKey = activeQuoteCurrency || quoteCurrencyKey;
+		const pairLeague = activeLeague || league;
+		if (!pairBaseKey || !pairQuoteKey || !pairLeague) return;
+
+		const storageKey = getIndicatorsStorageKey(pairLeague, pairBaseKey, pairQuoteKey);
+		if (indicatorConfigs.length === 0) {
+			window.localStorage.removeItem(storageKey);
+			return;
+		}
+
+		window.localStorage.setItem(storageKey, JSON.stringify(indicatorConfigs));
+	};
+
+	const restoreDrawingsForSelectedPair = () => {
+		if (typeof window === 'undefined' || !drawingManager) return;
+		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
+
+		drawingManager.clearAll();
+		const storageKey = getDrawingsStorageKey(league, baseCurrencyKey, quoteCurrencyKey);
+		const stored = window.localStorage.getItem(storageKey);
+		if (!stored) return;
+
+		try {
+			const parsed = JSON.parse(stored) as unknown;
+			if (!Array.isArray(parsed)) return;
+			importSerializedDrawings(parsed as SerializedDrawing[]);
+		} catch {}
+	};
+
+	const normalizeIndicatorConfig = (entry: unknown): IndicatorConfig | null => {
+		if (!entry || typeof entry !== 'object') return null;
+		const record = entry as Partial<IndicatorConfig>;
+		if (typeof record.id !== 'number' || !Number.isFinite(record.id)) return null;
+		if (typeof record.type !== 'string') return null;
+		if (typeof record.placement !== 'string') return null;
+		if (typeof record.source !== 'string') return null;
+		if (typeof record.compareSource !== 'string') return null;
+		if (typeof record.length !== 'number' || !Number.isFinite(record.length)) return null;
+
+		const validType = INDICATOR_TYPES.some((item) => item.value === record.type);
+		const validPlacement = record.placement === 'overlay' || record.placement === 'pane';
+		const validSource = INDICATOR_SOURCES.some((item) => item.value === record.source);
+		const validCompareSource = INDICATOR_SOURCES.some((item) => item.value === record.compareSource);
+		if (!validType || !validPlacement || !validSource || !validCompareSource) return null;
+
+		return {
+			id: Math.floor(record.id),
+			type: record.type,
+			placement: record.placement,
+			source: record.source,
+			compareSource: record.compareSource,
+			length: Math.max(1, Math.floor(record.length))
+		};
+	};
+
+	const restoreIndicatorsForSelectedPair = () => {
+		if (typeof window === 'undefined') return;
+		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
+
+		const storageKey = getIndicatorsStorageKey(league, baseCurrencyKey, quoteCurrencyKey);
+		const stored = window.localStorage.getItem(storageKey);
+		if (!stored) {
+			indicatorConfigs = [];
+			nextIndicatorId = 1;
+			refreshIndicators();
+			return;
+		}
+
+		try {
+			const parsed = JSON.parse(stored) as unknown;
+			if (!Array.isArray(parsed)) {
+				indicatorConfigs = [];
+				nextIndicatorId = 1;
+				refreshIndicators();
+				return;
+			}
+
+			const restored = parsed
+				.map((entry) => normalizeIndicatorConfig(entry))
+				.filter((entry): entry is IndicatorConfig => entry !== null)
+				.map((entry) => ({
+					...entry,
+					length: indicatorNeedsLength(entry.type) ? Math.max(1, entry.length) : 1
+				}));
+
+			indicatorConfigs = restored;
+			nextIndicatorId = restored.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1;
+			refreshIndicators();
+		} catch {
+			indicatorConfigs = [];
+			nextIndicatorId = 1;
+			refreshIndicators();
+		}
 	};
 
 	const setDrawingTool = (nextTool: string) => {
@@ -345,6 +480,7 @@
 			drawingManager.selectDrawing(id);
 			// Exit draw mode after placement so existing drawings can be selected/edited immediately.
 			stopDrawingTool();
+			persistCurrentPairDrawings();
 		}
 		pendingDrawingAnchors = [];
 	};
@@ -352,6 +488,7 @@
 	const clearDrawings = () => {
 		if (!drawingManager) return;
 		drawingManager.clearAll();
+		persistCurrentPairDrawings();
 	};
 
 	const exportDrawings = () => {
@@ -375,10 +512,8 @@
 			const parsed = JSON.parse(drawingDataText) as SerializedDrawing[];
 			if (!Array.isArray(parsed)) return;
 
-			const registry = getToolRegistry();
-			drawingManager.importDrawings(parsed, (type, data) => {
-				return registry.createDrawing(type, data.id, data.anchors, data.style, data.options);
-			});
+			importSerializedDrawings(parsed);
+			persistCurrentPairDrawings();
 		} catch {}
 	};
 
@@ -541,7 +676,15 @@
 		if (!quoteCurrencyKey) return;
 		syncPairSelection();
 		if (!marketFile) return;
+		await loadDataForSelectedPair();
+	};
+
+	const loadDataForSelectedPair = async () => {
+		persistCurrentPairDrawings();
+		persistCurrentPairIndicators();
 		await loadData();
+		restoreDrawingsForSelectedPair();
+		restoreIndicatorsForSelectedPair();
 	};
 
 	const onBaseCurrencyInputChange = () => {
@@ -868,6 +1011,11 @@
 
 		if (fitContent) {
 			priceChart.timeScale().fitContent();
+			priceChart.applyOptions({
+				timeScale: {
+					rightOffset: INITIAL_RIGHT_OFFSET_BARS
+				}
+			});
 		}
 	};
 
@@ -1092,11 +1240,13 @@
 
 		indicatorConfigs = [...indicatorConfigs, indicator];
 		refreshIndicators();
+		persistCurrentPairIndicators();
 	};
 
 	const removeIndicator = (indicatorId: number) => {
 		indicatorConfigs = indicatorConfigs.filter((entry) => entry.id !== indicatorId);
 		refreshIndicators();
+		persistCurrentPairIndicators();
 	};
 
 	const updateIndicator = (indicatorId: number, patch: Partial<IndicatorConfig>) => {
@@ -1107,6 +1257,7 @@
 			return next;
 		});
 		refreshIndicators();
+		persistCurrentPairIndicators();
 	};
 
 	const refreshVisualization = () => {
@@ -1118,6 +1269,7 @@
 		loadedEntries.clear();
 		loadedStart = null;
 		loadedEnd = null;
+		activeLeague = '';
 		activeBaseCurrency = '';
 		activeQuoteCurrency = '';
 		latestCandles = [];
@@ -1250,6 +1402,7 @@
 
 			activeBaseCurrency = payload.marketPair[0] ?? activeBaseCurrency;
 			activeQuoteCurrency = payload.marketPair[1] ?? activeQuoteCurrency;
+			activeLeague = league;
 			for (const entry of payload.data) loadedEntries.set(entry.timestamp, entry);
 
 			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
@@ -1372,7 +1525,7 @@
 			error = 'No market files available for selected league.';
 			return;
 		}
-		void loadData();
+		void loadDataForSelectedPair();
 	};
 
 	onMount(() => {
@@ -1402,6 +1555,9 @@
 				pendingDrawingAnchors = [];
 				stopDrawingTool();
 			}
+		};
+		const onChartMouseUp = () => {
+			persistCurrentPairDrawings();
 		};
 		window.addEventListener('keydown', onGlobalKeyDown);
 
@@ -1468,6 +1624,7 @@
 		drawingManager = new DrawingManager();
 		syncDrawingManagerAttachment();
 		priceChartContainer.addEventListener('mousedown', handleChartDrawMouseDown, true);
+		priceChartContainer.addEventListener('mouseup', onChartMouseUp, true);
 		drawingToolOptions = getToolRegistry()
 			.getAll()
 			.filter((tool) => !TOOL_NAME_EXCLUDES.has(tool.name))
@@ -1515,12 +1672,15 @@
 			const loaded = await loadOptions(league);
 			if (!loaded || !marketFile) return;
 			syncSelectionToUrl();
-			await loadData();
+			await loadDataForSelectedPair();
 		})();
 
 		return () => {
+			persistCurrentPairDrawings();
+			persistCurrentPairIndicators();
 			window.removeEventListener('keydown', onGlobalKeyDown);
 			priceChartContainer.removeEventListener('mousedown', handleChartDrawMouseDown, true);
+			priceChartContainer.removeEventListener('mouseup', onChartMouseUp, true);
 			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
 			resizeObserver.disconnect();
 			drawingManager?.detach();
@@ -1549,7 +1709,7 @@
 				class="controls"
 				onsubmit={(event) => {
 					event.preventDefault();
-					void loadData();
+					void loadDataForSelectedPair();
 				}}
 			>
 		<label>
