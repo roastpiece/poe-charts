@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import {
 		CandlestickSeries,
+		CrosshairMode,
 		ColorType,
 		createChart,
 		HistogramSeries,
@@ -174,7 +175,7 @@
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
-	const INITIAL_RIGHT_OFFSET_BARS = 8;
+	const INITIAL_RIGHT_OFFSET_BARS = 12;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
 	const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 	const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
@@ -233,6 +234,9 @@
 	let activeBaseCurrency = '';
 	let activeQuoteCurrency = '';
 	let activeLeague = '';
+	let loadedPairBaseCurrency = '';
+	let loadedPairQuoteCurrency = '';
+	let loadedPairLeague = '';
 	let autoPairReversed = $state(false);
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
@@ -303,14 +307,23 @@
 		});
 	};
 
+	const getPersistedPairContext = () => {
+		const persistedBase = loadedPairBaseCurrency || activeBaseCurrency || baseCurrencyKey;
+		const persistedQuote = loadedPairQuoteCurrency || activeQuoteCurrency || quoteCurrencyKey;
+		const persistedLeague = loadedPairLeague || activeLeague || league;
+		return {
+			persistedBase,
+			persistedQuote,
+			persistedLeague
+		};
+	};
+
 	const persistCurrentPairDrawings = () => {
 		if (typeof window === 'undefined' || !drawingManager) return;
-		const pairBaseKey = activeBaseCurrency || baseCurrencyKey;
-		const pairQuoteKey = activeQuoteCurrency || quoteCurrencyKey;
-		const pairLeague = activeLeague || league;
-		if (!pairBaseKey || !pairQuoteKey || !pairLeague) return;
+		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
+		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 
-		const storageKey = getDrawingsStorageKey(pairLeague, pairBaseKey, pairQuoteKey);
+		const storageKey = getDrawingsStorageKey(persistedLeague, persistedBase, persistedQuote);
 		const drawings = drawingManager.exportDrawings();
 		if (drawings.length === 0) {
 			window.localStorage.removeItem(storageKey);
@@ -322,12 +335,10 @@
 
 	const persistCurrentPairIndicators = () => {
 		if (typeof window === 'undefined') return;
-		const pairBaseKey = activeBaseCurrency || baseCurrencyKey;
-		const pairQuoteKey = activeQuoteCurrency || quoteCurrencyKey;
-		const pairLeague = activeLeague || league;
-		if (!pairBaseKey || !pairQuoteKey || !pairLeague) return;
+		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
+		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 
-		const storageKey = getIndicatorsStorageKey(pairLeague, pairBaseKey, pairQuoteKey);
+		const storageKey = getIndicatorsStorageKey(persistedLeague, persistedBase, persistedQuote);
 		if (indicatorConfigs.length === 0) {
 			window.localStorage.removeItem(storageKey);
 			return;
@@ -680,9 +691,17 @@
 	};
 
 	const loadDataForSelectedPair = async () => {
-		persistCurrentPairDrawings();
-		persistCurrentPairIndicators();
+		const hasLoadedPairContext = Boolean(
+			loadedPairLeague && loadedPairBaseCurrency && loadedPairQuoteCurrency
+		);
+		if (hasLoadedPairContext) {
+			persistCurrentPairDrawings();
+			persistCurrentPairIndicators();
+		}
 		await loadData();
+		loadedPairLeague = league;
+		loadedPairBaseCurrency = baseCurrencyKey;
+		loadedPairQuoteCurrency = quoteCurrencyKey;
 		restoreDrawingsForSelectedPair();
 		restoreIndicatorsForSelectedPair();
 	};
@@ -1563,6 +1582,9 @@
 
 		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
+			crosshair: {
+				mode: CrosshairMode.MagnetOHLC
+			},
 			layout: {
 				background: { type: ColorType.Solid, color: '#0f172a' },
 				textColor: '#cbd5e1',
