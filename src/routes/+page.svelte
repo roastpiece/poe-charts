@@ -126,6 +126,16 @@
 		quoteKey: string;
 	};
 
+	type BaseSearchOption = {
+		option: CurrencyOption;
+		reverseQuoteLabel?: string;
+	};
+
+	type QuoteSearchOption = {
+		option: CurrencyOption;
+		reverseMatch?: boolean;
+	};
+
 	let priceChartContainer: HTMLDivElement;
 	let priceChart: IChartApi | null = null;
 	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
@@ -552,6 +562,15 @@
 		);
 	};
 
+	const getReverseQuoteOptions = (baseKey: string): CurrencyOption[] => {
+		return uniqueByKey(
+			marketPairs
+				.filter((pair) => pair.quote.key === baseKey)
+				.map((pair) => pair.base)
+				.sort((a, b) => a.label.localeCompare(b.label))
+		);
+	};
+
 	const hydrateSelectionFromUrl = () => {
 		if (typeof window === 'undefined') return;
 		const url = new URL(window.location.href);
@@ -592,16 +611,73 @@
 		return leagueOptions.filter((entry) => entry.toLowerCase().includes(query)).slice(0, 100);
 	};
 
-	const filteredBaseCurrencyOptions = (): CurrencyOption[] => {
+	const filteredBaseCurrencyOptions = (): BaseSearchOption[] => {
 		const query = baseCurrencyInput.trim().toLowerCase();
-		if (!query) return baseCurrencyOptions.slice(0, 120);
-		return baseCurrencyOptions.filter((entry) => optionSearchText(entry).includes(query)).slice(0, 120);
+		if (!query) {
+			return baseCurrencyOptions.slice(0, 120).map((option) => ({ option }));
+		}
+
+		const rankedOptions = new Map<string, BaseSearchOption>();
+
+		for (const option of baseCurrencyOptions) {
+			if (!optionSearchText(option).includes(query)) continue;
+			rankedOptions.set(option.key, { option });
+		}
+
+		for (const pair of marketPairs) {
+			if (!optionSearchText(pair.quote).includes(query)) continue;
+			if (rankedOptions.has(pair.base.key)) continue;
+			rankedOptions.set(pair.base.key, {
+				option: pair.base,
+				reverseQuoteLabel: pair.quote.label
+			});
+		}
+
+		return Array.from(rankedOptions.values()).slice(0, 120);
 	};
 
-	const filteredQuoteCurrencyOptions = (): CurrencyOption[] => {
+	const filteredQuoteCurrencyOptions = (): QuoteSearchOption[] => {
+		const directOptions = quoteCurrencyOptions.map((option) => ({ option }));
+		const reverseOptions = getReverseQuoteOptions(baseCurrencyKey).map((option) => ({
+			option,
+			reverseMatch: true
+		}));
+
+		const mergedOptions = new Map<string, QuoteSearchOption>();
+		for (const entry of directOptions) {
+			mergedOptions.set(entry.option.key, entry);
+		}
+		for (const entry of reverseOptions) {
+			if (mergedOptions.has(entry.option.key)) continue;
+			mergedOptions.set(entry.option.key, entry);
+		}
+
+		const allOptions = Array.from(mergedOptions.values());
 		const query = quoteCurrencyInput.trim().toLowerCase();
-		if (!query) return quoteCurrencyOptions.slice(0, 120);
-		return quoteCurrencyOptions.filter((entry) => optionSearchText(entry).includes(query)).slice(0, 120);
+		if (!query) return allOptions.slice(0, 120);
+		return allOptions.filter((entry) => optionSearchText(entry.option).includes(query)).slice(0, 120);
+	};
+
+	const resolveQuoteOptionFromInput = (
+		input: string,
+		options: QuoteSearchOption[]
+	): QuoteSearchOption | null => {
+		const normalized = input.trim();
+		if (!normalized) return null;
+
+		const byKey = options.find((entry) => entry.option.key === normalized);
+		if (byKey) return byKey;
+
+		const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
+		if (bracketMatch?.[1]) {
+			const byBracketKey = options.find((entry) => entry.option.key === bracketMatch[1]);
+			if (byBracketKey) return byBracketKey;
+		}
+
+		const byLabel = options.find(
+			(entry) => entry.option.label.toLowerCase() === normalized.toLowerCase()
+		);
+		return byLabel ?? null;
 	};
 
 	const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null => {
@@ -719,15 +795,16 @@
 	};
 
 	const onQuoteCurrencyInputChange = () => {
-		const resolvedKey = resolveCurrencyKeyFromInput(quoteCurrencyInput, quoteCurrencyOptions);
-		if (!resolvedKey) {
+		const resolvedOption = resolveQuoteOptionFromInput(
+			quoteCurrencyInput,
+			filteredQuoteCurrencyOptions()
+		);
+		if (!resolvedOption) {
 			syncCurrencyInputs();
 			return;
 		}
 
-		quoteCurrencyKey = resolvedKey;
-		showQuoteOptions = false;
-		void onQuoteCurrencyChange();
+		selectQuoteCurrencyOption(resolvedOption);
 	};
 
 	const onLeagueInputChange = async () => {
@@ -788,7 +865,7 @@
 			event.preventDefault();
 			const matches = filteredBaseCurrencyOptions();
 			if (matches.length > 0) {
-				selectBaseCurrencyOption(matches[0]);
+				selectBaseCurrencyOption(matches[0].option);
 				return;
 			}
 			onBaseCurrencyInputChange();
@@ -801,9 +878,20 @@
 		}
 	};
 
-	const selectQuoteCurrencyOption = (option: CurrencyOption) => {
-		quoteCurrencyKey = option.key;
-		quoteCurrencyInput = option.label;
+	const selectQuoteCurrencyOption = (option: QuoteSearchOption) => {
+		const currentBaseKey = baseCurrencyKey;
+		if (option.reverseMatch) {
+			baseCurrencyKey = option.option.key;
+			quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+			quoteCurrencyKey = currentBaseKey;
+			quoteCurrencyInput = option.option.label;
+			showQuoteOptions = false;
+			void onQuoteCurrencyChange();
+			return;
+		}
+
+		quoteCurrencyKey = option.option.key;
+		quoteCurrencyInput = option.option.label;
 		showQuoteOptions = false;
 		void onQuoteCurrencyChange();
 	};
@@ -1810,11 +1898,16 @@
 								class="search-item"
 								onmousedown={(event) => {
 									event.preventDefault();
-									selectBaseCurrencyOption(option);
+										selectBaseCurrencyOption(option.option);
 								}}
 							>
-								<span>{option.label}</span>
-								<span class="search-item-key">{option.key}</span>
+									<span>{option.option.label}</span>
+									<span class="search-item-key">
+										{option.option.key}
+										{#if option.reverseQuoteLabel}
+											 · reverse match: {option.reverseQuoteLabel}
+										{/if}
+									</span>
 							</button>
 						{/each}
 					</div>
@@ -1848,7 +1941,11 @@
 					onkeydown={(event) => onQuoteCurrencyInputKeyDown(event)}
 					onblur={() => setTimeout(() => (showQuoteOptions = false), 120)}
 					onchange={() => onQuoteCurrencyInputChange()}
-					disabled={loadingOptions || quoteCurrencyOptions.length === 0}
+					disabled={
+						loadingOptions ||
+						(quoteCurrencyOptions.length === 0 &&
+							getReverseQuoteOptions(baseCurrencyKey).length === 0)
+					}
 				/>
 				{#if showQuoteOptions && filteredQuoteCurrencyOptions().length > 0}
 					<div class="search-menu">
@@ -1861,8 +1958,13 @@
 									selectQuoteCurrencyOption(option);
 								}}
 							>
-								<span>{option.label}</span>
-								<span class="search-item-key">{option.key}</span>
+								<span>{option.option.label}</span>
+								<span class="search-item-key">
+									{option.option.key}
+									{#if option.reverseMatch}
+										 · reverse pair
+									{/if}
+								</span>
 							</button>
 						{/each}
 					</div>
