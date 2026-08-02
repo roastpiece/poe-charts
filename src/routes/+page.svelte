@@ -44,6 +44,8 @@
 		color?: string;
 	};
 
+	type ChartMode = 'synthetic-candles' | 'midpoint-range' | 'raw-range-candles';
+
 	type IndicatorType =
 		| 'average-price'
 		| 'correlation'
@@ -121,6 +123,9 @@
 	let priceChartContainer: HTMLDivElement;
 	let priceChart: IChartApi | null = null;
 	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
+	let midpointSeries: ISeriesApi<'Line'> | null = null;
+	let highSeries: ISeriesApi<'Line'> | null = null;
+	let lowSeries: ISeriesApi<'Line'> | null = null;
 	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
 	let drawingManager: DrawingManager | null = null;
 	const indicatorSeries = new Map<number, ISeriesApi<'Line'>>();
@@ -159,6 +164,7 @@
 	let pendingDrawingAnchors = $state<Anchor[]>([]);
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
+	let chartMode = $state<ChartMode>('midpoint-range');
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
@@ -242,20 +248,29 @@
 		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.name ?? activeDrawingTool;
 	};
 
+	const syncDrawingManagerAttachment = () => {
+		if (!drawingManager || !priceChart || !priceChartContainer) return;
+		if (!priceSeries || !midpointSeries) return;
+		const targetSeries = chartMode === 'midpoint-range' ? midpointSeries : priceSeries;
+		drawingManager.attach(priceChart, targetSeries, priceChartContainer);
+	};
+
 	const getRequiredAnchorCount = (): number => {
 		if (!activeDrawingTool) return 0;
 		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.requiredAnchors ?? 0;
 	};
 
 	const handleChartDrawMouseDown = (event: MouseEvent) => {
-		if (!activeDrawingTool || !priceChart || !priceSeries || !drawingManager || !priceChartContainer) return;
+		if (!activeDrawingTool || !priceChart || !drawingManager || !priceChartContainer) return;
+		const anchorSeries = chartMode === 'synthetic-candles' ? priceSeries : midpointSeries;
+		if (!anchorSeries) return;
 		if (event.button !== 0) return;
 
 		const rect = priceChartContainer.getBoundingClientRect();
 		const x = event.clientX - rect.left;
 		const y = event.clientY - rect.top;
 		const time = priceChart.timeScale().coordinateToTime(x);
-		const price = priceSeries.coordinateToPrice(y);
+		const price = anchorSeries.coordinateToPrice(y);
 		if (time === null || price === null) return;
 
 		event.preventDefault();
@@ -726,15 +741,87 @@
 		return null;
 	};
 
+	const buildRangeLineData = (candles: CandlePoint[]) => {
+		const midpointData: VolumePoint[] = [];
+		const highData: VolumePoint[] = [];
+		const lowData: VolumePoint[] = [];
+
+		for (const candle of candles) {
+			midpointData.push({
+				time: candle.time,
+				value: (candle.high + candle.low) / 2
+			});
+			highData.push({ time: candle.time, value: candle.high });
+			lowData.push({ time: candle.time, value: candle.low });
+		}
+
+		return { midpointData, highData, lowData };
+	};
+
 	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[], fitContent = true) => {
 		if (!priceChartContainer) return;
-		if (!priceChart || !priceSeries || !volumeSeries) return;
+		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
 
-		priceSeries.setData(candles);
+		if (chartMode === 'synthetic-candles') {
+			priceSeries.applyOptions({ visible: true });
+			midpointSeries.applyOptions({ visible: false });
+			highSeries.applyOptions({ visible: false });
+			lowSeries.applyOptions({ visible: false });
+			priceSeries.setData(candles);
+			midpointSeries.setData([]);
+			highSeries.setData([]);
+			lowSeries.setData([]);
+		} else if (chartMode === 'raw-range-candles') {
+			priceSeries.applyOptions({ visible: true });
+			midpointSeries.applyOptions({ visible: false });
+			highSeries.applyOptions({ visible: false });
+			lowSeries.applyOptions({ visible: false });
+			let previousMidpoint: number | null = null;
+			const rawRangeCandles = candles.map((candle) => {
+				const midpoint = (candle.high + candle.low) / 2;
+				const isUp = previousMidpoint == null ? candle.close >= candle.open : midpoint >= previousMidpoint;
+				previousMidpoint = midpoint;
+
+				const bodyColor = isUp ? '#22c55e' : '#ef4444';
+				return {
+					time: candle.time,
+					open: candle.low,
+					high: candle.high,
+					low: candle.low,
+					close: candle.high,
+					color: bodyColor,
+					borderColor: bodyColor,
+					wickColor: bodyColor
+				};
+			});
+			priceSeries.setData(rawRangeCandles);
+			midpointSeries.setData([]);
+			highSeries.setData([]);
+			lowSeries.setData([]);
+		} else {
+			priceSeries.applyOptions({ visible: false });
+			midpointSeries.applyOptions({ visible: true });
+			highSeries.applyOptions({ visible: true });
+			lowSeries.applyOptions({ visible: true });
+			priceSeries.setData([]);
+			const { midpointData, highData, lowData } = buildRangeLineData(candles);
+			midpointSeries.setData(midpointData);
+			highSeries.setData(highData);
+			lowSeries.setData(lowData);
+		}
+
 		volumeSeries.setData(volumes);
+		syncDrawingManagerAttachment();
 
 		if (fitContent) {
 			priceChart.timeScale().fitContent();
+		}
+	};
+
+	const onChartModeChange = () => {
+		syncDrawingManagerAttachment();
+		if (latestCandles.length > 0 || latestVolumes.length > 0) {
+			renderCharts(latestCandles, latestVolumes, false);
 		}
 	};
 
@@ -983,6 +1070,9 @@
 		latestCandles = [];
 		latestVolumes = [];
 		priceSeries?.setData([]);
+		midpointSeries?.setData([]);
+		highSeries?.setData([]);
+		lowSeries?.setData([]);
 		volumeSeries?.setData([]);
 		clearIndicatorSeries();
 	};
@@ -1279,8 +1369,33 @@
 			borderVisible: false
 		});
 
+		highSeries = priceChart.addSeries(LineSeries, {
+			color: 'rgba(125, 211, 252, 0.42)',
+			lineWidth: 1,
+			lastValueVisible: false,
+			priceLineVisible: false,
+			visible: true
+		});
+
+		lowSeries = priceChart.addSeries(LineSeries, {
+			color: 'rgba(125, 211, 252, 0.42)',
+			lineWidth: 1,
+			lastValueVisible: false,
+			priceLineVisible: false,
+			visible: true
+		});
+
+		midpointSeries = priceChart.addSeries(LineSeries, {
+			color: '#7dd3fc',
+			lineWidth: 2,
+			lastValueVisible: true,
+			priceLineVisible: false,
+			title: 'Midpoint',
+			visible: true
+		});
+
 		drawingManager = new DrawingManager();
-		drawingManager.attach(priceChart, priceSeries, priceChartContainer);
+		syncDrawingManagerAttachment();
 		priceChartContainer.addEventListener('mousedown', handleChartDrawMouseDown, true);
 		drawingToolOptions = getToolRegistry()
 			.getAll()
@@ -1343,6 +1458,9 @@
 			priceChart?.remove();
 			priceChart = null;
 			priceSeries = null;
+			midpointSeries = null;
+			highSeries = null;
+			lowSeries = null;
 			volumeSeries = null;
 		};
 	});
@@ -1467,6 +1585,15 @@
 				{#each TIMEZONE_OPTIONS as zone}
 					<option value={zone}>{zone}</option>
 				{/each}
+			</select>
+		</label>
+
+		<label>
+			Chart Style
+			<select bind:value={chartMode} onchange={() => onChartModeChange()}>
+				<option value="midpoint-range">Midpoint + Range</option>
+				<option value="synthetic-candles">Synthetic Candles</option>
+				<option value="raw-range-candles">Raw High/Low Candles</option>
 			</select>
 		</label>
 
