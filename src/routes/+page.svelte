@@ -120,6 +120,11 @@
 		quote: CurrencyOption;
 	};
 
+	type PairBookmark = {
+		baseKey: string;
+		quoteKey: string;
+	};
+
 	let priceChartContainer: HTMLDivElement;
 	let priceChart: IChartApi | null = null;
 	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
@@ -164,11 +169,13 @@
 	let pendingDrawingAnchors = $state<Anchor[]>([]);
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
-	let chartMode = $state<ChartMode>('midpoint-range');
+	let chartMode = $state<ChartMode>('raw-range-candles');
+	let pairBookmarks = $state<PairBookmark[]>([]);
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
+	const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 	const TIMEZONE_OPTIONS = Array.from(
 		new Set([
 			'UTC',
@@ -232,6 +239,49 @@
 	const inFlightRanges = new Set<string>();
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
+
+	const persistPairBookmarks = () => {
+		if (typeof window === 'undefined') return;
+		window.localStorage.setItem(
+			PAIR_BOOKMARKS_STORAGE_KEY,
+			JSON.stringify(pairBookmarks)
+		);
+	};
+
+	const isPairBookmarked = (baseKey: string, quoteKey: string): boolean => {
+		return pairBookmarks.some((entry) => entry.baseKey === baseKey && entry.quoteKey === quoteKey);
+	};
+
+	const togglePairBookmark = () => {
+		if (!baseCurrencyKey || !quoteCurrencyKey) return;
+		if (isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)) {
+			pairBookmarks = pairBookmarks.filter(
+				(entry) => !(entry.baseKey === baseCurrencyKey && entry.quoteKey === quoteCurrencyKey)
+			);
+		} else {
+			pairBookmarks = [...pairBookmarks, { baseKey: baseCurrencyKey, quoteKey: quoteCurrencyKey }];
+		}
+		persistPairBookmarks();
+	};
+
+	const getBookmarkedPairsForCurrentLeague = (): MarketPairOption[] => {
+		if (pairBookmarks.length === 0) return [];
+		return pairBookmarks
+			.map((bookmark) =>
+				marketPairs.find(
+					(pair) => pair.base.key === bookmark.baseKey && pair.quote.key === bookmark.quoteKey
+				) ?? null
+			)
+			.filter((pair): pair is MarketPairOption => pair !== null);
+	};
+
+	const selectBookmarkedPair = async (pair: MarketPairOption) => {
+		baseCurrencyKey = pair.base.key;
+		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
+		quoteCurrencyKey = pair.quote.key;
+		syncPairSelection();
+		await loadData();
+	};
 
 	const setDrawingTool = (nextTool: string) => {
 		activeDrawingTool = nextTool;
@@ -481,14 +531,17 @@
 
 	const onBaseCurrencyChange = () => {
 		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
-		if (!quoteCurrencyOptions.some((entry) => entry.key === quoteCurrencyKey)) {
-			quoteCurrencyKey = quoteCurrencyOptions[0]?.key ?? '';
-		}
-		syncPairSelection();
+		quoteCurrencyKey = '';
+		quoteCurrencyInput = '';
+		marketFile = '';
+		syncSelectionToUrl();
 	};
 
-	const onQuoteCurrencyChange = () => {
+	const onQuoteCurrencyChange = async () => {
+		if (!quoteCurrencyKey) return;
 		syncPairSelection();
+		if (!marketFile) return;
+		await loadData();
 	};
 
 	const onBaseCurrencyInputChange = () => {
@@ -512,7 +565,7 @@
 
 		quoteCurrencyKey = resolvedKey;
 		showQuoteOptions = false;
-		onQuoteCurrencyChange();
+		void onQuoteCurrencyChange();
 	};
 
 	const onLeagueInputChange = async () => {
@@ -590,7 +643,7 @@
 		quoteCurrencyKey = option.key;
 		quoteCurrencyInput = option.label;
 		showQuoteOptions = false;
-		onQuoteCurrencyChange();
+		void onQuoteCurrencyChange();
 	};
 
 	const onQuoteCurrencyInputKeyDown = (event: KeyboardEvent) => {
@@ -1326,6 +1379,24 @@
 		hydrateSelectionFromUrl();
 		urlSyncEnabled = true;
 
+		try {
+			const storedBookmarks = window.localStorage.getItem(PAIR_BOOKMARKS_STORAGE_KEY);
+			if (storedBookmarks) {
+				const parsed = JSON.parse(storedBookmarks) as unknown;
+				if (Array.isArray(parsed)) {
+					pairBookmarks = parsed.filter(
+						(entry): entry is PairBookmark =>
+							typeof entry === 'object' &&
+							entry !== null &&
+							typeof (entry as { baseKey?: unknown }).baseKey === 'string' &&
+							typeof (entry as { quoteKey?: unknown }).quoteKey === 'string'
+					);
+				}
+			}
+		} catch {
+			pairBookmarks = [];
+		}
+
 		const onGlobalKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && activeDrawingTool) {
 				pendingDrawingAnchors = [];
@@ -1514,7 +1585,22 @@
 		</label>
 
 		<label>
-			Base Currency
+			<span class="field-label-row">
+				<span>Base Currency</span>
+				<button
+					type="button"
+					class="bookmark-toggle"
+					onclick={() => togglePairBookmark()}
+					aria-pressed={isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)}
+					title={
+						isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)
+							? 'Remove pair bookmark'
+							: 'Bookmark base/quote pair'
+					}
+				>
+					{isPairBookmarked(baseCurrencyKey, quoteCurrencyKey) ? '★' : '☆'}
+				</button>
+			</span>
 			<div class="search-combobox">
 				<input
 					type="search"
@@ -1547,7 +1633,22 @@
 		</label>
 
 		<label>
-			Quote Currency
+			<span class="field-label-row">
+				<span>Quote Currency</span>
+				<button
+					type="button"
+					class="bookmark-toggle"
+					onclick={() => togglePairBookmark()}
+					aria-pressed={isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)}
+					title={
+						isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)
+							? 'Remove pair bookmark'
+							: 'Bookmark base/quote pair'
+					}
+				>
+					{isPairBookmarked(baseCurrencyKey, quoteCurrencyKey) ? '★' : '☆'}
+				</button>
+			</span>
 			<div class="search-combobox">
 				<input
 					type="search"
@@ -1601,6 +1702,28 @@
 					{loading ? 'Loading...' : 'Refresh chart'}
 				</button>
 			</form>
+
+			{#if pairBookmarks.length > 0}
+				<div class="bookmark-panel">
+					<div class="bookmark-group">
+						<span class="toolbar-label">Bookmarked Pairs</span>
+						<div class="bookmark-chip-row">
+							{#if getBookmarkedPairsForCurrentLeague().length === 0}
+								<span class="bookmark-empty">No bookmarked pairs in this league</span>
+							{/if}
+							{#each getBookmarkedPairsForCurrentLeague() as pair}
+								<button
+									type="button"
+									class="bookmark-chip"
+									onclick={() => void selectBookmarkedPair(pair)}
+								>
+									{pair.base.label} / {pair.quote.label}
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+			{/if}
 
 			<div class="viz-options">
 				<label class="checkbox-label">
@@ -1917,6 +2040,22 @@
 		position: relative;
 	}
 
+	.field-label-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem;
+	}
+
+	.bookmark-toggle {
+		padding: 0.08rem 0.38rem;
+		font-size: 0.86rem;
+		line-height: 1;
+		border-radius: 0.28rem;
+		background: #1d4ed8;
+		border: 1px solid #3b82f6;
+	}
+
 	.search-combobox {
 		position: relative;
 	}
@@ -1992,6 +2131,42 @@
 
 	.primary-action {
 		margin-top: 0.15rem;
+	}
+
+	.bookmark-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 0.36rem;
+		padding: 0.42rem;
+		border: 1px solid #2f436a;
+		border-radius: 0.5rem;
+		background: rgba(11, 18, 32, 0.75);
+	}
+
+	.bookmark-group {
+		display: flex;
+		flex-direction: column;
+		gap: 0.22rem;
+	}
+
+	.bookmark-chip-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.28rem;
+	}
+
+	.bookmark-chip {
+		padding: 0.2rem 0.44rem;
+		font-size: 0.71rem;
+		line-height: 1.2;
+		border-radius: 999px;
+		background: #1e3a8a;
+		border: 1px solid #3b82f6;
+	}
+
+	.bookmark-empty {
+		font-size: 0.68rem;
+		color: #7f9abf;
 	}
 
 	button[disabled] {
