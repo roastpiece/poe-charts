@@ -1384,6 +1384,14 @@
 		latestCandles = chartPoints;
 		latestVolumes = volumePoints;
 
+		
+		priceSeries?.applyOptions({
+			title: shouldReverse
+				? baseCurrencyOptions.find(o => o.key === baseCurrencyKey)?.label
+				: quoteCurrencyOptions.find(o => o.key === quoteCurrencyKey)?.label
+		})
+
+
 		renderCharts(chartPoints, volumePoints, fitContent);
 		renderIndicators(chartPoints, volumePoints);
 	};
