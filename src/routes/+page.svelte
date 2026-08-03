@@ -118,6 +118,7 @@
 	let activeDrawingTool = $state('');
 	let drawingDataText = $state('');
 	let pendingDrawingAnchors = $state<Anchor[]>([]);
+	let drawingDragScrollLocked = $state(false);
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
 	let chartMode = $state<ChartMode>('raw-range-candles');
@@ -260,9 +261,14 @@
 
 	const syncDrawingManagerAttachment = () => {
 		if (!drawingManager || !priceChart || !priceChartContainer) return;
-		if (!priceSeries || !midpointSeries) return;
-		const targetSeries = chartMode === 'midpoint-range' ? midpointSeries : priceSeries;
+		const targetSeries = getActiveDrawingSeries();
+		if (!targetSeries) return;
 		drawingManager.attach(priceChart, targetSeries, priceChartContainer);
+	};
+
+	const getActiveDrawingSeries = () => {
+		if (!priceSeries || !midpointSeries) return null;
+		return chartMode === 'midpoint-range' ? midpointSeries : priceSeries;
 	};
 
 	const getRequiredAnchorCount = (): number => {
@@ -270,9 +276,45 @@
 		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.requiredAnchors ?? 0;
 	};
 
+	const setChartDragScrollEnabled = (enabled: boolean) => {
+		if (!priceChart) return;
+		priceChart.applyOptions({
+			handleScroll: {
+				pressedMouseMove: enabled
+			}
+		});
+	};
+
+	const lockChartDragScrollForDrawing = () => {
+		if (drawingDragScrollLocked) return;
+		drawingDragScrollLocked = true;
+		setChartDragScrollEnabled(false);
+	};
+
+	const unlockChartDragScrollForDrawing = () => {
+		if (!drawingDragScrollLocked) return;
+		drawingDragScrollLocked = false;
+		setChartDragScrollEnabled(true);
+	};
+
+	const handleChartDrawingInteractionMouseDown = (event: MouseEvent) => {
+		if (!drawingManager || !priceChartContainer || event.button !== 0) return;
+		const selectedDrawing = drawingManager.getSelectedDrawing();
+		if (!selectedDrawing || selectedDrawing.options.locked) return;
+
+		const rect = priceChartContainer.getBoundingClientRect();
+		const anchorIndex = drawingManager.hitTestAnchor({
+			x: event.clientX - rect.left,
+			y: event.clientY - rect.top
+		});
+		if (anchorIndex !== null) {
+			lockChartDragScrollForDrawing();
+		}
+	};
+
 	const handleChartDrawMouseDown = (event: MouseEvent) => {
 		if (!activeDrawingTool || !priceChart || !drawingManager || !priceChartContainer) return;
-		const anchorSeries = chartMode === 'synthetic-candles' ? priceSeries : midpointSeries;
+		const anchorSeries = getActiveDrawingSeries();
 		if (!anchorSeries) return;
 		if (event.button !== 0) return;
 
@@ -1227,9 +1269,11 @@
 			}
 		};
 		const onChartMouseUp = () => {
+				unlockChartDragScrollForDrawing();
 			persistCurrentPairDrawings();
 		};
 		window.addEventListener('keydown', onGlobalKeyDown);
+			window.addEventListener('mouseup', onChartMouseUp, true);
 
 		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
@@ -1296,6 +1340,7 @@
 
 		drawingManager = new DrawingManager();
 		syncDrawingManagerAttachment();
+			priceChartContainer.addEventListener('mousedown', handleChartDrawingInteractionMouseDown, true);
 		priceChartContainer.addEventListener('mousedown', handleChartDrawMouseDown, true);
 		priceChartContainer.addEventListener('mouseup', onChartMouseUp, true);
 		drawingToolOptions = getToolRegistry()
@@ -1349,9 +1394,12 @@
 		})();
 
 		return () => {
+				unlockChartDragScrollForDrawing();
 			persistCurrentPairDrawings();
 			persistCurrentPairIndicators();
+				window.removeEventListener('mouseup', onChartMouseUp, true);
 			window.removeEventListener('keydown', onGlobalKeyDown);
+				priceChartContainer.removeEventListener('mousedown', handleChartDrawingInteractionMouseDown, true);
 			priceChartContainer.removeEventListener('mousedown', handleChartDrawMouseDown, true);
 			priceChartContainer.removeEventListener('mouseup', onChartMouseUp, true);
 			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
@@ -1624,7 +1672,7 @@
 					<p class="draw-help">
 						Active: <strong>{getActiveDrawingToolLabel()}</strong>.
 						{#if activeDrawingTool}
-							 Place {getRequiredAnchorCount()} point{getRequiredAnchorCount() === 1 ? '' : 's'} on chart.
+							 Place {getRequiredAnchorCount()} point{getRequiredAnchorCount() === 1 ? '' : 's'} on chart. The tool stays active until all required points are placed.
 							 {#if pendingDrawingAnchors.length > 0}
 								{pendingDrawingAnchors.length}/{getRequiredAnchorCount()} placed.
 							 {/if}
