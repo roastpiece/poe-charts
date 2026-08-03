@@ -51,6 +51,17 @@
 		indicatorNeedsLength
 	} from '$lib/chart/indicators';
 	import {
+		hydrateIndicatorConfigs,
+		isPairBookmarked as isPairBookmarkedEntry,
+		loadPairDrawings,
+		loadPairIndicatorsRaw,
+		readPairBookmarks,
+		savePairDrawings,
+		savePairIndicators,
+		togglePairBookmarkList,
+		writePairBookmarks
+	} from '$lib/chart/persistence';
+	import {
 		createChartTimeFormatter,
 		formatCurrencyDisplay,
 		optionSearchText,
@@ -109,9 +120,6 @@
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
-	const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
-	const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
-	const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
 	const TIMEZONE_OPTIONS = createTimeZoneOptions(browserTimeZone);
 
 	let activeBaseCurrency = '';
@@ -133,25 +141,16 @@
 
 	const persistPairBookmarks = () => {
 		if (typeof window === 'undefined') return;
-		window.localStorage.setItem(
-			PAIR_BOOKMARKS_STORAGE_KEY,
-			JSON.stringify(pairBookmarks)
-		);
+		writePairBookmarks(window.localStorage, pairBookmarks);
 	};
 
 	const isPairBookmarked = (baseKey: string, quoteKey: string): boolean => {
-		return pairBookmarks.some((entry) => entry.baseKey === baseKey && entry.quoteKey === quoteKey);
+		return isPairBookmarkedEntry(pairBookmarks, baseKey, quoteKey);
 	};
 
 	const togglePairBookmark = () => {
 		if (!baseCurrencyKey || !quoteCurrencyKey) return;
-		if (isPairBookmarked(baseCurrencyKey, quoteCurrencyKey)) {
-			pairBookmarks = pairBookmarks.filter(
-				(entry) => !(entry.baseKey === baseCurrencyKey && entry.quoteKey === quoteCurrencyKey)
-			);
-		} else {
-			pairBookmarks = [...pairBookmarks, { baseKey: baseCurrencyKey, quoteKey: quoteCurrencyKey }];
-		}
+		pairBookmarks = togglePairBookmarkList(pairBookmarks, baseCurrencyKey, quoteCurrencyKey);
 		persistPairBookmarks();
 	};
 
@@ -172,14 +171,6 @@
 		quoteCurrencyKey = pair.quote.key;
 		syncPairSelection();
 		await loadDataForSelectedPair();
-	};
-
-	const getDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
-		return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
-	};
-
-	const getIndicatorsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
-		return `${PAIR_INDICATORS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
 	};
 
 	const importSerializedDrawings = (serialized: SerializedDrawing[]) => {
@@ -206,14 +197,8 @@
 		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 
-		const storageKey = getDrawingsStorageKey(persistedLeague, persistedBase, persistedQuote);
 		const drawings = drawingManager.exportDrawings();
-		if (drawings.length === 0) {
-			window.localStorage.removeItem(storageKey);
-			return;
-		}
-
-		window.localStorage.setItem(storageKey, JSON.stringify(drawings));
+		savePairDrawings(window.localStorage, persistedLeague, persistedBase, persistedQuote, drawings);
 	};
 
 	const persistCurrentPairIndicators = () => {
@@ -221,13 +206,13 @@
 		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 
-		const storageKey = getIndicatorsStorageKey(persistedLeague, persistedBase, persistedQuote);
-		if (indicatorConfigs.length === 0) {
-			window.localStorage.removeItem(storageKey);
-			return;
-		}
-
-		window.localStorage.setItem(storageKey, JSON.stringify(indicatorConfigs));
+		savePairIndicators(
+			window.localStorage,
+			persistedLeague,
+			persistedBase,
+			persistedQuote,
+			indicatorConfigs
+		);
 	};
 
 	const restoreDrawingsForSelectedPair = () => {
@@ -235,81 +220,27 @@
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
 
 		drawingManager.clearAll();
-		const storageKey = getDrawingsStorageKey(league, baseCurrencyKey, quoteCurrencyKey);
-		const stored = window.localStorage.getItem(storageKey);
-		if (!stored) return;
-
-		try {
-			const parsed = JSON.parse(stored) as unknown;
-			if (!Array.isArray(parsed)) return;
-			importSerializedDrawings(parsed as SerializedDrawing[]);
-		} catch {}
-	};
-
-	const normalizeIndicatorConfig = (entry: unknown): IndicatorConfig | null => {
-		if (!entry || typeof entry !== 'object') return null;
-		const record = entry as Partial<IndicatorConfig>;
-		if (typeof record.id !== 'number' || !Number.isFinite(record.id)) return null;
-		if (typeof record.type !== 'string') return null;
-		if (typeof record.placement !== 'string') return null;
-		if (typeof record.source !== 'string') return null;
-		if (typeof record.compareSource !== 'string') return null;
-		if (typeof record.length !== 'number' || !Number.isFinite(record.length)) return null;
-
-		const validType = INDICATOR_TYPES.some((item) => item.value === record.type);
-		const validPlacement = record.placement === 'overlay' || record.placement === 'pane';
-		const validSource = INDICATOR_SOURCES.some((item) => item.value === record.source);
-		const validCompareSource = INDICATOR_SOURCES.some((item) => item.value === record.compareSource);
-		if (!validType || !validPlacement || !validSource || !validCompareSource) return null;
-
-		return {
-			id: Math.floor(record.id),
-			type: record.type,
-			placement: record.placement,
-			source: record.source,
-			compareSource: record.compareSource,
-			length: Math.max(1, Math.floor(record.length))
-		};
+		const drawings = loadPairDrawings(window.localStorage, league, baseCurrencyKey, quoteCurrencyKey);
+		if (!drawings) return;
+		importSerializedDrawings(drawings);
 	};
 
 	const restoreIndicatorsForSelectedPair = () => {
 		if (typeof window === 'undefined') return;
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
 
-		const storageKey = getIndicatorsStorageKey(league, baseCurrencyKey, quoteCurrencyKey);
-		const stored = window.localStorage.getItem(storageKey);
-		if (!stored) {
+		const rawIndicators = loadPairIndicatorsRaw(window.localStorage, league, baseCurrencyKey, quoteCurrencyKey);
+		if (!rawIndicators) {
 			indicatorConfigs = [];
 			nextIndicatorId = 1;
 			refreshIndicators();
 			return;
 		}
 
-		try {
-			const parsed = JSON.parse(stored) as unknown;
-			if (!Array.isArray(parsed)) {
-				indicatorConfigs = [];
-				nextIndicatorId = 1;
-				refreshIndicators();
-				return;
-			}
-
-			const restored = parsed
-				.map((entry) => normalizeIndicatorConfig(entry))
-				.filter((entry): entry is IndicatorConfig => entry !== null)
-				.map((entry) => ({
-					...entry,
-					length: indicatorNeedsLength(entry.type) ? Math.max(1, entry.length) : 1
-				}));
-
-			indicatorConfigs = restored;
-			nextIndicatorId = restored.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1;
-			refreshIndicators();
-		} catch {
-			indicatorConfigs = [];
-			nextIndicatorId = 1;
-			refreshIndicators();
-		}
+		const restored = hydrateIndicatorConfigs(rawIndicators);
+		indicatorConfigs = restored;
+		nextIndicatorId = restored.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1;
+		refreshIndicators();
 	};
 
 	const setDrawingTool = (nextTool: string) => {
@@ -1372,23 +1303,7 @@
 		hydrateSelectionFromUrl();
 		urlSyncEnabled = true;
 
-		try {
-			const storedBookmarks = window.localStorage.getItem(PAIR_BOOKMARKS_STORAGE_KEY);
-			if (storedBookmarks) {
-				const parsed = JSON.parse(storedBookmarks) as unknown;
-				if (Array.isArray(parsed)) {
-					pairBookmarks = parsed.filter(
-						(entry): entry is PairBookmark =>
-							typeof entry === 'object' &&
-							entry !== null &&
-							typeof (entry as { baseKey?: unknown }).baseKey === 'string' &&
-							typeof (entry as { quoteKey?: unknown }).quoteKey === 'string'
-					);
-				}
-			}
-		} catch {
-			pairBookmarks = [];
-		}
+		pairBookmarks = readPairBookmarks(window.localStorage);
 
 		const onGlobalKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && activeDrawingTool) {
