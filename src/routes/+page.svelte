@@ -9,7 +9,10 @@
 		LineSeries,
 		type IChartApi,
 		type ISeriesApi,
-		type UTCTimestamp
+		type UTCTimestamp,
+
+    LineStyle
+
 	} from 'lightweight-charts';
 	import {
 		DrawingManager,
@@ -1353,10 +1356,13 @@
 				const middleSeries = chart.addSeries(
 					LineSeries,
 					{
-						color,
-						lineWidth: 2,
+						//color,
+						color: 'rgba(226, 232, 240, 0.85)',
+						lineWidth: 1,
+						lineStyle: LineStyle.LargeDashed,
 						priceLineVisible: false,
 						lastValueVisible: false,
+						crosshairMarkerVisible: false,
 						//title: `${indicatorDisplayName(config.type)} Middle`
 					},
 					paneIndex
@@ -1366,9 +1372,10 @@
 					{
 						color: 'rgba(226, 232, 240, 0.85)',
 						lineWidth: 1,
-						lineStyle: 2,
+						lineStyle: LineStyle.Dashed,
 						priceLineVisible: false,
 						lastValueVisible: false,
+						crosshairMarkerVisible: false,
 						//title: `${indicatorDisplayName(config.type)} Upper`
 					},
 					paneIndex
@@ -1378,9 +1385,10 @@
 					{
 						color: 'rgba(148, 163, 184, 0.85)',
 						lineWidth: 1,
-						lineStyle: 2,
+						lineStyle: LineStyle.Dashed,
 						priceLineVisible: false,
 						lastValueVisible: false,
+						crosshairMarkerVisible: false,
 						//title: `${indicatorDisplayName(config.type)} Lower`
 					},
 					paneIndex
