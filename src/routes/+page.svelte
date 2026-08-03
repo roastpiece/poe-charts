@@ -10,9 +10,7 @@
 		type IChartApi,
 		type ISeriesApi,
 		type UTCTimestamp,
-
-    LineStyle
-
+		LineStyle
 	} from 'lightweight-charts';
 	import {
 		DrawingManager,
@@ -21,124 +19,38 @@
 		type DrawingToolDefinition,
 		type SerializedDrawing
 	} from 'lightweight-charts-drawing';
-
-	type MarketValues = {
-		lowest_ratio: Record<string, number>;
-		highest_ratio: Record<string, number>;
-		volume_traded: Record<string, number>;
-		highest_stock: Record<string, number>;
-		lowest_stock: Record<string, number>;
-	};
-
-	type MarketSeriesEntry = {
-		timestamp: number;
-	} & MarketValues;
-
-	type CandlePoint = {
-		time: UTCTimestamp;
-		open: number;
-		high: number;
-		low: number;
-		close: number;
-	};
-
-	type VolumePoint = {
-		time: UTCTimestamp;
-		value: number;
-		color?: string;
-	};
-
-	type ChartMode = 'synthetic-candles' | 'midpoint-range' | 'raw-range-candles';
-
-	type IndicatorType =
-		| 'average-price'
-		| 'bollinger-bands'
-		| 'correlation'
-		| 'median-price'
-		| 'momentum'
-		| 'simple-moving-average'
-		| 'percent-change'
-		| 'product'
-		| 'ratio'
-		| 'spread'
-		| 'sum'
-		| 'weighted-close';
-
-	type IndicatorPlacement = 'overlay' | 'pane';
-
-	type IndicatorSource = 'open' | 'high' | 'low' | 'close' | 'volume';
-
-	type IndicatorConfig = {
-		id: number;
-		type: IndicatorType;
-		placement: IndicatorPlacement;
-		source: IndicatorSource;
-		compareSource: IndicatorSource;
-		length: number;
-	};
-
-	type SourceBar = {
-		time: UTCTimestamp;
-		open: number;
-		high: number;
-		low: number;
-		close: number;
-		volume: number;
-	};
-
-	type ApiResult = {
-		marketId: string;
-		marketFile: string;
-		marketPair: [string, string];
-		start: number;
-		end: number;
-		from?: number;
-		to?: number;
-		hours: number;
-		data: MarketSeriesEntry[];
-		error?: string;
-	};
-
-	type OptionsResult = {
-		leagues: string[];
-		league: string;
-		marketPairs?: Array<{
-			value: string;
-			label: string;
-			base: { key: string; path: string; label: string };
-			quote: { key: string; path: string; label: string };
-		}>;
-		marketFiles: string[];
-		error?: string;
-	};
-
-	type CurrencyOption = {
-		key: string;
-		path: string;
-		label: string;
-	};
-
-	type MarketPairOption = {
-		value: string;
-		label: string;
-		base: CurrencyOption;
-		quote: CurrencyOption;
-	};
-
-	type PairBookmark = {
-		baseKey: string;
-		quoteKey: string;
-	};
-
-	type BaseSearchOption = {
-		option: CurrencyOption;
-		reverseQuoteLabel?: string;
-	};
-
-	type QuoteSearchOption = {
-		option: CurrencyOption;
-		reverseMatch?: boolean;
-	};
+	import {
+		INDICATOR_COLORS,
+		INDICATOR_SOURCES,
+		INDICATOR_TYPES,
+		TOOL_NAME_EXCLUDES,
+		createTimeZoneOptions
+	} from '$lib/chart/constants';
+	import type {
+		ApiResult,
+		BaseSearchOption,
+		CandlePoint,
+		ChartMode,
+		CurrencyOption,
+		IndicatorConfig,
+		IndicatorPlacement,
+		IndicatorSource,
+		IndicatorType,
+		MarketPairOption,
+		MarketSeriesEntry,
+		OptionsResult,
+		PairBookmark,
+		QuoteSearchOption,
+		SourceBar,
+		VolumePoint
+	} from '$lib/chart/types';
+	import {
+		createChartTimeFormatter,
+		formatCurrencyDisplay,
+		optionSearchText,
+		resolveCurrencyKeyFromInput,
+		uniqueByKey
+	} from '$lib/chart/utils';
 
 	let priceChartContainer: HTMLDivElement;
 	let priceChart: IChartApi | null = null;
@@ -194,57 +106,7 @@
 	const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 	const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
 	const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
-	const TIMEZONE_OPTIONS = Array.from(
-		new Set([
-			'UTC',
-			browserTimeZone,
-			'America/New_York',
-			'America/Chicago',
-			'America/Los_Angeles',
-			'Europe/London',
-			'Europe/Berlin',
-			'Asia/Tokyo',
-			'Australia/Sydney'
-		])
-	);
-
-	const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
-		{ value: 'average-price', label: 'Average Price' },
-		{ value: 'bollinger-bands', label: 'Bollinger Bands' },
-		{ value: 'correlation', label: 'Correlation' },
-		{ value: 'median-price', label: 'Median Price' },
-		{ value: 'momentum', label: 'Momentum' },
-		{ value: 'simple-moving-average', label: 'Simple Moving Average' },
-		{ value: 'percent-change', label: 'Percent Change' },
-		{ value: 'product', label: 'Product' },
-		{ value: 'ratio', label: 'Ratio' },
-		{ value: 'spread', label: 'Spread' },
-		{ value: 'sum', label: 'Sum' },
-		{ value: 'weighted-close', label: 'Weighted Close' }
-	];
-
-	const INDICATOR_SOURCES: Array<{ value: IndicatorSource; label: string }> = [
-		{ value: 'close', label: 'Close' },
-		{ value: 'open', label: 'Open' },
-		{ value: 'high', label: 'High' },
-		{ value: 'low', label: 'Low' },
-		{ value: 'volume', label: 'Volume' }
-	];
-
-	const INDICATOR_COLORS = [
-		'#f59e0b',
-		'#f97316',
-		'#10b981',
-		'#22d3ee',
-		'#60a5fa',
-		'#a78bfa',
-		'#f43f5e',
-		'#84cc16',
-		'#eab308',
-		'#14b8a6'
-	];
-
-	const TOOL_NAME_EXCLUDES = new Set(['Select']);
+	const TIMEZONE_OPTIONS = createTimeZoneOptions(browserTimeZone);
 
 	let activeBaseCurrency = '';
 	let activeQuoteCurrency = '';
@@ -547,17 +409,6 @@
 		showDrawingDataModal = false;
 	};
 
-	const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
-		const seen = new Set<string>();
-		const result: T[] = [];
-		for (const item of items) {
-			if (seen.has(item.key)) continue;
-			seen.add(item.key);
-			result.push(item);
-		}
-		return result;
-	};
-
 	const getQuoteOptions = (baseKey: string): CurrencyOption[] => {
 		return uniqueByKey(
 			marketPairs
@@ -605,10 +456,6 @@
 		url.searchParams.set('quote', quoteCurrencyKey);
 		window.history.replaceState(window.history.state, '', url);
 	};
-
-	const formatCurrencyDisplay = (option: CurrencyOption): string => option.label;
-
-	const optionSearchText = (option: CurrencyOption): string => `${option.label} ${option.key}`.toLowerCase();
 
 	const filteredLeagueOptions = (): string[] => {
 		const query = leagueInput.trim().toLowerCase();
@@ -683,23 +530,6 @@
 			(entry) => entry.option.label.toLowerCase() === normalized.toLowerCase()
 		);
 		return byLabel ?? null;
-	};
-
-	const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null => {
-		const normalized = input.trim();
-		if (!normalized) return null;
-
-		const byKey = options.find((entry) => entry.key === normalized);
-		if (byKey) return byKey.key;
-
-		const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
-		if (bracketMatch?.[1]) {
-			const byBracketKey = options.find((entry) => entry.key === bracketMatch[1]);
-			if (byBracketKey) return byBracketKey.key;
-		}
-
-		const byLabel = options.find((entry) => entry.label.toLowerCase() === normalized.toLowerCase());
-		return byLabel?.key ?? null;
 	};
 
 	const syncCurrencyInputs = () => {
@@ -930,47 +760,6 @@
 		}
 
 		return undefined;
-	};
-
-	const toUtcMillis = (time: unknown): number | null => {
-		if (typeof time === 'number' && Number.isFinite(time)) {
-			return Math.floor(time * 1000);
-		}
-
-		if (
-			time &&
-			typeof time === 'object' &&
-			'year' in time &&
-			'month' in time &&
-			'day' in time
-		) {
-			const year = Number((time as { year: unknown }).year);
-			const month = Number((time as { month: unknown }).month);
-			const day = Number((time as { day: unknown }).day);
-			if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
-				return Date.UTC(year, month - 1, day);
-			}
-		}
-
-		return null;
-	};
-
-	const createChartTimeFormatter = (timeZone: string) => {
-		const formatter = new Intl.DateTimeFormat('en-GB', {
-			timeZone,
-			year: '2-digit',
-			month: '2-digit',
-			day: '2-digit',
-			hour: '2-digit',
-			minute: '2-digit',
-			hour12: false
-		});
-
-		return (time: unknown): string => {
-			const millis = toUtcMillis(time);
-			if (millis == null) return '';
-			return formatter.format(new Date(millis));
-		};
 	};
 
 	const applyTimeZoneToChart = () => {

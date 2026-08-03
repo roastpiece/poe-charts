@@ -1,0 +1,119 @@
+import type { UTCTimestamp } from 'lightweight-charts';
+
+export type MarketValues = {
+	lowest_ratio: Record<string, number>;
+	highest_ratio: Record<string, number>;
+	volume_traded: Record<string, number>;
+	highest_stock: Record<string, number>;
+	lowest_stock: Record<string, number>;
+};
+
+export type MarketSeriesEntry = {
+	timestamp: number;
+} & MarketValues;
+
+export type CandlePoint = {
+	time: UTCTimestamp;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+};
+
+export type VolumePoint = {
+	time: UTCTimestamp;
+	value: number;
+	color?: string;
+};
+
+export type ChartMode = 'synthetic-candles' | 'midpoint-range' | 'raw-range-candles';
+
+export type IndicatorType =
+	| 'average-price'
+	| 'bollinger-bands'
+	| 'correlation'
+	| 'median-price'
+	| 'momentum'
+	| 'simple-moving-average'
+	| 'percent-change'
+	| 'product'
+	| 'ratio'
+	| 'spread'
+	| 'sum'
+	| 'weighted-close';
+
+export type IndicatorPlacement = 'overlay' | 'pane';
+
+export type IndicatorSource = 'open' | 'high' | 'low' | 'close' | 'volume';
+
+export type IndicatorConfig = {
+	id: number;
+	type: IndicatorType;
+	placement: IndicatorPlacement;
+	source: IndicatorSource;
+	compareSource: IndicatorSource;
+	length: number;
+};
+
+export type SourceBar = {
+	time: UTCTimestamp;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+	volume: number;
+};
+
+export type ApiResult = {
+	marketId: string;
+	marketFile: string;
+	marketPair: [string, string];
+	start: number;
+	end: number;
+	from?: number;
+	to?: number;
+	hours: number;
+	data: MarketSeriesEntry[];
+	error?: string;
+};
+
+export type OptionsResult = {
+	leagues: string[];
+	league: string;
+	marketPairs?: Array<{
+		value: string;
+		label: string;
+		base: { key: string; path: string; label: string };
+		quote: { key: string; path: string; label: string };
+	}>;
+	marketFiles: string[];
+	error?: string;
+};
+
+export type CurrencyOption = {
+	key: string;
+	path: string;
+	label: string;
+};
+
+export type MarketPairOption = {
+	value: string;
+	label: string;
+	base: CurrencyOption;
+	quote: CurrencyOption;
+};
+
+export type PairBookmark = {
+	baseKey: string;
+	quoteKey: string;
+};
+
+export type BaseSearchOption = {
+	option: CurrencyOption;
+	reverseQuoteLabel?: string;
+};
+
+export type QuoteSearchOption = {
+	option: CurrencyOption;
+	reverseMatch?: boolean;
+};
