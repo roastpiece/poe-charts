@@ -49,6 +49,7 @@
 
 	type IndicatorType =
 		| 'average-price'
+		| 'bollinger-bands'
 		| 'correlation'
 		| 'median-price'
 		| 'momentum'
@@ -144,7 +145,7 @@
 	let lowSeries: ISeriesApi<'Line'> | null = null;
 	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
 	let drawingManager: DrawingManager | null = null;
-	const indicatorSeries = new Map<number, ISeriesApi<'Line'>>();
+	const indicatorSeries = new Map<number, ISeriesApi<'Line'>[]>();
 
 	let league = $state('Allflame');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
@@ -206,6 +207,7 @@
 
 	const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
 		{ value: 'average-price', label: 'Average Price' },
+		{ value: 'bollinger-bands', label: 'Bollinger Bands' },
 		{ value: 'correlation', label: 'Correlation' },
 		{ value: 'median-price', label: 'Median Price' },
 		{ value: 'momentum', label: 'Momentum' },
@@ -1137,7 +1139,13 @@
 		Math.max(420, priceChartContainer?.clientHeight || Math.floor(window.innerHeight - 250));
 
 	const indicatorNeedsLength = (type: IndicatorType): boolean => {
-		return type === 'simple-moving-average' || type === 'momentum' || type === 'percent-change' || type === 'correlation';
+		return (
+			type === 'simple-moving-average' ||
+			type === 'momentum' ||
+			type === 'percent-change' ||
+			type === 'correlation' ||
+			type === 'bollinger-bands'
+		);
 	};
 
 	const indicatorNeedsComparison = (type: IndicatorType): boolean => {
@@ -1267,10 +1275,40 @@
 		return line.filter((point): point is VolumePoint => point !== null);
 	};
 
+	const calculateBollingerBandsPoints = (
+		bars: SourceBar[],
+		config: IndicatorConfig
+	): { upper: VolumePoint[]; middle: VolumePoint[]; lower: VolumePoint[] } => {
+		const upper: VolumePoint[] = [];
+		const middle: VolumePoint[] = [];
+		const lower: VolumePoint[] = [];
+		const window = Math.max(1, Math.floor(config.length));
+
+		for (let index = 0; index < bars.length; index += 1) {
+			if (index < window - 1) continue;
+			const segment = bars
+				.slice(index - window + 1, index + 1)
+				.map((entry) => sourceValue(entry, config.source));
+			const avg = mean(segment);
+			const variance = segment.reduce((sum, value) => sum + (value - avg) * (value - avg), 0) / segment.length;
+			const deviation = Math.sqrt(variance);
+			if (!Number.isFinite(avg) || !Number.isFinite(deviation)) continue;
+
+			const time = bars[index].time;
+			middle.push({ time, value: avg });
+			upper.push({ time, value: avg + 2 * deviation });
+			lower.push({ time, value: avg - 2 * deviation });
+		}
+
+		return { upper, middle, lower };
+	};
+
 	const clearIndicatorSeries = () => {
 		if (!priceChart) return;
-		for (const series of indicatorSeries.values()) {
-			priceChart.removeSeries(series);
+		for (const seriesGroup of indicatorSeries.values()) {
+			for (const series of seriesGroup) {
+				priceChart.removeSeries(series);
+			}
 		}
 		indicatorSeries.clear();
 	};
@@ -1305,11 +1343,58 @@
 		let nextPaneIndex = 2;
 
 		indicatorConfigs.forEach((config, configIndex) => {
-			const points = calculateIndicatorPoints(bars, config);
-			if (points.length === 0) return;
-
 			const paneIndex = config.placement === 'pane' ? nextPaneIndex++ : 0;
 			const color = INDICATOR_COLORS[configIndex % INDICATOR_COLORS.length];
+
+			if (config.type === 'bollinger-bands') {
+				const bands = calculateBollingerBandsPoints(bars, config);
+				if (bands.middle.length === 0) return;
+
+				const middleSeries = chart.addSeries(
+					LineSeries,
+					{
+						color,
+						lineWidth: 2,
+						priceLineVisible: false,
+						lastValueVisible: false,
+						//title: `${indicatorDisplayName(config.type)} Middle`
+					},
+					paneIndex
+				);
+				const upperSeries = chart.addSeries(
+					LineSeries,
+					{
+						color: 'rgba(226, 232, 240, 0.85)',
+						lineWidth: 1,
+						lineStyle: 2,
+						priceLineVisible: false,
+						lastValueVisible: false,
+						//title: `${indicatorDisplayName(config.type)} Upper`
+					},
+					paneIndex
+				);
+				const lowerSeries = chart.addSeries(
+					LineSeries,
+					{
+						color: 'rgba(148, 163, 184, 0.85)',
+						lineWidth: 1,
+						lineStyle: 2,
+						priceLineVisible: false,
+						lastValueVisible: false,
+						//title: `${indicatorDisplayName(config.type)} Lower`
+					},
+					paneIndex
+				);
+
+				middleSeries.setData(bands.middle);
+				upperSeries.setData(bands.upper);
+				lowerSeries.setData(bands.lower);
+				indicatorSeries.set(config.id, [middleSeries, upperSeries, lowerSeries]);
+				return;
+			}
+
+			const points = calculateIndicatorPoints(bars, config);
+			if (points.length === 0) return;
 			const series = chart.addSeries(
 				LineSeries,
 				{
@@ -1323,7 +1408,7 @@
 			);
 
 			series.setData(points);
-			indicatorSeries.set(config.id, series);
+			indicatorSeries.set(config.id, [series]);
 		});
 
 		reflowPaneSizes();
