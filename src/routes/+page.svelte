@@ -64,10 +64,17 @@
 	import {
 		createChartTimeFormatter,
 		formatCurrencyDisplay,
-		optionSearchText,
-		resolveCurrencyKeyFromInput,
-		uniqueByKey
+		resolveCurrencyKeyFromInput
 	} from '$lib/chart/utils';
+	import {
+		getBookmarkedPairsForLeague,
+		getFilteredBaseCurrencyOptions,
+		getFilteredQuoteCurrencyOptions,
+		getQuoteOptionsFromPairs,
+		getReverseQuoteOptionsFromPairs,
+		resolveQuoteOptionFromInput as resolveQuoteOptionFromInputValue,
+		syncPairSelectionState
+	} from '$lib/chart/pairs';
 
 	let priceChartContainer: HTMLDivElement;
 	let priceChart: IChartApi | null = null;
@@ -155,14 +162,7 @@
 	};
 
 	const getBookmarkedPairsForCurrentLeague = (): MarketPairOption[] => {
-		if (pairBookmarks.length === 0) return [];
-		return pairBookmarks
-			.map((bookmark) =>
-				marketPairs.find(
-					(pair) => pair.base.key === bookmark.baseKey && pair.quote.key === bookmark.quoteKey
-				) ?? null
-			)
-			.filter((pair): pair is MarketPairOption => pair !== null);
+		return getBookmarkedPairsForLeague(pairBookmarks, marketPairs);
 	};
 
 	const selectBookmarkedPair = async (pair: MarketPairOption) => {
@@ -347,21 +347,11 @@
 	};
 
 	const getQuoteOptions = (baseKey: string): CurrencyOption[] => {
-		return uniqueByKey(
-			marketPairs
-				.filter((pair) => pair.base.key === baseKey)
-				.map((pair) => pair.quote)
-				.sort((a, b) => a.label.localeCompare(b.label))
-		);
+		return getQuoteOptionsFromPairs(marketPairs, baseKey);
 	};
 
 	const getReverseQuoteOptions = (baseKey: string): CurrencyOption[] => {
-		return uniqueByKey(
-			marketPairs
-				.filter((pair) => pair.quote.key === baseKey)
-				.map((pair) => pair.base)
-				.sort((a, b) => a.label.localeCompare(b.label))
-		);
+		return getReverseQuoteOptionsFromPairs(marketPairs, baseKey);
 	};
 
 	const hydrateSelectionFromUrl = () => {
@@ -401,72 +391,23 @@
 	};
 
 	const filteredBaseCurrencyOptions = (): BaseSearchOption[] => {
-		const query = baseCurrencyInput.trim().toLowerCase();
-		if (!query) {
-			return baseCurrencyOptions.slice(0, 120).map((option) => ({ option }));
-		}
-
-		const rankedOptions = new Map<string, BaseSearchOption>();
-
-		for (const option of baseCurrencyOptions) {
-			if (!optionSearchText(option).includes(query)) continue;
-			rankedOptions.set(option.key, { option });
-		}
-
-		for (const pair of marketPairs) {
-			if (!optionSearchText(pair.quote).includes(query)) continue;
-			if (rankedOptions.has(pair.base.key)) continue;
-			rankedOptions.set(pair.base.key, {
-				option: pair.base,
-				reverseQuoteLabel: pair.quote.label
-			});
-		}
-
-		return Array.from(rankedOptions.values()).slice(0, 120);
+		return getFilteredBaseCurrencyOptions(baseCurrencyInput, baseCurrencyOptions, marketPairs);
 	};
 
 	const filteredQuoteCurrencyOptions = (): QuoteSearchOption[] => {
-		const directOptions = quoteCurrencyOptions.map((option) => ({ option }));
-		const reverseOptions = getReverseQuoteOptions(baseCurrencyKey).map((option) => ({
-			option,
-			reverseMatch: true
-		}));
-
-		const mergedOptions = new Map<string, QuoteSearchOption>();
-		for (const entry of directOptions) {
-			mergedOptions.set(entry.option.key, entry);
-		}
-		for (const entry of reverseOptions) {
-			if (mergedOptions.has(entry.option.key)) continue;
-			mergedOptions.set(entry.option.key, entry);
-		}
-
-		const allOptions = Array.from(mergedOptions.values());
-		const query = quoteCurrencyInput.trim().toLowerCase();
-		if (!query) return allOptions.slice(0, 120);
-		return allOptions.filter((entry) => optionSearchText(entry.option).includes(query)).slice(0, 120);
+		return getFilteredQuoteCurrencyOptions(
+			quoteCurrencyInput,
+			quoteCurrencyOptions,
+			marketPairs,
+			baseCurrencyKey
+		);
 	};
 
 	const resolveQuoteOptionFromInput = (
 		input: string,
 		options: QuoteSearchOption[]
 	): QuoteSearchOption | null => {
-		const normalized = input.trim();
-		if (!normalized) return null;
-
-		const byKey = options.find((entry) => entry.option.key === normalized);
-		if (byKey) return byKey;
-
-		const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
-		if (bracketMatch?.[1]) {
-			const byBracketKey = options.find((entry) => entry.option.key === bracketMatch[1]);
-			if (byBracketKey) return byBracketKey;
-		}
-
-		const byLabel = options.find(
-			(entry) => entry.option.label.toLowerCase() === normalized.toLowerCase()
-		);
-		return byLabel ?? null;
+		return resolveQuoteOptionFromInputValue(input, options);
 	};
 
 	const syncCurrencyInputs = () => {
@@ -479,46 +420,20 @@
 	};
 
 	const syncPairSelection = () => {
+		const nextState = syncPairSelectionState({
+			marketPairs,
+			baseCurrencyKey,
+			quoteCurrencyKey
+		});
+		baseCurrencyOptions = nextState.baseCurrencyOptions;
+		quoteCurrencyOptions = nextState.quoteCurrencyOptions;
+		baseCurrencyKey = nextState.baseCurrencyKey;
+		quoteCurrencyKey = nextState.quoteCurrencyKey;
+		marketFile = nextState.marketFile;
 		if (marketPairs.length === 0) {
-			baseCurrencyOptions = [];
-			quoteCurrencyOptions = [];
-			baseCurrencyKey = '';
-			quoteCurrencyKey = '';
 			baseCurrencyInput = '';
 			quoteCurrencyInput = '';
-			marketFile = '';
-			return;
 		}
-
-		baseCurrencyOptions = uniqueByKey(
-			marketPairs.map((pair) => pair.base).sort((a, b) => a.label.localeCompare(b.label))
-		);
-
-		if (!baseCurrencyOptions.some((entry) => entry.key === baseCurrencyKey)) {
-			baseCurrencyKey = baseCurrencyOptions[0]?.key ?? '';
-		}
-
-		quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
-		if (!quoteCurrencyOptions.some((entry) => entry.key === quoteCurrencyKey)) {
-			quoteCurrencyKey = quoteCurrencyOptions[0]?.key ?? '';
-		}
-
-		const selectedPair = marketPairs.find(
-			(entry) => entry.base.key === baseCurrencyKey && entry.quote.key === quoteCurrencyKey
-		);
-
-		if (!selectedPair) {
-			const firstForBase = marketPairs.find((entry) => entry.base.key === baseCurrencyKey) ?? marketPairs[0];
-			baseCurrencyKey = firstForBase.base.key;
-			quoteCurrencyKey = firstForBase.quote.key;
-			marketFile = firstForBase.value;
-			quoteCurrencyOptions = getQuoteOptions(baseCurrencyKey);
-			syncCurrencyInputs();
-			syncSelectionToUrl();
-			return;
-		}
-
-		marketFile = selectedPair.value;
 		syncCurrencyInputs();
 		syncSelectionToUrl();
 	};
