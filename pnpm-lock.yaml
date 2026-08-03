@@ -10,10 +10,10 @@ importers:
     dependencies:
       lightweight-charts:
         specifier: ^5.1.0
-        version: 5.1.0
+        version: 5.2.0
       lightweight-charts-drawing:
-        specifier: ^0.1.1
-        version: 0.1.1(lightweight-charts@5.1.0)
+        specifier: link:../lightweight-charts-drawing
+        version: link:../lightweight-charts-drawing
     devDependencies:
       '@sveltejs/adapter-auto':
         specifier: ^7.0.0
@@ -482,13 +482,8 @@ packages:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
 
-  lightweight-charts-drawing@0.1.1:
-    resolution: {integrity: sha512-lS5s94QnMA6mkXAbOCdLdux1rgzdlJn5vIxQSBNj+1pFtuMHaAlV+ciElSI0wNTzLNM1LQo8JN7j83GpApTcgQ==}
-    peerDependencies:
-      lightweight-charts: ^5.0.0
-
-  lightweight-charts@5.1.0:
-    resolution: {integrity: sha512-jEAYR4ODYeyNZcWUigsoLTl52rbPmgXnvd5FLIv/ZoA/2sSDw63YKnef8n4yhzum7W926yHeFwlm7ididKb7YQ==}
+  lightweight-charts@5.2.0:
+    resolution: {integrity: sha512-ey3Vas8UhV06ni+LT9TA1nEe4y8So4Mi6CL/oarNHFMyTktz/xy8e8+oh04Q//eO3t6etvFXgayz2fClyFQb5w==}
 
   locate-character@3.0.0:
     resolution: {integrity: sha512-SW13ws7BjaeJ6p7Q6CO2nchbYEc3X3J6WrmTTDto7yMPqVSZTUyY5Tjbid+Ab8gLnATtygYtiDIJGQRRn2ZOiA==}
@@ -930,12 +925,7 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  lightweight-charts-drawing@0.1.1(lightweight-charts@5.1.0):
-    dependencies:
-      fancy-canvas: 2.1.0
-      lightweight-charts: 5.1.0
-
-  lightweight-charts@5.1.0:
+  lightweight-charts@5.2.0:
     dependencies:
       fancy-canvas: 2.1.0
 
