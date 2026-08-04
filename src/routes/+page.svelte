@@ -806,11 +806,6 @@
 
 		if (fitContent) {
 			priceChart.timeScale().fitContent();
-			priceChart.applyOptions({
-				timeScale: {
-					rightOffset: INITIAL_RIGHT_OFFSET_BARS
-				}
-			});
 		}
 	};
 
@@ -1298,11 +1293,12 @@
 			},
 			timeScale: {
 				borderColor: '#334155',
-				timeVisible: true
+				timeVisible: true,
+				rightOffset: INITIAL_RIGHT_OFFSET_BARS,
 			},
 			localization: {
 				timeFormatter: createChartTimeFormatter(selectedTimeZone)
-			}
+			},
 		});
 
 		priceSeries = priceChart.addSeries(CandlestickSeries, {
