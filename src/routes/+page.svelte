@@ -254,6 +254,14 @@
 		setDrawingTool('');
 	};
 
+	const deleteActiveDrawingTool = () => {
+		const activeDrawing = drawingManager?.getSelectedDrawing();
+		if (activeDrawing != null) {
+			drawingManager?.removeDrawing(activeDrawing.id);
+			persistCurrentPairDrawings();
+		}
+	};
+
 	const getActiveDrawingToolLabel = (): string => {
 		if (!activeDrawingTool) return 'None';
 		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.name ?? activeDrawingTool;
@@ -1261,6 +1269,10 @@
 			if (event.key === 'Escape' && activeDrawingTool) {
 				pendingDrawingAnchors = [];
 				stopDrawingTool();
+			}
+			
+			if (event.key === 'Delete') {
+				deleteActiveDrawingTool();
 			}
 		};
 		const onChartMouseUp = () => {
