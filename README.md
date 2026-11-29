@@ -1,110 +1,66 @@
-# sv
+# poe-charts
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Path of Exile currency-exchange viewer.
 
-## Creating a project
+`/` lists the top 50 pairs for a league and category: 24h volume, change, and a sparkline. `/chart` is a [lightweight-charts](https://tradingview.github.io/lightweight-charts/) view with candles, indicators, and drawings, loaded from `/api/market-series` and `/api/market-options`.
 
-If you're seeing this, you've probably already done this step. Congrats!
+Series are stored in Postgres. The downloader reads the public currency-exchange feed at `https://web.poecdn.com/api/currency-exchange/`.
 
-```sh
-# create a new project
-npx sv create my-app
-```
+## Requirements
 
-To recreate this project with the same configuration:
+- Node
+- pnpm
+- Docker, for Postgres
 
-```sh
-# recreate this project
-pnpm dlx sv@0.13.0 create --template minimal --types ts --install pnpm ./
-```
+The only environment variable is `DATABASE_URL`. Copy [`.env.example`](.env.example).
 
-## Developing
+## Local setup
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Path of Exile currency exchange chart
-
-This app contains a page at `/` that renders a `lightweight-charts` area chart from the Path of Exile Currency Exchange API (`/currency-exchange`).
-It also contains a token management page at `/tokens` for PoE OAuth endpoints.
-
-### Authentication
-
-The Currency Exchange endpoint requires an OAuth token with `service:cxapi` scope. You can provide it either:
-
-- Server-side (recommended): set `POE_ACCESS_TOKEN` in your environment.
-- Via OAuth client credentials: set `POE_CLIENT_ID` and `POE_CLIENT_SECRET` and the server route will fetch a token from `/oauth/token` using `grant_type=client_credentials` and `scope=service:cxapi`.
-
-The page also includes:
-
-- `Authorize service:cxapi` button to verify server-side OAuth can acquire a token.
-- Links to PoE authorization docs and the developer portal where you can create/manage your OAuth client.
-
-## OAuth token manager page
-
-The `/tokens` page provides forms for:
-
-- Building `/oauth/authorize` URLs (PKCE fields included)
-- Creating tokens via `/oauth/token` (`client_credentials`, `authorization_code`, `refresh_token`)
-- Introspecting tokens via `/oauth/token/introspect`
-- Revoking tokens via `/oauth/token/revoke`
-
-All `/oauth/token*` calls are proxied through server routes in this app and use `POE_CLIENT_ID` + `POE_CLIENT_SECRET`.
-
-Example:
-
-```sh
-POE_ACCESS_TOKEN=your_token_here pnpm dev
-```
-
-or
-
-```sh
-POE_CLIENT_ID=your_client_id POE_CLIENT_SECRET=your_client_secret pnpm dev
-```
-
-## Market data
-
-Currency exchange series are stored in Postgres. `compose.yaml` starts a local database. The app container is behind the `app` profile so `docker compose up -d` only starts Postgres.
+`docker compose up -d` starts only Postgres (`poe` / `poe_charts` on port 5432). The app service is behind the `app` profile.
 
 ```sh
 docker compose up -d
 cp .env.example .env
+pnpm install
 pnpm db:migrate
 pnpm db:import
 pnpm dev
 ```
 
-`pnpm db:migrate` applies pending SQL migrations. On a database that already has the tables and no migration history, the first migration is recorded without replaying it. `pnpm db:import` loads `static/markets` and records the next change id from the newest `static/cache` snapshot. Later `pnpm fetch` inserts new PoE pages directly into Postgres.
+## Data
 
-To run the same migration inside the app image:
+`pnpm db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `pnpm fetch` (`scripts/updateCache.ts`) pulls newer pages into Postgres.
+
+Hour-aligned backfill:
+
+```sh
+node scripts/downloadBatch.ts <start_id> <end_id> <batch_size>
+```
+
+`start_id` and `end_id` are unix timestamps on the hour.
+
+Other migration commands:
+
+```sh
+pnpm db:migrate status
+pnpm db:migrate down
+```
+
+`down` reverts one migration. If `markets` already exists and there is no migration history, the first migration is recorded without running it.
+
+## Docker app
+
+`docker compose --profile app up --build` serves the built app on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
+
+Migrations inside the image:
 
 ```sh
 docker compose --profile app run --rm app node scripts/migrateDb.ts
 ```
 
-To run the built server against that database:
+## Build
 
 ```sh
-docker compose --profile app up --build
+pnpm build
+pnpm preview
 ```
-
-The app listens on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
