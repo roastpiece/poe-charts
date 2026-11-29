@@ -2,6 +2,7 @@
 	let { data } = $props();
 
 	const volumeFormat = new Intl.NumberFormat('en-US');
+	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 	const submitForm = (event: Event) => {
 		const form = (event.currentTarget as HTMLSelectElement).form;
@@ -16,7 +17,7 @@
 				<h1>Market overview</h1>
 				<a class="panel-link" href="/">Chart</a>
 			</div>
-			<p>Top 100 pairs by base-item volume over the last 24 hours.</p>
+			<p>Top 100 pairs over the last 24 hours. The selected category is shown as the base item.</p>
 		</header>
 
 		<form class="filters" method="GET">
@@ -30,11 +31,29 @@
 			</label>
 
 			<label>
-				Category
+				Base category
 				<select name="category" value={data.category} onchange={submitForm}>
 					{#each data.categories as category (category)}
 						<option value={category} selected={category === data.category}>{category}</option>
 					{/each}
+				</select>
+			</label>
+
+			<label>
+				Quote category
+				<select name="quoteCategory" value={data.quoteCategory} onchange={submitForm}>
+					<option value="" selected={data.quoteCategory === ''}>Any</option>
+					{#each data.categories as category (category)}
+						<option value={category} selected={category === data.quoteCategory}>{category}</option>
+					{/each}
+				</select>
+			</label>
+
+			<label>
+				Sort
+				<select name="sort" value={data.sort} onchange={submitForm}>
+					<option value="base" selected={data.sort === 'base'}>Base volume</option>
+					<option value="quote" selected={data.sort === 'quote'}>Quote volume</option>
 				</select>
 			</label>
 		</form>
@@ -47,7 +66,9 @@
 					<tr>
 						<th class="rank">#</th>
 						<th>Pair</th>
-						<th class="volume">Volume (24h)</th>
+						<th class="volume">Base volume (24h)</th>
+						<th class="volume">Quote volume (24h)</th>
+						<th class="volume">Divine (24h)</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -55,7 +76,11 @@
 						<tr>
 							<td class="rank">{pair.rank}</td>
 							<td><a href={pair.href}>{pair.label}</a></td>
-							<td class="volume">{volumeFormat.format(pair.volume)}</td>
+							<td class="volume">{volumeFormat.format(pair.baseVolume)}</td>
+							<td class="volume">{volumeFormat.format(pair.quoteVolume)}</td>
+							<td class="volume">
+								{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}
+							</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -79,7 +104,7 @@
 	}
 
 	.panel {
-		max-width: 52rem;
+		max-width: 64rem;
 		margin: 0 auto;
 		padding: 0.75rem;
 		border-radius: 0.72rem;
@@ -121,9 +146,15 @@
 
 	.filters {
 		display: grid;
-		grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
 		gap: 0.55rem;
 		margin: 0.75rem 0;
+	}
+
+	@media (max-width: 720px) {
+		.filters {
+			grid-template-columns: 1fr 1fr;
+		}
 	}
 
 	label {

@@ -1,4 +1,10 @@
-import { listCategories, listLeagues, listTopPairsByCategory, pickDefaultLeague } from '$lib/db/markets';
+import {
+	listCategories,
+	listLeagues,
+	listTopPairsByCategory,
+	pickDefaultLeague,
+	type OverviewSort
+} from '$lib/db/markets';
 import { getItemDescriptions, type ItemDescriptions } from '$lib/util/filter';
 import type { PageServerLoad } from './$types';
 
@@ -44,7 +50,19 @@ export const load: PageServerLoad = async ({ url }) => {
 				? 'Currency'
 				: (categories[0] ?? '');
 
-	const topPairs = league && category ? await listTopPairsByCategory(league, category) : [];
+	const requestedQuoteCategory = url.searchParams.get('quoteCategory');
+	const quoteCategory =
+		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
+
+	const sort: OverviewSort = url.searchParams.get('sort') === 'quote' ? 'quote' : 'base';
+
+	const topPairs =
+		league && category
+			? await listTopPairsByCategory(league, category, {
+					quoteCategory: quoteCategory || null,
+					sort
+				})
+			: [];
 	const names = await getNamesByPathLower();
 
 	return {
@@ -52,16 +70,20 @@ export const load: PageServerLoad = async ({ url }) => {
 		league,
 		categories,
 		category,
+		quoteCategory,
+		sort,
 		pairs: topPairs.map((pair, index) => {
 			const params = new URLSearchParams({
 				league,
-				base: itemKey(pair.baseItem),
-				quote: itemKey(pair.quoteItem)
+				base: itemKey(pair.storedBaseItem),
+				quote: itemKey(pair.storedQuoteItem)
 			});
 			return {
 				rank: index + 1,
 				label: `${itemLabel(names, pair.baseItem)} / ${itemLabel(names, pair.quoteItem)}`,
-				volume: pair.volume,
+				baseVolume: pair.baseVolume,
+				quoteVolume: pair.quoteVolume,
+				divineVolume: pair.divineVolume,
 				href: `/?${params.toString()}`
 			};
 		})

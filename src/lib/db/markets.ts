@@ -371,58 +371,268 @@ export const listCategories = async (league: string): Promise<string[]> => {
 
 const VOLUME_WINDOW_SECONDS = 24 * 60 * 60;
 
+const CHAOS_ORB = 'Metadata/Items/Currency/CurrencyRerollRare';
+const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
+
+export type OverviewSort = 'base' | 'quote';
+
 export type TopPair = {
 	fileKey: string;
+	storedBaseItem: string;
+	storedQuoteItem: string;
 	baseItem: string;
 	quoteItem: string;
-	baseCategory: string | null;
-	quoteCategory: string | null;
-	volume: number;
+	baseVolume: number;
+	quoteVolume: number;
+	divineVolume: number | null;
 };
 
-export const listTopPairsByCategory = async (league: string, category: string): Promise<TopPair[]> => {
+type RatioTick = {
+	base_item: string;
+	quote_item: string;
+	high_ratio_base: number;
+	high_ratio_quote: number;
+	low_ratio_base: number;
+	low_ratio_quote: number;
+	ts: number;
+};
+
+const midpoint = (rates: number[]): number | null => {
+	if (rates.length === 0) return null;
+	const value = rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
+	return Number.isFinite(value) && value > 0 ? value : null;
+};
+
+const quotePerBase = (tick: RatioTick): number | null => {
+	const rates: number[] = [];
+	if (tick.high_ratio_base > 0) rates.push(tick.high_ratio_quote / tick.high_ratio_base);
+	if (tick.low_ratio_base > 0) rates.push(tick.low_ratio_quote / tick.low_ratio_base);
+	return midpoint(rates);
+};
+
+/** How much `counter` one `item` costs, from a market stored in either direction. */
+const priceInCounter = (tick: RatioTick, item: string, counter: string): number | null => {
+	const rate = quotePerBase(tick);
+	if (rate == null) return null;
+	if (tick.base_item === item && tick.quote_item === counter) return rate;
+	if (tick.quote_item === item && tick.base_item === counter) return 1 / rate;
+	return null;
+};
+
+/** Quote currency paid per one displayed base item, using this pair's own ratio. */
+const displayedQuotePerBase = (tick: RatioTick, displayedBase: string): number | null => {
+	if (tick.base_item === displayedBase) return quotePerBase(tick);
+	const rates: number[] = [];
+	if (tick.high_ratio_quote > 0) rates.push(tick.high_ratio_base / tick.high_ratio_quote);
+	if (tick.low_ratio_quote > 0) rates.push(tick.low_ratio_base / tick.low_ratio_quote);
+	return midpoint(rates);
+};
+
+const latestCounterMarket = async (
+	league: string,
+	items: string[],
+	counter: string
+): Promise<Map<string, RatioTick>> => {
+	const latest = new Map<string, RatioTick>();
+	if (items.length === 0) return latest;
+
+	const result = await getPool().query<RatioTick>(
+		`SELECT m.base_item,
+		        m.quote_item,
+		        t.high_ratio_base,
+		        t.high_ratio_quote,
+		        t.low_ratio_base,
+		        t.low_ratio_quote,
+		        t.ts
+		 FROM markets m
+		 JOIN LATERAL (
+		   SELECT high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, ts
+		   FROM market_ticks
+		   WHERE market_id = m.id
+		   ORDER BY ts DESC
+		   LIMIT 1
+		 ) t ON true
+		 WHERE m.league = $1
+		   AND (
+		     (m.base_item = ANY($2::text[]) AND m.quote_item = $3)
+		     OR (m.quote_item = ANY($2::text[]) AND m.base_item = $3)
+		   )`,
+		[league, items, counter]
+	);
+
+	for (const row of result.rows) {
+		const item = row.base_item === counter ? row.quote_item : row.base_item;
+		const current = latest.get(item);
+		if (!current || row.ts > current.ts) latest.set(item, row);
+	}
+	return latest;
+};
+
+const latestPairTicks = async (league: string, fileKeys: string[]): Promise<Map<string, RatioTick>> => {
+	const latest = new Map<string, RatioTick>();
+	if (fileKeys.length === 0) return latest;
+
+	const result = await getPool().query<RatioTick & { file_key: string }>(
+		`SELECT m.file_key,
+		        m.base_item,
+		        m.quote_item,
+		        t.high_ratio_base,
+		        t.high_ratio_quote,
+		        t.low_ratio_base,
+		        t.low_ratio_quote,
+		        t.ts
+		 FROM markets m
+		 JOIN LATERAL (
+		   SELECT high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, ts
+		   FROM market_ticks
+		   WHERE market_id = m.id
+		     AND (high_ratio_base > 0 OR low_ratio_base > 0 OR high_ratio_quote > 0 OR low_ratio_quote > 0)
+		   ORDER BY ts DESC
+		   LIMIT 1
+		 ) t ON true
+		 WHERE m.league = $1 AND m.file_key = ANY($2::text[])`,
+		[league, fileKeys]
+	);
+	for (const row of result.rows) latest.set(row.file_key, row);
+	return latest;
+};
+
+const divinesPerItem = (
+	item: string,
+	divinesPerChaos: number | null,
+	chaosMarkets: Map<string, RatioTick>,
+	divineMarkets: Map<string, RatioTick>
+): number | null => {
+	if (item === DIVINE_ORB) return 1;
+	if (item === CHAOS_ORB) return divinesPerChaos;
+
+	const chaosMarket = chaosMarkets.get(item);
+	const chaosPrice = chaosMarket ? priceInCounter(chaosMarket, item, CHAOS_ORB) : null;
+	if (chaosPrice != null && divinesPerChaos != null) return chaosPrice * divinesPerChaos;
+
+	const divineMarket = divineMarkets.get(item);
+	return divineMarket ? priceInCounter(divineMarket, item, DIVINE_ORB) : null;
+};
+
+const divineVolumeForBase = (
+	baseItem: string,
+	baseVolume: number,
+	quoteItem: string,
+	quoteVolume: number,
+	tick: RatioTick | undefined,
+	divinesPerChaos: number | null,
+	chaosMarkets: Map<string, RatioTick>,
+	divineMarkets: Map<string, RatioTick>
+): number | null => {
+	if (quoteItem === CHAOS_ORB) {
+		return divinesPerChaos == null ? null : quoteVolume * divinesPerChaos;
+	}
+	if (!tick) return null;
+	const quotePerBaseItem = displayedQuotePerBase(tick, baseItem);
+	const divinePerQuote = divinesPerItem(quoteItem, divinesPerChaos, chaosMarkets, divineMarkets);
+	if (quotePerBaseItem == null || divinePerQuote == null) return null;
+	return baseVolume * quotePerBaseItem * divinePerQuote;
+};
+
+export const listTopPairsByCategory = async (
+	league: string,
+	category: string,
+	options: { quoteCategory?: string | null; sort: OverviewSort }
+): Promise<TopPair[]> => {
+	const quoteCategory = options.quoteCategory || null;
 	const result = await getPool().query<{
 		file_key: string;
+		stored_base_item: string;
+		stored_quote_item: string;
 		base_item: string;
 		quote_item: string;
-		base_category: string | null;
-		quote_category: string | null;
-		volume: string | number;
+		base_volume: string | number;
+		quote_volume: string | number;
 	}>(
-		`WITH league_end AS (
+		`WITH league_end AS MATERIALIZED (
 		   SELECT MAX(t.ts) AS end_ts
 		   FROM markets m
 		   JOIN market_ticks t ON t.market_id = m.id
 		   WHERE m.league = $1
+		 ),
+		 aggregated AS (
+		   SELECT m.file_key,
+		          m.base_item,
+		          m.quote_item,
+		          m.base_category,
+		          COALESCE(SUM(t.volume_base), 0) AS volume_base,
+		          COALESCE(SUM(t.volume_quote), 0) AS volume_quote
+		   FROM markets m
+		   CROSS JOIN league_end
+		   LEFT JOIN market_ticks t
+		     ON t.market_id = m.id
+		    AND league_end.end_ts IS NOT NULL
+		    AND t.ts >= league_end.end_ts - $3
+		    AND t.ts <= league_end.end_ts
+		   WHERE m.league = $1
+		     AND (
+		       (m.base_category = $2 AND ($4::text IS NULL OR m.quote_category = $4))
+		       OR (m.quote_category = $2 AND ($4::text IS NULL OR m.base_category = $4))
+		     )
+		   GROUP BY m.id, m.file_key, m.base_item, m.quote_item, m.base_category
+		 ),
+		 oriented AS (
+		   SELECT file_key,
+		          base_item AS stored_base_item,
+		          quote_item AS stored_quote_item,
+		          CASE WHEN base_category = $2 THEN base_item ELSE quote_item END AS base_item,
+		          CASE WHEN base_category = $2 THEN quote_item ELSE base_item END AS quote_item,
+		          CASE WHEN base_category = $2 THEN volume_base ELSE volume_quote END AS base_volume,
+		          CASE WHEN base_category = $2 THEN volume_quote ELSE volume_base END AS quote_volume
+		   FROM aggregated
 		 )
-		 SELECT m.file_key,
-		        m.base_item,
-		        m.quote_item,
-		        m.base_category,
-		        m.quote_category,
-		        COALESCE(SUM(t.volume_base), 0) AS volume
-		 FROM markets m
-		 CROSS JOIN league_end
-		 LEFT JOIN market_ticks t
-		   ON t.market_id = m.id
-		  AND league_end.end_ts IS NOT NULL
-		  AND t.ts >= league_end.end_ts - $3
-		  AND t.ts <= league_end.end_ts
-		 WHERE m.league = $1
-		   AND (m.base_category = $2 OR m.quote_category = $2)
-		 GROUP BY m.id, m.file_key, m.base_item, m.quote_item, m.base_category, m.quote_category
-		 ORDER BY volume DESC, m.file_key
+		 SELECT file_key, stored_base_item, stored_quote_item, base_item, quote_item, base_volume, quote_volume
+		 FROM oriented
+		 ORDER BY CASE WHEN $5 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
 		 LIMIT 100`,
-		[league, category, VOLUME_WINDOW_SECONDS]
+		[league, category, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort]
 	);
 
-	return result.rows.map((row) => ({
+	const rows = result.rows.map((row) => ({
 		fileKey: row.file_key,
+		storedBaseItem: row.stored_base_item,
+		storedQuoteItem: row.stored_quote_item,
 		baseItem: row.base_item,
 		quoteItem: row.quote_item,
-		baseCategory: row.base_category,
-		quoteCategory: row.quote_category,
-		volume: Number(row.volume)
+		baseVolume: Number(row.base_volume),
+		quoteVolume: Number(row.quote_volume)
+	}));
+
+	const quoteItems = [
+		...new Set(rows.map((row) => row.quoteItem).filter((item) => item !== CHAOS_ORB && item !== DIVINE_ORB))
+	];
+	const [pairTicks, chaosDivineMarkets, chaosMarkets, divineMarkets] = await Promise.all([
+		latestPairTicks(league, rows.map((row) => row.fileKey)),
+		latestCounterMarket(league, [CHAOS_ORB], DIVINE_ORB),
+		latestCounterMarket(league, quoteItems, CHAOS_ORB),
+		latestCounterMarket(league, quoteItems, DIVINE_ORB)
+	]);
+	const chaosDivine = chaosDivineMarkets.get(CHAOS_ORB) ?? null;
+	const divinesPerChaos = chaosDivine ? priceInCounter(chaosDivine, CHAOS_ORB, DIVINE_ORB) : null;
+
+	return rows.map((row) => ({
+		fileKey: row.fileKey,
+		storedBaseItem: row.storedBaseItem,
+		storedQuoteItem: row.storedQuoteItem,
+		baseItem: row.baseItem,
+		quoteItem: row.quoteItem,
+		baseVolume: row.baseVolume,
+		quoteVolume: row.quoteVolume,
+		divineVolume: divineVolumeForBase(
+			row.baseItem,
+			row.baseVolume,
+			row.quoteItem,
+			row.quoteVolume,
+			pairTicks.get(row.fileKey),
+			divinesPerChaos,
+			chaosMarkets,
+			divineMarkets
+		)
 	}));
 };
 
