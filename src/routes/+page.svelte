@@ -59,6 +59,7 @@
 		togglePairBookmarkList,
 		writePairBookmarks
 	} from '$lib/chart/persistence';
+	import { lookupSeries, storeSeriesRange } from '$lib/chart/seriesCache';
 	import {
 		createChartTimeFormatter,
 		formatCurrencyDisplay,
@@ -1064,9 +1065,13 @@
 				: quoteCurrencyOptions.find(o => o.key === quoteCurrencyKey)?.label
 		})
 
+		const priceScale = priceChart?.priceScale('right');
+		const pinnedRange = fitContent ? null : (priceScale?.getVisibleRange() ?? null);
 
 		renderCharts(chartPoints, volumePoints, fitContent);
 		renderIndicators(chartPoints, volumePoints);
+
+		if (pinnedRange) priceScale?.setVisibleRange(pinnedRange);
 	};
 
 	const fetchRange = async (
@@ -1078,34 +1083,78 @@
 		if (start > end) return false;
 		if (options.currentRequestVersion !== requestVersion) return false;
 
-		const rangeKey = `${league}:${marketFile}:${start}:${end}`;
+		const requestLeague = league;
+		const requestMarketFile = marketFile;
+		const requestLeagueLatest = leagueLatest;
+		const rangeKey = `${requestLeague}:${requestMarketFile}:${start}:${end}`;
 		if (inFlightRanges.has(rangeKey)) return false;
 		inFlightRanges.add(rangeKey);
 
+		const stillCurrent = () => options.currentRequestVersion === requestVersion;
+		let baseItem = '';
+		let quoteItem = '';
+
+		const publish = () => {
+			if (!stillCurrent()) return;
+			if (baseItem) activeBaseCurrency = baseItem;
+			if (quoteItem) activeQuoteCurrency = quoteItem;
+			activeLeague = requestLeague;
+			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
+		};
+
 		try {
-			const query = new URLSearchParams({
-				league,
-				marketFile,
-				start: String(start),
-				end: String(end)
-			});
+			const hit = await lookupSeries(requestLeague, requestMarketFile, start, end).catch(() => null);
+			const gaps = hit?.gaps ?? [[start, end] as [number, number]];
+			baseItem = hit?.baseItem ?? '';
+			quoteItem = hit?.quoteItem ?? '';
 
-			const response = await fetch(`/api/market-series?${query.toString()}`);
-			const payload = (await response.json()) as ApiResult;
-
-			if (options.currentRequestVersion !== requestVersion) return false;
-
-			if (!response.ok) {
-				error = payload.error ?? 'Request failed.';
-				return false;
+			if (stillCurrent() && hit) {
+				for (const entry of hit.entries) loadedEntries.set(entry.timestamp, entry);
 			}
 
-			activeBaseCurrency = payload.marketPair[0] ?? activeBaseCurrency;
-			activeQuoteCurrency = payload.marketPair[1] ?? activeQuoteCurrency;
-			activeLeague = league;
-			for (const entry of payload.data) loadedEntries.set(entry.timestamp, entry);
+			for (const [gapStart, gapEnd] of gaps) {
+				const query = new URLSearchParams({
+					league: requestLeague,
+					marketFile: requestMarketFile,
+					start: String(gapStart),
+					end: String(gapEnd)
+				});
 
-			rebuildSeriesFromLoadedEntries(Boolean(options.fitContent));
+				const response = await fetch(`/api/market-series?${query.toString()}`);
+				const payload = (await response.json()) as ApiResult;
+
+				if (!response.ok) {
+					if (stillCurrent()) {
+						error = payload.error ?? 'Request failed.';
+						publish();
+					}
+					return false;
+				}
+
+				const pairBase = payload.marketPair?.[0] ?? '';
+				const pairQuote = payload.marketPair?.[1] ?? '';
+				if (pairBase && pairQuote) {
+					baseItem = pairBase;
+					quoteItem = pairQuote;
+					await storeSeriesRange({
+						league: requestLeague,
+						marketFile: requestMarketFile,
+						baseItem: pairBase,
+						quoteItem: pairQuote,
+						start: gapStart,
+						end: gapEnd,
+						leagueLatest: requestLeagueLatest,
+						entries: payload.data ?? []
+					});
+				}
+
+				if (stillCurrent()) {
+					for (const entry of payload.data ?? []) loadedEntries.set(entry.timestamp, entry);
+				}
+			}
+
+			if (!stillCurrent()) return false;
+			publish();
 			return true;
 		} finally {
 			inFlightRanges.delete(rangeKey);
