@@ -186,7 +186,7 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		width: 100%;
-		max-width: 72rem;
+		max-width: 110rem;
 		margin: 0 auto;
 		padding: 0.75rem;
 		box-sizing: border-box;
