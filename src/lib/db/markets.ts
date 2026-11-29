@@ -351,6 +351,81 @@ export type MarketListEntry = {
 	quoteItem: string;
 };
 
+export const listCategories = async (league: string): Promise<string[]> => {
+	const result = await getPool().query<{ category: string }>(
+		`SELECT category
+		 FROM (
+		   SELECT base_category AS category
+		   FROM markets
+		   WHERE league = $1 AND base_category IS NOT NULL
+		   UNION
+		   SELECT quote_category
+		   FROM markets
+		   WHERE league = $1 AND quote_category IS NOT NULL
+		 ) categories
+		 ORDER BY category`,
+		[league]
+	);
+	return result.rows.map((row) => row.category);
+};
+
+const VOLUME_WINDOW_SECONDS = 24 * 60 * 60;
+
+export type TopPair = {
+	fileKey: string;
+	baseItem: string;
+	quoteItem: string;
+	baseCategory: string | null;
+	quoteCategory: string | null;
+	volume: number;
+};
+
+export const listTopPairsByCategory = async (league: string, category: string): Promise<TopPair[]> => {
+	const result = await getPool().query<{
+		file_key: string;
+		base_item: string;
+		quote_item: string;
+		base_category: string | null;
+		quote_category: string | null;
+		volume: string | number;
+	}>(
+		`WITH league_end AS (
+		   SELECT MAX(t.ts) AS end_ts
+		   FROM markets m
+		   JOIN market_ticks t ON t.market_id = m.id
+		   WHERE m.league = $1
+		 )
+		 SELECT m.file_key,
+		        m.base_item,
+		        m.quote_item,
+		        m.base_category,
+		        m.quote_category,
+		        COALESCE(SUM(t.volume_base), 0) AS volume
+		 FROM markets m
+		 CROSS JOIN league_end
+		 LEFT JOIN market_ticks t
+		   ON t.market_id = m.id
+		  AND league_end.end_ts IS NOT NULL
+		  AND t.ts >= league_end.end_ts - $3
+		  AND t.ts <= league_end.end_ts
+		 WHERE m.league = $1
+		   AND (m.base_category = $2 OR m.quote_category = $2)
+		 GROUP BY m.id, m.file_key, m.base_item, m.quote_item, m.base_category, m.quote_category
+		 ORDER BY volume DESC, m.file_key
+		 LIMIT 100`,
+		[league, category, VOLUME_WINDOW_SECONDS]
+	);
+
+	return result.rows.map((row) => ({
+		fileKey: row.file_key,
+		baseItem: row.base_item,
+		quoteItem: row.quote_item,
+		baseCategory: row.base_category,
+		quoteCategory: row.quote_category,
+		volume: Number(row.volume)
+	}));
+};
+
 export const listMarkets = async (league: string): Promise<MarketListEntry[]> => {
 	const result = await getPool().query<{ file_key: string; base_item: string; quote_item: string }>(
 		`SELECT file_key, base_item, quote_item

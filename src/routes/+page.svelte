@@ -1501,7 +1501,10 @@
 	<div class="app-shell">
 		<aside class="control-panel">
 			<header class="panel-header">
-				<h1>POE Currency Chart</h1>
+				<div class="panel-header-top">
+					<h1>POE Currency Chart</h1>
+					<a class="panel-link" href="/overview">Overview</a>
+				</div>
 				<p>Local market files with live indicators and drawing tools.</p>
 			</header>
 
@@ -1973,11 +1976,29 @@
 		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
 	}
 
+	.panel-header-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+	}
+
 	.panel-header h1 {
 		margin: 0;
 		font-size: 1rem;
 		font-weight: 700;
 		letter-spacing: 0.02em;
+	}
+
+	.panel-link {
+		color: #7dd3fc;
+		font-size: 0.78rem;
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.panel-link:hover {
+		text-decoration: underline;
 	}
 
 	.panel-header p {

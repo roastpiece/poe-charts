@@ -1,0 +1,69 @@
+import { listCategories, listLeagues, listTopPairsByCategory, pickDefaultLeague } from '$lib/db/markets';
+import { getItemDescriptions, type ItemDescriptions } from '$lib/util/filter';
+import type { PageServerLoad } from './$types';
+
+let namesByPathLower: Map<string, string> | null = null;
+
+const getNamesByPathLower = async (): Promise<Map<string, string>> => {
+	if (namesByPathLower) return namesByPathLower;
+
+	const descriptions = (await getItemDescriptions()) as ItemDescriptions;
+	const mapped = new Map<string, string>();
+	for (const [itemPath, item] of Object.entries(descriptions)) {
+		if (item?.name) mapped.set(itemPath.toLowerCase(), item.name);
+	}
+
+	namesByPathLower = mapped;
+	return mapped;
+};
+
+const itemLabel = (names: Map<string, string>, itemPath: string): string => {
+	const name = names.get(itemPath.toLowerCase());
+	if (name) return name;
+
+	const slash = itemPath.lastIndexOf('/');
+	if (slash === -1) return itemPath;
+	return itemPath.slice(slash + 1);
+};
+
+const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_');
+
+export const load: PageServerLoad = async ({ url }) => {
+	const leagueSummaries = await listLeagues();
+	const leagues = leagueSummaries.map((entry) => entry.league);
+	const requestedLeague = url.searchParams.get('league');
+	const league =
+		requestedLeague && leagues.includes(requestedLeague) ? requestedLeague : pickDefaultLeague(leagueSummaries);
+
+	const categories = league ? await listCategories(league) : [];
+	const requestedCategory = url.searchParams.get('category');
+	const category =
+		requestedCategory && categories.includes(requestedCategory)
+			? requestedCategory
+			: categories.includes('Currency')
+				? 'Currency'
+				: (categories[0] ?? '');
+
+	const topPairs = league && category ? await listTopPairsByCategory(league, category) : [];
+	const names = await getNamesByPathLower();
+
+	return {
+		leagues,
+		league,
+		categories,
+		category,
+		pairs: topPairs.map((pair, index) => {
+			const params = new URLSearchParams({
+				league,
+				base: itemKey(pair.baseItem),
+				quote: itemKey(pair.quoteItem)
+			});
+			return {
+				rank: index + 1,
+				label: `${itemLabel(names, pair.baseItem)} / ${itemLabel(names, pair.quoteItem)}`,
+				volume: pair.volume,
+				href: `/?${params.toString()}`
+			};
+		})
+	};
+};
