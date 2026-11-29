@@ -1090,10 +1090,8 @@
 		})
 
 		const priceScale = priceChart?.priceScale('right');
-		const timeScale = priceChart?.timeScale();
 		const pinnedPriceRange =
 			fitContent || !preservePriceRange ? null : (priceScale?.getVisibleRange() ?? null);
-		const pinnedTimeRange = fitContent ? null : (timeScale?.getVisibleRange() ?? null);
 
 		suppressVisibleRangeLoad = !fitContent;
 		try {
@@ -1101,7 +1099,6 @@
 			renderIndicators(aggregated.candles, aggregated.volumes);
 
 			if (pinnedPriceRange) priceScale?.setVisibleRange(pinnedPriceRange);
-			if (pinnedTimeRange) timeScale?.setVisibleRange(pinnedTimeRange);
 		} finally {
 			suppressVisibleRangeLoad = false;
 		}
