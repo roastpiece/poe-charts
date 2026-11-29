@@ -102,24 +102,19 @@ export const isHardcoreLeague = (league: string): boolean => /^HC\b/i.test(leagu
 
 export const isStandardLeague = (league: string): boolean => league.toLowerCase() === 'standard';
 
+const PERMANENT_LEAGUES = new Set(['standard', 'hardcore', 'ruthless', 'hardcore ruthless']);
+
+const isPermanentLeague = (league: string): boolean => PERMANENT_LEAGUES.has(league.toLowerCase());
+
 export type LeagueSummary = {
 	league: string;
 	latestTs: number | null;
+	/** True when a tick inside the freshness window has traded volume. */
+	traded: boolean;
 };
 
 /** How far a league's newest tick can sit behind the freshest tick before the overview drops it. */
 export const STALE_LEAGUE_SECONDS = 24 * 60 * 60;
-
-export const activeLeagueSummaries = (
-	leagues: LeagueSummary[],
-	nowSeconds = Math.floor(Date.now() / 1000)
-): LeagueSummary[] => {
-	const newest = leagues.reduce((max, entry) => Math.max(max, entry.latestTs ?? 0), 0);
-	const frontier = Math.min(nowSeconds, newest);
-	return leagues.filter(
-		(entry) => entry.latestTs != null && frontier - entry.latestTs <= STALE_LEAGUE_SECONDS
-	);
-};
 
 export const pickDefaultLeague = (leagues: LeagueSummary[]): string => {
 	if (leagues.length === 0) return '';
@@ -149,6 +144,37 @@ const leagueVariant = (league: string): { base: string; variant: LeagueVariant }
 	if (hardcore?.[1]) return { base: hardcore[1], variant: 'hardcore' };
 
 	return { base: league, variant: 'normal' };
+};
+
+const freshestLeague = (leagues: LeagueSummary[]): LeagueSummary | null => {
+	let best: LeagueSummary | null = null;
+	for (const entry of leagues) {
+		const ts = entry.latestTs ?? Number.NEGATIVE_INFINITY;
+		const bestTs = best?.latestTs ?? Number.NEGATIVE_INFINITY;
+		if (!best || ts > bestTs) best = entry;
+	}
+	return best;
+};
+
+export const activeLeagueSummaries = (
+	leagues: LeagueSummary[],
+	nowSeconds = Math.floor(Date.now() / 1000)
+): LeagueSummary[] => {
+	const newest = leagues.reduce((max, entry) => Math.max(max, entry.latestTs ?? 0), 0);
+	const frontier = Math.min(nowSeconds, newest);
+	const fresh = leagues.filter(
+		(entry) =>
+			entry.latestTs != null &&
+			entry.traded &&
+			frontier - entry.latestTs <= STALE_LEAGUE_SECONDS
+	);
+	const current = freshestLeague(fresh.filter((entry) => !isPermanentLeague(entry.league)));
+	if (!current) return fresh.filter((entry) => isPermanentLeague(entry.league));
+
+	const base = leagueVariant(current.league).base.toLowerCase();
+	return fresh.filter(
+		(entry) => isPermanentLeague(entry.league) || leagueVariant(entry.league).base.toLowerCase() === base
+	);
 };
 
 export const sortLeagueSummaries = (leagues: LeagueSummary[]): LeagueSummary[] => {
@@ -342,18 +368,33 @@ export const setNextChangeId = async (nextChangeId: number): Promise<void> => {
 };
 
 export const listLeagues = async (): Promise<LeagueSummary[]> => {
-	const result = await getPool().query<{ league: string; latest_ts: string | number | null }>(
-		`SELECT m.league, MAX(t.ts) AS latest_ts
+	const result = await getPool().query<{
+		league: string;
+		latest_ts: string | number | null;
+		traded: boolean | null;
+	}>(
+		`WITH frontier AS (
+		   SELECT MAX(ts) AS newest FROM market_ticks
+		 )
+		 SELECT m.league,
+		        MAX(t.ts) AS latest_ts,
+		        COALESCE(BOOL_OR(
+		          t.ts >= frontier.newest - $1::int
+		          AND (t.volume_base > 0 OR t.volume_quote > 0)
+		        ), false) AS traded
 		 FROM markets m
 		 LEFT JOIN market_ticks t ON t.market_id = m.id
-		 GROUP BY m.league
-		 ORDER BY latest_ts DESC NULLS LAST, m.league`
+		 CROSS JOIN frontier
+		 GROUP BY m.league, frontier.newest
+		 ORDER BY latest_ts DESC NULLS LAST, m.league`,
+		[STALE_LEAGUE_SECONDS]
 	);
 	const summaries = result.rows.map((row) => {
 		const latestTs = row.latest_ts == null ? null : Number(row.latest_ts);
 		return {
 			league: row.league,
-			latestTs: latestTs != null && Number.isFinite(latestTs) ? latestTs : null
+			latestTs: latestTs != null && Number.isFinite(latestTs) ? latestTs : null,
+			traded: row.traded === true
 		};
 	});
 	return sortLeagueSummaries(summaries);
