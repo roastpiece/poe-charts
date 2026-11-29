@@ -41,6 +41,7 @@
 		QuoteSearchOption,
 		VolumePoint
 	} from '$lib/chart/types';
+	import { downsampleSeries } from '$lib/chart/downsample';
 	import {
 		buildSourceBars,
 		calculateBollingerBandsPoints,
@@ -122,6 +123,7 @@
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
 	let chartMode = $state<ChartMode>('raw-range-candles');
+	let barSizeHours = $state(1);
 	let pairBookmarks = $state<PairBookmark[]>([]);
 
 	const AUTO_LOAD_MARGIN_SECONDS = 12 * 3600;
@@ -137,6 +139,13 @@
 		{ value: '3m', label: '3 months', hours: 24 * 90 },
 		{ value: 'all', label: 'All', hours: null }
 	] as const;
+	const BAR_SIZE_OPTIONS = [
+		{ value: 1, label: '1 hour' },
+		{ value: 4, label: '4 hours' },
+		{ value: 8, label: '8 hours' },
+		{ value: 12, label: '12 hours' },
+		{ value: 24, label: '24 hours' }
+	] as const;
 
 	type RangeValue = (typeof RANGE_OPTIONS)[number]['value'];
 
@@ -150,6 +159,7 @@
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
 	let requestVersion = 0;
+	let suppressVisibleRangeLoad = false;
 	let latestCandles: CandlePoint[] = [];
 	let latestVolumes: VolumePoint[] = [];
 	const loadedEntries = new Map<number, MarketSeriesEntry>();
@@ -302,9 +312,12 @@
 		drawingToolbar?.setManager(drawingManager);
 	};
 
+	const showsFullOhlc = () => barSizeHours > 1;
+
 	const getActiveDrawingSeries = () => {
 		if (!priceSeries || !midpointSeries) return null;
-		return chartMode === 'midpoint-range' ? midpointSeries : priceSeries;
+		if (showsFullOhlc() || chartMode !== 'midpoint-range') return priceSeries;
+		return midpointSeries;
 	};
 
 	const exportDrawings = () => {
@@ -731,7 +744,7 @@
 		if (!priceChartContainer) return;
 		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
 
-		if (chartMode === 'synthetic-candles') {
+		if (showsFullOhlc() || chartMode === 'synthetic-candles') {
 			priceSeries.applyOptions({ visible: true });
 			midpointSeries.applyOptions({ visible: false });
 			highSeries.applyOptions({ visible: false });
@@ -792,6 +805,13 @@
 		if (latestCandles.length > 0 || latestVolumes.length > 0) {
 			renderCharts(latestCandles, latestVolumes, false);
 		}
+	};
+
+	const onBarSizeChange = (event: Event) => {
+		const next = Number((event.currentTarget as HTMLSelectElement).value);
+		if (!Number.isFinite(next) || next === barSizeHours) return;
+		barSizeHours = next;
+		rebuildSeriesFromLoadedEntries(false, false);
 	};
 
 	const getChartHeight = (): number =>
@@ -993,7 +1013,7 @@
 		return null;
 	};
 
-	const rebuildSeriesFromLoadedEntries = (fitContent = false) => {
+	const rebuildSeriesFromLoadedEntries = (fitContent = false, preservePriceRange = true) => {
 		if (!activeBaseCurrency || !activeQuoteCurrency) return;
 
 		const allEntries = Array.from(loadedEntries.values()).sort((a, b) => a.timestamp - b.timestamp);
@@ -1055,8 +1075,12 @@
 			})
 			.filter((point): point is VolumePoint => point !== null);
 
-		latestCandles = chartPoints;
-		latestVolumes = volumePoints;
+		const aggregated =
+			barSizeHours > 1
+				? downsampleSeries(chartPoints, volumePoints, barSizeHours * 3600)
+				: { candles: chartPoints, volumes: volumePoints };
+		latestCandles = aggregated.candles;
+		latestVolumes = aggregated.volumes;
 
 		
 		priceSeries?.applyOptions({
@@ -1066,12 +1090,21 @@
 		})
 
 		const priceScale = priceChart?.priceScale('right');
-		const pinnedRange = fitContent ? null : (priceScale?.getVisibleRange() ?? null);
+		const timeScale = priceChart?.timeScale();
+		const pinnedPriceRange =
+			fitContent || !preservePriceRange ? null : (priceScale?.getVisibleRange() ?? null);
+		const pinnedTimeRange = fitContent ? null : (timeScale?.getVisibleRange() ?? null);
 
-		renderCharts(chartPoints, volumePoints, fitContent);
-		renderIndicators(chartPoints, volumePoints);
+		suppressVisibleRangeLoad = !fitContent;
+		try {
+			renderCharts(aggregated.candles, aggregated.volumes, fitContent);
+			renderIndicators(aggregated.candles, aggregated.volumes);
 
-		if (pinnedRange) priceScale?.setVisibleRange(pinnedRange);
+			if (pinnedPriceRange) priceScale?.setVisibleRange(pinnedPriceRange);
+			if (pinnedTimeRange) timeScale?.setVisibleRange(pinnedTimeRange);
+		} finally {
+			suppressVisibleRangeLoad = false;
+		}
 	};
 
 	const fetchRange = async (
@@ -1214,8 +1247,15 @@
 		}
 	};
 
+	const defaultBarSizeHours = (value: RangeValue): number => {
+		if (value === '1d' || value === '1w') return 1;
+		if (value === '1m') return 4;
+		return 12;
+	};
+
 	const onRangeChange = () => {
 		if (!marketFile) return;
+		barSizeHours = defaultBarSizeHours(range);
 		void loadDataForSelectedPair();
 	};
 
@@ -1421,6 +1461,7 @@
 		priceChart.applyOptions({ width: priceChartContainer.clientWidth, height: getChartHeight() });
 
 		const onRangeChange = () => {
+			if (suppressVisibleRangeLoad) return;
 			void maybeLoadMoreForVisibleRange();
 		};
 
@@ -1527,6 +1568,15 @@
 				disabled={loading || loadingOptions}
 			>
 				{#each RANGE_OPTIONS as option}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+		</label>
+
+		<label>
+			Bars
+			<select value={barSizeHours} onchange={onBarSizeChange}>
+				{#each BAR_SIZE_OPTIONS as option}
 					<option value={option.value}>{option.label}</option>
 				{/each}
 			</select>
