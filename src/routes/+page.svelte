@@ -91,7 +91,7 @@
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
 	let range = $state<RangeValue>('1w');
 	let leagueLatest = $state<number | null>(null);
-	let loading = $state(false);
+	let loading = $state(true);
 	let loadingOptions = $state(false);
 	let error = $state('');
 	let optionError = $state('');
@@ -1133,6 +1133,7 @@
 	const loadData = async () => {
 		if (!marketFile) {
 			error = 'No market file selected.';
+			loading = false;
 			return;
 		}
 
@@ -1142,21 +1143,26 @@
 		requestVersion += 1;
 		const currentRequestVersion = requestVersion;
 		resetLoadedData();
+		drawingManager?.clear();
 
-		const end = leagueLatest ?? Math.floor(Date.now() / 1000);
-		const windowHours = selectedRangeHours();
-		const start = windowHours == null ? 0 : end - windowHours * 3600;
-		const loaded = await fetchRange(start, end, {
-			fitContent: true,
-			currentRequestVersion
-		});
+		try {
+			const end = leagueLatest ?? Math.floor(Date.now() / 1000);
+			const windowHours = selectedRangeHours();
+			const start = windowHours == null ? 0 : end - windowHours * 3600;
+			const loaded = await fetchRange(start, end, {
+				fitContent: true,
+				currentRequestVersion
+			});
 
-		if (loaded && loadedEntries.size === 0) {
-			error =
-				'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
+			if (currentRequestVersion !== requestVersion) return;
+
+			if (loaded && loadedEntries.size === 0) {
+				error =
+					'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
+			}
+		} finally {
+			if (currentRequestVersion === requestVersion) loading = false;
 		}
-
-		loading = false;
 	};
 
 	const onRangeChange = () => {
@@ -1244,10 +1250,18 @@
 	};
 
 	const onLeagueChange = async () => {
+		loading = true;
+		error = '';
+		requestVersion += 1;
+		resetLoadedData();
 		const loaded = await loadOptions(league);
-		if (!loaded) return;
+		if (!loaded) {
+			loading = false;
+			return;
+		}
 		if (!marketFile) {
 			error = 'No market files available for selected league.';
+			loading = false;
 			return;
 		}
 		void loadDataForSelectedPair();
@@ -1364,8 +1378,12 @@
 		priceChart.timeScale().subscribeVisibleTimeRangeChange(onRangeChange);
 
 		void (async () => {
+			loading = true;
 			const loaded = await loadOptions(league || undefined);
-			if (!loaded || !marketFile) return;
+			if (!loaded || !marketFile) {
+				loading = false;
+				return;
+			}
 			syncSelectionToUrl();
 			await loadDataForSelectedPair();
 		})();
@@ -1766,6 +1784,12 @@
 			<DrawingToolbar bind:this={drawingToolbar} getChartRoot={() => priceChartContainer} />
 			<div class="chart-stage">
 				<div class="chart chart-main" bind:this={priceChartContainer}></div>
+				{#if loading}
+					<div class="chart-loading" role="status">
+						<span class="chart-spinner" aria-hidden="true"></span>
+						<span>Loading chart</span>
+					</div>
+				{/if}
 				{#if error}
 					<p class="error chart-error">{error}</p>
 				{/if}
@@ -2341,6 +2365,35 @@
 
 	.chart-main {
 		height: 100%;
+	}
+
+	.chart-loading {
+		position: absolute;
+		inset: 0;
+		z-index: 4;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.75rem;
+		background: #0f172a;
+		color: #cbd5e1;
+		font-size: 0.9rem;
+	}
+
+	.chart-spinner {
+		width: 1.7rem;
+		height: 1.7rem;
+		border: 2px solid #334155;
+		border-top-color: #38bdf8;
+		border-radius: 50%;
+		animation: chart-spin 0.7s linear infinite;
+	}
+
+	@keyframes chart-spin {
+		to {
+			transform: rotate(360deg);
+		}
 	}
 
 	.chart-error {
