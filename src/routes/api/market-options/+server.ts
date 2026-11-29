@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RequestHandler } from './$types';
-import { listLeagues, listMarkets } from '$lib/db/markets';
+import { listLeagues, listMarkets, pickDefaultLeague } from '$lib/db/markets';
 
 const BASE_ITEMS_PATH = path.resolve('static/base_items.json');
 
@@ -98,18 +98,23 @@ const toMarketPairOption = (
 };
 
 export const GET: RequestHandler = async ({ url }) => {
-	const leagues = await listLeagues();
+	const leagueSummaries = await listLeagues();
+	const leagues = leagueSummaries.map((entry) => ({
+		name: entry.league,
+		latest: entry.latestTs
+	}));
 
-	const requestedLeague = url.searchParams.get('league') ?? 'Standard';
-	const activeLeague = leagues.includes(requestedLeague)
-		? requestedLeague
-		: leagues.includes('Standard')
-			? 'Standard'
-			: (leagues[0] ?? '');
+	const requestedLeague = url.searchParams.get('league');
+	const activeLeague =
+		requestedLeague && leagues.some((entry) => entry.name === requestedLeague)
+			? requestedLeague
+			: pickDefaultLeague(leagueSummaries);
 
 	if (!activeLeague) {
-		return json({ leagues: [], league: '', marketFiles: [] });
+		return json({ leagues: [], league: '', latest: null, marketFiles: [] });
 	}
+
+	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
 
 	const markets = await listMarkets(activeLeague);
 	const baseItemsByPathLower = await getBaseItemsByPathLower();
@@ -124,6 +129,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	return json({
 		leagues,
 		league: activeLeague,
+		latest,
 		marketFiles,
 		marketOptions,
 		marketPairs

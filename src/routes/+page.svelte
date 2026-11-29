@@ -33,6 +33,7 @@
 		IndicatorPlacement,
 		IndicatorSource,
 		IndicatorType,
+		LeagueOption,
 		MarketPairOption,
 		MarketSeriesEntry,
 		OptionsResult,
@@ -86,23 +87,25 @@
 	let drawingPersistTimer = 0;
 	const indicatorSeries = new Map<number, ISeriesApi<'Line'>[]>();
 
-	let league = $state('Allflame');
+	let league = $state('');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
-	let hours = $state(168);
+	let range = $state<RangeValue>('1w');
+	let leagueLatest = $state<number | null>(null);
 	let loading = $state(false);
 	let loadingOptions = $state(false);
 	let error = $state('');
 	let optionError = $state('');
-	let leagueOptions = $state<string[]>([]);
+	let leagueOptions = $state<LeagueOption[]>([]);
 	let marketPairs = $state<MarketPairOption[]>([]);
 	let baseCurrencyOptions = $state<CurrencyOption[]>([]);
 	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
-	let leagueInput = $state('Allflame');
+	let leagueInput = $state('');
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
 	let baseCurrencyInput = $state('');
 	let quoteCurrencyInput = $state('');
 	let showLeagueOptions = $state(false);
+	let showStaleLeagues = $state(false);
 	let showBaseOptions = $state(false);
 	let showQuoteOptions = $state(false);
 	const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -124,7 +127,17 @@
 	const MIN_AUTO_LOAD_CHUNK_SECONDS = 24 * 3600;
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
 	const RATIO_OUTLIER_MULTIPLIER = 4;
+	const STALE_DATA_SECONDS = 24 * 3600;
 	const TIMEZONE_OPTIONS = createTimeZoneOptions(browserTimeZone);
+	const RANGE_OPTIONS = [
+		{ value: '1d', label: '1 day', hours: 24 },
+		{ value: '1w', label: '1 week', hours: 168 },
+		{ value: '1m', label: '1 month', hours: 24 * 30 },
+		{ value: '3m', label: '3 months', hours: 24 * 90 },
+		{ value: 'all', label: 'All', hours: null }
+	] as const;
+
+	type RangeValue = (typeof RANGE_OPTIONS)[number]['value'];
 
 	let activeBaseCurrency = '';
 	let activeQuoteCurrency = '';
@@ -365,10 +378,35 @@
 		window.history.replaceState(window.history.state, '', url);
 	};
 
-	const filteredLeagueOptions = (): string[] => {
+	const isLeagueStale = (latest: number | null): boolean => {
+		if (latest == null) return true;
+		return Math.floor(Date.now() / 1000) - latest > STALE_DATA_SECONDS;
+	};
+
+	const isStandardLeagueName = (name: string): boolean => name.toLowerCase() === 'standard';
+
+	const leagueIsListed = (entry: LeagueOption): boolean =>
+		showStaleLeagues || isStandardLeagueName(entry.name) || !isLeagueStale(entry.latest);
+
+	const filteredLeagueOptions = (): LeagueOption[] => {
 		const query = leagueInput.trim().toLowerCase();
-		if (!query) return leagueOptions.slice(0, 100);
-		return leagueOptions.filter((entry) => entry.toLowerCase().includes(query)).slice(0, 100);
+		const listed = leagueOptions.filter(leagueIsListed);
+		const browsingCurrent = query === league.trim().toLowerCase();
+		const source =
+			!query || browsingCurrent
+				? listed
+				: listed.filter((entry) => entry.name.toLowerCase().includes(query));
+		return source.slice(0, 100);
+	};
+
+	const leagueStaleHint = (latest: number | null): string => {
+		if (!isLeagueStale(latest)) return '';
+		if (latest == null) return 'no data';
+		const ageSeconds = Math.floor(Date.now() / 1000) - latest;
+		const days = Math.floor(ageSeconds / 86400);
+		if (days >= 1) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+		const hours = Math.max(1, Math.floor(ageSeconds / 3600));
+		return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
 	};
 
 	const filteredBaseCurrencyOptions = (): BaseSearchOption[] => {
@@ -483,15 +521,15 @@
 			return;
 		}
 
-		const matched = leagueOptions.find((entry) => entry.toLowerCase() === normalized.toLowerCase());
-		if (!matched) {
+		const matched = leagueOptions.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
+		if (!matched || !leagueIsListed(matched)) {
 			leagueInput = league;
 			showLeagueOptions = false;
 			return;
 		}
 
-		league = matched;
-		leagueInput = matched;
+		league = matched.name;
+		leagueInput = matched.name;
 		showLeagueOptions = false;
 		await onLeagueChange();
 	};
@@ -501,7 +539,7 @@
 			event.preventDefault();
 			const matches = filteredLeagueOptions();
 			if (matches.length > 0) {
-				await selectLeagueOption(matches[0]);
+				await selectLeagueOption(matches[0].name);
 				return;
 			}
 			await onLeagueInputChange();
@@ -1074,6 +1112,24 @@
 		}
 	};
 
+	const selectedRangeHours = (): number | null =>
+		RANGE_OPTIONS.find((option) => option.value === range)?.hours ?? null;
+
+	const staleDataMessage = (): string => {
+		if (leagueLatest == null) return '';
+		const ageSeconds = Math.floor(Date.now() / 1000) - leagueLatest;
+		if (ageSeconds <= STALE_DATA_SECONDS) return '';
+
+		const formatted = new Intl.DateTimeFormat('en-GB', {
+			timeZone: selectedTimeZone,
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric'
+		}).format(new Date(leagueLatest * 1000));
+		const days = Math.max(1, Math.floor(ageSeconds / 86400));
+		return `Newest data is from ${formatted} (${days} ${days === 1 ? 'day' : 'days'} ago)`;
+	};
+
 	const loadData = async () => {
 		if (!marketFile) {
 			error = 'No market file selected.';
@@ -1087,8 +1143,9 @@
 		const currentRequestVersion = requestVersion;
 		resetLoadedData();
 
-		const end = Math.floor(Date.now() / 1000);
-		const start = end - hours * 3600;
+		const end = leagueLatest ?? Math.floor(Date.now() / 1000);
+		const windowHours = selectedRangeHours();
+		const start = windowHours == null ? 0 : end - windowHours * 3600;
 		const loaded = await fetchRange(start, end, {
 			fitContent: true,
 			currentRequestVersion
@@ -1096,10 +1153,15 @@
 
 		if (loaded && loadedEntries.size === 0) {
 			error =
-				'No data returned for that pair/league in the selected time window. Try a different market or more hours.';
+				'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
 		}
 
 		loading = false;
+	};
+
+	const onRangeChange = () => {
+		if (!marketFile) return;
+		void loadDataForSelectedPair();
 	};
 
 	const maybeLoadMoreForVisibleRange = async () => {
@@ -1114,7 +1176,7 @@
 		if (visibleStart == null || visibleEnd == null) return;
 
 		const currentRequestVersion = requestVersion;
-		const chunkSeconds = Math.max(hours * 3600, MIN_AUTO_LOAD_CHUNK_SECONDS);
+		const chunkSeconds = Math.max((selectedRangeHours() ?? 24 * 30) * 3600, MIN_AUTO_LOAD_CHUNK_SECONDS);
 
 		if (visibleStart <= loadedStart + AUTO_LOAD_MARGIN_SECONDS) {
 			const extraEnd = loadedStart - 3600;
@@ -1156,6 +1218,7 @@
 		leagueOptions = payload.leagues;
 		league = payload.league;
 		leagueInput = league;
+		leagueLatest = typeof payload.latest === 'number' ? payload.latest : null;
 		marketPairs = payload.marketPairs ?? [];
 		if (marketPairs.length === 0) {
 			marketPairs = payload.marketFiles
@@ -1301,7 +1364,7 @@
 		priceChart.timeScale().subscribeVisibleTimeRangeChange(onRangeChange);
 
 		void (async () => {
-			const loaded = await loadOptions(league);
+			const loaded = await loadOptions(league || undefined);
 			if (!loaded || !marketFile) return;
 			syncSelectionToUrl();
 			await loadDataForSelectedPair();
@@ -1360,20 +1423,46 @@
 				{#if showLeagueOptions && filteredLeagueOptions().length > 0}
 					<div class="search-menu">
 						{#each filteredLeagueOptions() as option}
+							{@const staleHint = leagueStaleHint(option.latest)}
 							<button
 								type="button"
 								class="search-item"
 								onmousedown={(event) => {
 									event.preventDefault();
-									void selectLeagueOption(option);
+									void selectLeagueOption(option.name);
 								}}
 							>
-								{option}
+								<span>{option.name}</span>
+								{#if staleHint}
+									<span class="search-item-stale">{staleHint}</span>
+								{/if}
 							</button>
 						{/each}
 					</div>
 				{/if}
 			</div>
+		</label>
+
+		<label class="checkbox-label">
+			<input type="checkbox" bind:checked={showStaleLeagues} />
+			Show past leagues
+		</label>
+
+		{#if staleDataMessage()}
+			<p class="stale-warning">{staleDataMessage()}</p>
+		{/if}
+
+		<label>
+			Date range
+			<select
+				bind:value={range}
+				onchange={() => onRangeChange()}
+				disabled={loading || loadingOptions}
+			>
+				{#each RANGE_OPTIONS as option}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
 		</label>
 
 		<label>
@@ -1895,6 +1984,15 @@
 		text-overflow: ellipsis;
 	}
 
+	.search-item-stale {
+		color: #fcd34d;
+		font-size: 0.68rem;
+		font-weight: 500;
+		letter-spacing: 0;
+		text-transform: none;
+		white-space: nowrap;
+	}
+
 	input,
 	select {
 		display: block;
@@ -2199,6 +2297,19 @@
 	.panel-error {
 		margin: 0.12rem 0 0;
 		font-size: 0.75rem;
+	}
+
+	.stale-warning {
+		margin: 0;
+		padding: 0.38rem 0.46rem;
+		border: 1px solid #a16207;
+		border-radius: 0.42rem;
+		background: rgba(120, 53, 15, 0.45);
+		color: #fde68a;
+		font-size: 0.75rem;
+		line-height: 1.35;
+		letter-spacing: 0;
+		text-transform: none;
 	}
 
 	.chart-zone {

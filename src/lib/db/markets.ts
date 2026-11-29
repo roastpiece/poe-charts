@@ -98,6 +98,25 @@ const tickFromRow = (row: Record<string, number>): TickRow => {
 
 export const isPrivateLeague = (league: string): boolean => league.includes('(PL');
 
+export const isHardcoreLeague = (league: string): boolean => /^HC\b/i.test(league) || /\bHardcore\b/i.test(league);
+
+export const isStandardLeague = (league: string): boolean => league.toLowerCase() === 'standard';
+
+export type LeagueSummary = {
+	league: string;
+	latestTs: number | null;
+};
+
+export const pickDefaultLeague = (leagues: LeagueSummary[]): string => {
+	if (leagues.length === 0) return '';
+
+	const newestTs = leagues[0]?.latestTs ?? null;
+	const atNewest = leagues.filter((entry) => entry.latestTs === newestTs);
+	const softcore = atNewest.filter((entry) => !isHardcoreLeague(entry.league));
+	const challenge = softcore.filter((entry) => !isStandardLeague(entry.league));
+	return challenge[0]?.league ?? softcore[0]?.league ?? leagues[0].league;
+};
+
 export const upsertMarket = async (
 	client: Queryable,
 	league: string,
@@ -211,11 +230,21 @@ export const setNextChangeId = async (nextChangeId: number): Promise<void> => {
 	);
 };
 
-export const listLeagues = async (): Promise<string[]> => {
-	const result = await getPool().query<{ league: string }>(
-		'SELECT DISTINCT league FROM markets ORDER BY league'
+export const listLeagues = async (): Promise<LeagueSummary[]> => {
+	const result = await getPool().query<{ league: string; latest_ts: string | number | null }>(
+		`SELECT m.league, MAX(t.ts) AS latest_ts
+		 FROM markets m
+		 LEFT JOIN market_ticks t ON t.market_id = m.id
+		 GROUP BY m.league
+		 ORDER BY latest_ts DESC NULLS LAST, m.league`
 	);
-	return result.rows.map((row) => row.league);
+	return result.rows.map((row) => {
+		const latestTs = row.latest_ts == null ? null : Number(row.latest_ts);
+		return {
+			league: row.league,
+			latestTs: latestTs != null && Number.isFinite(latestTs) ? latestTs : null
+		};
+	});
 };
 
 export type MarketListEntry = {

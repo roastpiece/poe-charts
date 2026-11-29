@@ -77,9 +77,15 @@ export type ApiResult = {
 	error?: string;
 };
 
+export type LeagueOption = {
+	name: string;
+	latest: number | null;
+};
+
 export type OptionsResult = {
-	leagues: string[];
+	leagues: LeagueOption[];
 	league: string;
+	latest?: number | null;
 	marketPairs?: Array<{
 		value: string;
 		label: string;
