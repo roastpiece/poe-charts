@@ -56,7 +56,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const quoteCategory =
 		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
 
-	const sort: OverviewSort = url.searchParams.get('sort') === 'quote' ? 'quote' : 'base';
+	const sort: OverviewSort = url.searchParams.get('sort') === 'base' ? 'base' : 'quote';
 
 	const topPairs =
 		league && category

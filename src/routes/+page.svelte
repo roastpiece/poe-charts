@@ -77,7 +77,7 @@
 						<th>24h</th>
 						<th class="volume">Base volume (24h)</th>
 						<th class="volume">Quote volume (24h)</th>
-						<th class="volume">Divine (24h)</th>
+						<th class="volume">Divine volume (24h)</th>
 					</tr>
 				</thead>
 				<tbody>
