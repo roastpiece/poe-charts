@@ -61,6 +61,10 @@ export async function downloadLatestData() {
                 await sleep(wait);
                 continue;
             }
+            if (result.status === 404) {
+                console.log('No newer data exists. Done.');
+                break;
+            }
             throw new Error(`Currency exchange request failed: ${result.status} ${result.statusText}`);
         }
 
