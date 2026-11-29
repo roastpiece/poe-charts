@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { readOverviewHref } from '$lib/overviewScroll';
 	import {
 		INDICATOR_SOURCES,
 		INDICATOR_TYPES
@@ -34,6 +36,12 @@
 		PairBookmark
 	} from './types';
 	import { resolveCurrencyKeyFromInput } from './utils';
+
+	let overviewHref = $state('/');
+
+	onMount(() => {
+		overviewHref = readOverviewHref() ?? '/';
+	});
 
 	let {
 		league = $bindable(),
@@ -342,7 +350,7 @@
 	<header class="panel-header">
 		<div class="panel-header-top">
 			<h1>POE Currency Chart</h1>
-			<a class="panel-link" href="/">Overview</a>
+			<a class="panel-link" href={overviewHref}>Overview</a>
 		</div>
 		<p>Local market files with live indicators and drawing tools.</p>
 	</header>

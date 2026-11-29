@@ -1,6 +1,6 @@
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/db/leagues';
 import { listCategories, listPairSparklines, listTopPairsByCategory, type OverviewSort } from '$lib/db/overview';
-import { itemKey, itemLabel, loadItemNames } from '$lib/items';
+import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '$lib/items';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -34,8 +34,9 @@ export const load: PageServerLoad = async ({ url }) => {
 					endTs
 				})
 			: [];
-	const [names, sparklines] = await Promise.all([
+	const [names, items, sparklines] = await Promise.all([
 		loadItemNames(),
+		loadItemsByPath(),
 		listPairSparklines(
 			league,
 			topPairs.map((pair) => ({ fileKey: pair.fileKey, displayedBase: pair.baseItem })),
@@ -57,9 +58,15 @@ export const load: PageServerLoad = async ({ url }) => {
 				quote: itemKey(pair.storedQuoteItem)
 			});
 			const sparkline = sparklines.get(pair.fileKey);
+			const baseLabel = itemLabel(names, pair.baseItem);
+			const quoteLabel = itemLabel(names, pair.quoteItem);
 			return {
 				rank: index + 1,
-				label: `${itemLabel(names, pair.baseItem)} / ${itemLabel(names, pair.quoteItem)}`,
+				label: `${baseLabel} / ${quoteLabel}`,
+				baseLabel,
+				baseIcon: itemIconUrl(items, pair.baseItem),
+				quoteLabel,
+				quoteIcon: itemIconUrl(items, pair.quoteItem),
 				baseVolume: pair.baseVolume,
 				quoteVolume: pair.quoteVolume,
 				divineVolume: pair.divineVolume,

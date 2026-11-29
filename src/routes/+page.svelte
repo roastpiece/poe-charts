@@ -1,10 +1,15 @@
 <script lang="ts">
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { navigating } from '$app/state';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
+	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
 
 	let { data } = $props();
 
+	let rows = $state<HTMLTableSectionElement | undefined>();
+
 	const loading = $derived(navigating.to != null);
+	const overviewHref = () => `${location.pathname}${location.search}`;
 
 	const volumeFormat = new Intl.NumberFormat('en-US');
 	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -16,9 +21,27 @@
 
 	const formatChange = (value: number): string => {
 		const rounded = Math.round(value * 10) / 10;
-		const digits = Number.isInteger(rounded) ? String(Math.abs(rounded)) : Math.abs(rounded).toFixed(1);
-		return `${value < 0 ? '-' : '+'}${digits}%`;
+		return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
 	};
+
+	const formatQuotePrice = (value: number): string => {
+		const abs = Math.abs(value);
+		if (abs >= 1000) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
+		if (abs >= 1) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
+		return new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 }).format(value);
+	};
+
+	beforeNavigate((navigation) => {
+		if (!rows || navigation.to?.url.pathname !== '/chart') return;
+		saveOverviewScroll(overviewHref(), rows.scrollTop);
+	});
+
+	afterNavigate((navigation) => {
+		if (!rows || navigation.from?.url.pathname !== '/chart') return;
+		const top = readOverviewScroll(overviewHref());
+		if (top == null) return;
+		rows.scrollTop = top;
+	});
 </script>
 
 <main class="page">
@@ -83,33 +106,48 @@
 				<thead>
 					<tr>
 						<th class="rank">#</th>
-						<th>Pair</th>
-						<th>24h</th>
+						<th class="pair">Pair</th>
+						<th class="change">24h</th>
 						<th class="volume">Base volume (24h)</th>
 						<th class="volume">Quote volume (24h)</th>
 						<th class="volume">Divine volume (24h)</th>
 					</tr>
 				</thead>
-				<tbody>
+				<tbody bind:this={rows}>
 					{#each data.pairs as pair (pair.href)}
 						<tr>
 							<td class="rank">{pair.rank}</td>
-							<td><a href={pair.href}>{pair.label}</a></td>
+							<td class="pair">
+								<a href={pair.href}>
+									{#if pair.baseIcon}
+										<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} />
+									{/if}
+									<span class="pair-name">{pair.label}</span>
+								</a>
+							</td>
 							<td class="change">
-								{#if pair.changePercent == null}
-									<span class="pct">—</span>
-								{:else}
-									{#key `${pair.href}:${pair.points[0]?.time}:${pair.points.at(-1)?.time}:${pair.changePercent}`}
-										<Sparkline points={pair.points} up={pair.changePercent >= 0} />
-									{/key}
+								<span class="change-row">
+									{#if pair.changePercent != null}
+										<span class="spark-slot">
+											{#key `${pair.href}:${pair.points[0]?.time}:${pair.points.at(-1)?.time}:${pair.changePercent}`}
+												<Sparkline points={pair.points} up={pair.changePercent >= 0} />
+											{/key}
+										</span>
+										<span class="quote-price">{formatQuotePrice(pair.points.at(-1)?.value ?? 0)}</span>
+										<span class="quote-icon-slot">
+											{#if pair.quoteIcon}
+												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} />
+											{/if}
+										</span>
+									{/if}
 									<span
 										class="pct"
-										class:up={pair.changePercent >= 0}
-										class:down={pair.changePercent < 0}
+										class:up={pair.changePercent != null && pair.changePercent >= 0}
+										class:down={pair.changePercent != null && pair.changePercent < 0}
 									>
-										{formatChange(pair.changePercent)}
+										{pair.changePercent == null ? '—' : `(${formatChange(pair.changePercent)})`}
 									</span>
-								{/if}
+								</span>
 							</td>
 							<td class="volume">{volumeFormat.format(pair.baseVolume)}</td>
 							<td class="volume">{volumeFormat.format(pair.quoteVolume)}</td>
@@ -131,21 +169,37 @@
 		font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
 		background: radial-gradient(circle at 12% 8%, #10203f 0%, #050b18 48%, #02050d 100%);
 		color: #e2e8f0;
+		overflow: hidden;
 	}
 
 	.page {
-		min-height: 100vh;
+		height: 100vh;
+		height: 100dvh;
 		padding: 0.6rem;
 		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
 	}
 
 	.panel {
+		flex: 1 1 auto;
+		min-height: 0;
+		width: 100%;
 		max-width: 72rem;
 		margin: 0 auto;
 		padding: 0.75rem;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
 		border-radius: 0.72rem;
 		border: 1px solid #21304e;
 		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
+	}
+
+	.panel-header,
+	.filters {
+		flex: none;
 	}
 
 	.panel-header-top {
@@ -218,6 +272,10 @@
 
 	.results {
 		position: relative;
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
 	}
 
 	.results[aria-busy='true'] table,
@@ -262,9 +320,48 @@
 	}
 
 	table {
+		flex: 1 1 auto;
 		width: 100%;
-		border-collapse: collapse;
+		height: 100%;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
 		font-size: 0.84rem;
+	}
+
+	thead,
+	tbody {
+		scrollbar-width: thin;
+	}
+
+	thead {
+		flex: none;
+		display: block;
+		overflow-y: scroll;
+		scrollbar-color: transparent transparent;
+	}
+
+	thead::-webkit-scrollbar {
+		background: transparent;
+	}
+
+	thead::-webkit-scrollbar-thumb {
+		background: transparent;
+	}
+
+	tbody {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: block;
+		overflow-y: auto;
+		scrollbar-color: #334155 transparent;
+	}
+
+	thead tr,
+	tbody tr {
+		display: table;
+		width: 100%;
+		table-layout: fixed;
 	}
 
 	th {
@@ -276,11 +373,13 @@
 		color: #89a7d2;
 		padding: 0.35rem 0.4rem;
 		border-bottom: 1px solid #21304e;
+		box-sizing: border-box;
 	}
 
 	td {
 		padding: 0.38rem 0.4rem;
 		border-bottom: 1px solid rgba(33, 48, 78, 0.7);
+		box-sizing: border-box;
 	}
 
 	tr:hover td {
@@ -294,24 +393,88 @@
 	}
 
 	.rank {
-		width: 2.4rem;
+		width: 3rem;
 		color: #94a3b8;
 	}
 
-	.change {
-		width: 1%;
+	.pair {
+		overflow: hidden;
+	}
+
+	.pair a {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		min-width: 0;
+	}
+
+	.pair-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
+	.change {
+		width: 18rem;
+	}
+
+	.change-row {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-width: 0;
+	}
+
+	.spark-slot {
+		flex: none;
+	}
+
+	.quote-price {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		color: #e2e8f0;
+	}
+
+	.quote-icon-slot {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.75rem;
+		height: 1.65rem;
+	}
+
+	.quote-icon-slot .item-icon {
+		max-width: 100%;
+		max-height: 100%;
+	}
+
+	.item-icon {
+		flex: none;
+		height: 1.65rem;
+		width: auto;
+		max-width: 2.4rem;
+		object-fit: contain;
+	}
+
+	.volume {
+		width: 11.5rem;
+	}
+
 	.pct {
-		display: inline-block;
-		min-width: 3.4rem;
-		margin-left: 0.45rem;
+		flex: none;
+		width: 3.35rem;
+		margin-left: 0;
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 		font-weight: 600;
 		color: #94a3b8;
-		vertical-align: middle;
 	}
 
 	.pct.up {
