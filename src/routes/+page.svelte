@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { navigating } from '$app/state';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 
 	let { data } = $props();
+
+	const loading = $derived(navigating.to != null);
 
 	const volumeFormat = new Intl.NumberFormat('en-US');
 	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -31,7 +34,7 @@
 		<form class="filters" method="GET">
 			<label>
 				League
-				<select name="league" value={data.league} onchange={submitForm}>
+				<select name="league" value={data.league} disabled={loading} onchange={submitForm}>
 					{#each data.leagues as league (league)}
 						<option value={league} selected={league === data.league}>{league}</option>
 					{/each}
@@ -40,7 +43,7 @@
 
 			<label>
 				Base category
-				<select name="category" value={data.category} onchange={submitForm}>
+				<select name="category" value={data.category} disabled={loading} onchange={submitForm}>
 					{#each data.categories as category (category)}
 						<option value={category} selected={category === data.category}>{category}</option>
 					{/each}
@@ -49,7 +52,7 @@
 
 			<label>
 				Quote category
-				<select name="quoteCategory" value={data.quoteCategory} onchange={submitForm}>
+				<select name="quoteCategory" value={data.quoteCategory} disabled={loading} onchange={submitForm}>
 					<option value="" selected={data.quoteCategory === ''}>Any</option>
 					{#each data.categories as category (category)}
 						<option value={category} selected={category === data.quoteCategory}>{category}</option>
@@ -59,13 +62,20 @@
 
 			<label>
 				Sort
-				<select name="sort" value={data.sort} onchange={submitForm}>
+				<select name="sort" value={data.sort} disabled={loading} onchange={submitForm}>
 					<option value="base" selected={data.sort === 'base'}>Base volume</option>
 					<option value="quote" selected={data.sort === 'quote'}>Quote volume</option>
 				</select>
 			</label>
 		</form>
 
+		<div class="results" aria-busy={loading}>
+			{#if loading}
+				<p class="loading" role="status">
+					<span class="spinner" aria-hidden="true"></span>
+					Loading
+				</p>
+			{/if}
 		{#if data.pairs.length === 0}
 			<p class="empty">No pairs in this category.</p>
 		{:else}
@@ -111,6 +121,7 @@
 				</tbody>
 			</table>
 		{/if}
+		</div>
 	</section>
 </main>
 
@@ -199,6 +210,49 @@
 		border-radius: 0.42rem;
 		padding: 0.44rem 0.52rem;
 		font-size: 0.82rem;
+	}
+
+	select:disabled {
+		opacity: 0.7;
+	}
+
+	.results {
+		position: relative;
+	}
+
+	.results[aria-busy='true'] table,
+	.results[aria-busy='true'] .empty {
+		opacity: 0.35;
+	}
+
+	.loading {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 0.5rem;
+		margin: 0;
+		padding-top: 0.85rem;
+		color: #e2e8f0;
+		font-size: 0.84rem;
+		font-weight: 600;
+	}
+
+	.spinner {
+		width: 1rem;
+		height: 1rem;
+		border: 2px solid #334155;
+		border-top-color: #7dd3fc;
+		border-radius: 50%;
+		animation: spin 0.7s linear infinite;
+	}
+
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
 	}
 
 	.empty {

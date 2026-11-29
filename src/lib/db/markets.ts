@@ -639,19 +639,22 @@ export const listTopPairsByCategory = async (
 		          m.base_item,
 		          m.quote_item,
 		          m.base_category,
-		          COALESCE(SUM(t.volume_base), 0) AS volume_base,
-		          COALESCE(SUM(t.volume_quote), 0) AS volume_quote
+		          COALESCE(vol.volume_base, 0) AS volume_base,
+		          COALESCE(vol.volume_quote, 0) AS volume_quote
 		   FROM markets m
-		   LEFT JOIN market_ticks t
-		     ON t.market_id = m.id
-		    AND t.ts >= $3::int - $4::int
-		    AND t.ts <= $3::int
+		   JOIN LATERAL (
+		     SELECT SUM(t.volume_base) AS volume_base,
+		            SUM(t.volume_quote) AS volume_quote
+		     FROM market_ticks t
+		     WHERE t.market_id = m.id
+		       AND t.ts >= $3::int - $4::int
+		       AND t.ts <= $3::int
+		   ) vol ON true
 		   WHERE m.league = $1
 		     AND (
 		       (m.base_category = $2 AND ($5::text IS NULL OR m.quote_category = $5))
 		       OR (m.quote_category = $2 AND ($5::text IS NULL OR m.base_category = $5))
 		     )
-		   GROUP BY m.id, m.file_key, m.base_item, m.quote_item, m.base_category
 		 ),
 		 oriented AS (
 		   SELECT file_key,
