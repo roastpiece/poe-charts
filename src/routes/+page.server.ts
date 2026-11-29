@@ -57,19 +57,22 @@ export const load: PageServerLoad = async ({ url }) => {
 		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
 
 	const sort: OverviewSort = url.searchParams.get('sort') === 'base' ? 'base' : 'quote';
+	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
 	const topPairs =
-		league && category
+		league && category && endTs != null
 			? await listTopPairsByCategory(league, category, {
 					quoteCategory: quoteCategory || null,
-					sort
+					sort,
+					endTs
 				})
 			: [];
 	const [names, sparklines] = await Promise.all([
 		getNamesByPathLower(),
 		listPairSparklines(
 			league,
-			topPairs.map((pair) => ({ fileKey: pair.fileKey, displayedBase: pair.baseItem }))
+			topPairs.map((pair) => ({ fileKey: pair.fileKey, displayedBase: pair.baseItem })),
+			endTs ?? 0
 		)
 	]);
 
