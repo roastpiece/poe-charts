@@ -1,6 +1,8 @@
 import {
 	listCategories,
+	activeLeagueSummaries,
 	listLeagues,
+	listPairSparklines,
 	listTopPairsByCategory,
 	pickDefaultLeague,
 	type OverviewSort
@@ -35,7 +37,7 @@ const itemLabel = (names: Map<string, string>, itemPath: string): string => {
 const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_');
 
 export const load: PageServerLoad = async ({ url }) => {
-	const leagueSummaries = await listLeagues();
+	const leagueSummaries = activeLeagueSummaries(await listLeagues());
 	const leagues = leagueSummaries.map((entry) => entry.league);
 	const requestedLeague = url.searchParams.get('league');
 	const league =
@@ -63,7 +65,13 @@ export const load: PageServerLoad = async ({ url }) => {
 					sort
 				})
 			: [];
-	const names = await getNamesByPathLower();
+	const [names, sparklines] = await Promise.all([
+		getNamesByPathLower(),
+		listPairSparklines(
+			league,
+			topPairs.map((pair) => ({ fileKey: pair.fileKey, displayedBase: pair.baseItem }))
+		)
+	]);
 
 	return {
 		leagues,
@@ -78,12 +86,15 @@ export const load: PageServerLoad = async ({ url }) => {
 				base: itemKey(pair.storedBaseItem),
 				quote: itemKey(pair.storedQuoteItem)
 			});
+			const sparkline = sparklines.get(pair.fileKey);
 			return {
 				rank: index + 1,
 				label: `${itemLabel(names, pair.baseItem)} / ${itemLabel(names, pair.quoteItem)}`,
 				baseVolume: pair.baseVolume,
 				quoteVolume: pair.quoteVolume,
 				divineVolume: pair.divineVolume,
+				points: sparkline?.points ?? [],
+				changePercent: sparkline?.changePercent ?? null,
 				href: `/chart?${params.toString()}`
 			};
 		})

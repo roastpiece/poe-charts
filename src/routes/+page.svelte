@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Sparkline from '$lib/chart/Sparkline.svelte';
+
 	let { data } = $props();
 
 	const volumeFormat = new Intl.NumberFormat('en-US');
@@ -7,6 +9,12 @@
 	const submitForm = (event: Event) => {
 		const form = (event.currentTarget as HTMLSelectElement).form;
 		form?.requestSubmit();
+	};
+
+	const formatChange = (value: number): string => {
+		const rounded = Math.round(value * 10) / 10;
+		const digits = Number.isInteger(rounded) ? String(Math.abs(rounded)) : Math.abs(rounded).toFixed(1);
+		return `${value < 0 ? '-' : '+'}${digits}%`;
 	};
 </script>
 
@@ -17,7 +25,7 @@
 				<h1>Market overview</h1>
 				<a class="panel-link" href="/chart">Chart</a>
 			</div>
-			<p>Top 100 pairs over the last 24 hours. The selected category is shown as the base item.</p>
+			<p>Top 50 pairs over the last 24 hours. The selected category is shown as the base item.</p>
 		</header>
 
 		<form class="filters" method="GET">
@@ -66,6 +74,7 @@
 					<tr>
 						<th class="rank">#</th>
 						<th>Pair</th>
+						<th>24h</th>
 						<th class="volume">Base volume (24h)</th>
 						<th class="volume">Quote volume (24h)</th>
 						<th class="volume">Divine (24h)</th>
@@ -76,6 +85,22 @@
 						<tr>
 							<td class="rank">{pair.rank}</td>
 							<td><a href={pair.href}>{pair.label}</a></td>
+							<td class="change">
+								{#if pair.changePercent == null}
+									<span class="pct">—</span>
+								{:else}
+									{#key `${pair.href}:${pair.points[0]?.time}:${pair.points.at(-1)?.time}:${pair.changePercent}`}
+										<Sparkline points={pair.points} up={pair.changePercent >= 0} />
+									{/key}
+									<span
+										class="pct"
+										class:up={pair.changePercent >= 0}
+										class:down={pair.changePercent < 0}
+									>
+										{formatChange(pair.changePercent)}
+									</span>
+								{/if}
+							</td>
 							<td class="volume">{volumeFormat.format(pair.baseVolume)}</td>
 							<td class="volume">{volumeFormat.format(pair.quoteVolume)}</td>
 							<td class="volume">
@@ -104,7 +129,7 @@
 	}
 
 	.panel {
-		max-width: 64rem;
+		max-width: 72rem;
 		margin: 0 auto;
 		padding: 0.75rem;
 		border-radius: 0.72rem;
@@ -217,6 +242,30 @@
 	.rank {
 		width: 2.4rem;
 		color: #94a3b8;
+	}
+
+	.change {
+		width: 1%;
+		white-space: nowrap;
+	}
+
+	.pct {
+		display: inline-block;
+		min-width: 3.4rem;
+		margin-left: 0.45rem;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		font-weight: 600;
+		color: #94a3b8;
+		vertical-align: middle;
+	}
+
+	.pct.up {
+		color: #22c55e;
+	}
+
+	.pct.down {
+		color: #ef4444;
 	}
 
 	a {

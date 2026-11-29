@@ -107,6 +107,20 @@ export type LeagueSummary = {
 	latestTs: number | null;
 };
 
+/** How far a league's newest tick can sit behind the freshest tick before the overview drops it. */
+export const STALE_LEAGUE_SECONDS = 24 * 60 * 60;
+
+export const activeLeagueSummaries = (
+	leagues: LeagueSummary[],
+	nowSeconds = Math.floor(Date.now() / 1000)
+): LeagueSummary[] => {
+	const newest = leagues.reduce((max, entry) => Math.max(max, entry.latestTs ?? 0), 0);
+	const frontier = Math.min(nowSeconds, newest);
+	return leagues.filter(
+		(entry) => entry.latestTs != null && frontier - entry.latestTs <= STALE_LEAGUE_SECONDS
+	);
+};
+
 export const pickDefaultLeague = (leagues: LeagueSummary[]): string => {
 	if (leagues.length === 0) return '';
 
@@ -370,6 +384,8 @@ export const listCategories = async (league: string): Promise<string[]> => {
 };
 
 const VOLUME_WINDOW_SECONDS = 24 * 60 * 60;
+const OVERVIEW_PAIR_LIMIT = 50;
+const SPARKLINE_BUCKET_SECONDS = 30 * 60;
 
 const CHAOS_ORB = 'Metadata/Items/Currency/CurrencyRerollRare';
 const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
@@ -385,6 +401,16 @@ export type TopPair = {
 	baseVolume: number;
 	quoteVolume: number;
 	divineVolume: number | null;
+};
+
+export type SparklinePoint = {
+	time: number;
+	value: number;
+};
+
+export type PairSparkline = {
+	points: SparklinePoint[];
+	changePercent: number | null;
 };
 
 type RatioTick = {
@@ -589,8 +615,8 @@ export const listTopPairsByCategory = async (
 		 SELECT file_key, stored_base_item, stored_quote_item, base_item, quote_item, base_volume, quote_volume
 		 FROM oriented
 		 ORDER BY CASE WHEN $5 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
-		 LIMIT 100`,
-		[league, category, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort]
+		 LIMIT $6::int`,
+		[league, category, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort, OVERVIEW_PAIR_LIMIT]
 	);
 
 	const rows = result.rows.map((row) => ({
@@ -634,6 +660,146 @@ export const listTopPairsByCategory = async (
 			divineMarkets
 		)
 	}));
+};
+
+type SparklineTickRow = {
+	kind: string;
+	file_key: string;
+	base_item: string;
+	displayed_base: string;
+	ts: number;
+	high_ratio_base: number;
+	high_ratio_quote: number;
+	low_ratio_base: number;
+	low_ratio_quote: number;
+};
+
+const sparklinePrice = (row: SparklineTickRow): number | null => {
+	return displayedQuotePerBase(
+		{
+			base_item: row.base_item,
+			quote_item: '',
+			high_ratio_base: Number(row.high_ratio_base),
+			high_ratio_quote: Number(row.high_ratio_quote),
+			low_ratio_base: Number(row.low_ratio_base),
+			low_ratio_quote: Number(row.low_ratio_quote),
+			ts: Number(row.ts)
+		},
+		row.displayed_base
+	);
+};
+
+/** 30-minute closes for the same 24h window as overview volume, plus the window's first tick. */
+export const listPairSparklines = async (
+	league: string,
+	pairs: Array<{ fileKey: string; displayedBase: string }>
+): Promise<Map<string, PairSparkline>> => {
+	const sparklines = new Map<string, PairSparkline>();
+	if (pairs.length === 0) return sparklines;
+
+	const result = await getPool().query<SparklineTickRow>(
+		`WITH league_end AS MATERIALIZED (
+		   SELECT MAX(t.ts) AS end_ts
+		   FROM markets m
+		   JOIN market_ticks t ON t.market_id = m.id
+		   WHERE m.league = $1
+		 ),
+		 selected AS (
+		   SELECT m.id, m.file_key, m.base_item, k.displayed_base
+		   FROM unnest($2::text[], $3::text[]) AS k(file_key, displayed_base)
+		   JOIN markets m ON m.league = $1 AND m.file_key = k.file_key
+		 ),
+		 windowed AS MATERIALIZED (
+		   SELECT s.file_key,
+		          s.base_item,
+		          s.displayed_base,
+		          t.ts,
+		          t.high_ratio_base,
+		          t.high_ratio_quote,
+		          t.low_ratio_base,
+		          t.low_ratio_quote
+		   FROM selected s
+		   JOIN market_ticks t ON t.market_id = s.id
+		   CROSS JOIN league_end
+		   WHERE league_end.end_ts IS NOT NULL
+		     AND t.ts >= league_end.end_ts - $4::int
+		     AND t.ts <= league_end.end_ts
+		     AND (t.high_ratio_base > 0 OR t.low_ratio_base > 0 OR t.high_ratio_quote > 0 OR t.low_ratio_quote > 0)
+		 ),
+		 bucketed AS (
+		   SELECT DISTINCT ON (file_key, (ts / $5::int))
+		          file_key, base_item, displayed_base, ts,
+		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
+		   FROM windowed
+		   ORDER BY file_key, (ts / $5::int), ts DESC
+		 ),
+		 first_ticks AS (
+		   SELECT DISTINCT ON (file_key)
+		          file_key, base_item, displayed_base, ts,
+		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
+		   FROM windowed
+		   ORDER BY file_key, ts ASC
+		 )
+		 SELECT 'bucket'::text AS kind, file_key, base_item, displayed_base, ts,
+		        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
+		 FROM bucketed
+		 UNION ALL
+		 SELECT 'first'::text AS kind, file_key, base_item, displayed_base, ts,
+		        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
+		 FROM first_ticks`,
+		[
+			league,
+			pairs.map((pair) => pair.fileKey),
+			pairs.map((pair) => pair.displayedBase),
+			VOLUME_WINDOW_SECONDS,
+			SPARKLINE_BUCKET_SECONDS
+		]
+	);
+
+	const grouped = new Map<string, { first: SparklineTickRow | null; buckets: SparklineTickRow[] }>();
+	for (const row of result.rows) {
+		let group = grouped.get(row.file_key);
+		if (!group) {
+			group = { first: null, buckets: [] };
+			grouped.set(row.file_key, group);
+		}
+		if (row.kind === 'first') group.first = row;
+		else group.buckets.push(row);
+	}
+
+	for (const [fileKey, group] of grouped) {
+		const points: SparklinePoint[] = [];
+		const pushPoint = (row: SparklineTickRow) => {
+			const value = sparklinePrice(row);
+			if (value == null) return;
+			const time = Number(row.ts);
+			const previous = points.at(-1);
+			if (previous && previous.time >= time) return;
+			points.push({ time, value });
+		};
+
+		if (group.first) pushPoint(group.first);
+		const firstTime = points[0]?.time ?? -1;
+		const buckets = group.buckets.toSorted((a, b) => Number(a.ts) - Number(b.ts));
+		for (const bucket of buckets) {
+			if (Number(bucket.ts) <= firstTime) continue;
+			pushPoint(bucket);
+		}
+
+		if (points.length < 2) {
+			sparklines.set(fileKey, { points: [], changePercent: null });
+			continue;
+		}
+
+		const open = points[0].value;
+		const close = points[points.length - 1].value;
+		sparklines.set(fileKey, {
+			points,
+			changePercent: ((close - open) / open) * 100
+		});
+	}
+
+	return sparklines;
 };
 
 export const listMarkets = async (league: string): Promise<MarketListEntry[]> => {
