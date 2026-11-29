@@ -20,6 +20,7 @@
 		writePairBookmarks
 	} from '$lib/chart/persistence';
 	import { defaultBarSizeHours, rangeHours, type RangeValue } from '$lib/chart/ranges';
+	import { MAX_SERIES_SPAN_SECONDS } from '$lib/seriesLimits';
 	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '$lib/chart/seriesLoad';
 	import type {
 		ChartMode,
@@ -318,17 +319,42 @@
 		try {
 			const end = leagueLatest ?? Math.floor(Date.now() / 1000);
 			const windowHours = rangeHours(range);
-			const start = windowHours == null ? 0 : end - windowHours * 3600;
-			const loaded = await fetchRange(start, end, {
-				fitContent: true,
-				currentRequestVersion
-			});
+			if (windowHours == null) {
+				let chunkEnd = end;
+				let sawTicks = false;
+				while (chunkEnd > 0) {
+					const chunkStart = Math.max(0, chunkEnd - MAX_SERIES_SPAN_SECONDS);
+					const before = loader.entries.size;
+					const loaded = await fetchRange(chunkStart, chunkEnd, {
+						fitContent: false,
+						currentRequestVersion
+					});
+					if (currentRequestVersion !== loader.requestVersion) return;
+					if (!loaded) return;
+					if (loader.entries.size === before) break;
+					sawTicks = true;
+					if (chunkStart === 0) break;
+					chunkEnd = chunkStart - 1;
+				}
+				if (currentRequestVersion !== loader.requestVersion) return;
+				if (sawTicks) rebuildSeriesFromLoadedEntries(true);
+				else {
+					error =
+						'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
+				}
+			} else {
+				const start = end - windowHours * 3600;
+				const loaded = await fetchRange(start, end, {
+					fitContent: true,
+					currentRequestVersion
+				});
 
-			if (currentRequestVersion !== loader.requestVersion) return;
+				if (currentRequestVersion !== loader.requestVersion) return;
 
-			if (loaded && loader.entries.size === 0) {
-				error =
-					'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
+				if (loaded && loader.entries.size === 0) {
+					error =
+						'No data returned for that pair/league in the selected time window. Try a different market or a longer range.';
+				}
 			}
 		} finally {
 			if (currentRequestVersion === loader.requestVersion) loading = false;

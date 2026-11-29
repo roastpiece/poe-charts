@@ -1,6 +1,7 @@
 import { listLeagues, pickDefaultLeague } from '$lib/db/leagues';
 import { listMarkets } from '$lib/db/series';
 import { itemKey, itemLabel, loadItemNames } from '$lib/items';
+import { remember } from '$lib/responseCache';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -63,6 +64,28 @@ const toMarketOption = (pair: MarketPairOption): MarketOption => ({
 	label: pair.label
 });
 
+type LeagueMarketOptions = {
+	marketFiles: string[];
+	marketOptions: MarketOption[];
+	marketPairs: MarketPairOption[];
+};
+
+const leagueMarketCache = new Map<string, Promise<LeagueMarketOptions>>();
+
+const loadLeagueMarkets = (league: string, latestTs: number | null): Promise<LeagueMarketOptions> =>
+	remember(leagueMarketCache, `${league}\0${latestTs ?? ''}`, async () => {
+		const markets = await listMarkets(league);
+		const names = await getBaseItemsByPathLower();
+		const pairs = markets.map((market) =>
+			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names)
+		);
+		return {
+			marketFiles: markets.map((market) => market.fileKey),
+			marketOptions: pairs.map(toMarketOption),
+			marketPairs: pairs.toSorted((a, b) => a.label.localeCompare(b.label))
+		};
+	});
+
 export const GET: RequestHandler = async ({ url }) => {
 	const leagueSummaries = await listLeagues();
 	const leagues = leagueSummaries.map((entry) => ({
@@ -81,22 +104,14 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
-
-	const markets = await listMarkets(activeLeague);
-	const names = await getBaseItemsByPathLower();
-	const pairs = markets.map((market) =>
-		toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names)
-	);
-	const marketFiles = markets.map((market) => market.fileKey);
-	const marketOptions = pairs.map(toMarketOption);
-	const marketPairs = pairs.toSorted((a, b) => a.label.localeCompare(b.label));
+	const markets = await loadLeagueMarkets(activeLeague, latest);
 
 	return json({
 		leagues,
 		league: activeLeague,
 		latest,
-		marketFiles,
-		marketOptions,
-		marketPairs
+		marketFiles: markets.marketFiles,
+		marketOptions: markets.marketOptions,
+		marketPairs: markets.marketPairs
 	});
 };

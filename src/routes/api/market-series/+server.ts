@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getMarketSeries } from '$lib/db/series';
+import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/seriesLimits';
 
 const DEFAULT_HOURS = 24;
 const MAX_HOURS = 24 * 30;
@@ -28,10 +29,16 @@ export const GET: RequestHandler = async ({ url }) => {
 	if (start > end) {
 		return json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });
 	}
+	if (end - start > MAX_SERIES_SPAN_SECONDS) {
+		return json({ error: 'Range cannot be longer than 90 days.' }, { status: 400 });
+	}
 
 	const marketFileName = marketFile && marketFile.length > 0 ? marketFile : toMarketFileName(marketPair);
-	const market = await getMarketSeries(league, marketFileName, start, end);
-	if (!market) {
+	const read = await getMarketSeries(league, marketFileName, start, end);
+	if (!read.ok) {
+		if (read.reason === 'too_dense') {
+			return json({ error: `Range has more than ${MAX_SERIES_TICKS} ticks.` }, { status: 400 });
+		}
 		return json(
 			{
 				error: 'Market data file not found for the provided league and market pair.'
@@ -40,6 +47,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 	}
 
+	const market = read.market;
 	return json({
 		league: market.league,
 		marketId: market.marketId,

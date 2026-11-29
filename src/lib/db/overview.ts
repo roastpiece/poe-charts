@@ -98,25 +98,19 @@ const latestCounterMarket = async (
 	if (items.length === 0) return latest;
 
 	const result = await getPool().query<RatioTick>(
-		`SELECT m.base_item,
-		        m.quote_item,
-		        t.high_ratio_base,
-		        t.high_ratio_quote,
-		        t.low_ratio_base,
-		        t.low_ratio_quote,
-		        t.ts
-		 FROM markets m
-		 JOIN LATERAL (
-		   SELECT high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, ts
-		   FROM market_ticks
-		   WHERE market_id = m.id
-		   ORDER BY ts DESC
-		   LIMIT 1
-		 ) t ON true
-		 WHERE m.league = $1
+		`SELECT base_item,
+		        quote_item,
+		        high_ratio_base,
+		        high_ratio_quote,
+		        low_ratio_base,
+		        low_ratio_quote,
+		        priced_ts AS ts
+		 FROM markets
+		 WHERE league = $1
+		   AND priced_ts IS NOT NULL
 		   AND (
-		     (m.base_item = ANY($2::text[]) AND m.quote_item = $3)
-		     OR (m.quote_item = ANY($2::text[]) AND m.base_item = $3)
+		     (base_item = ANY($2::text[]) AND quote_item = $3)
+		     OR (quote_item = ANY($2::text[]) AND base_item = $3)
 		   )`,
 		[league, items, counter]
 	);
@@ -134,24 +128,18 @@ const latestPairTicks = async (league: string, fileKeys: string[]): Promise<Map<
 	if (fileKeys.length === 0) return latest;
 
 	const result = await getPool().query<RatioTick & { file_key: string }>(
-		`SELECT m.file_key,
-		        m.base_item,
-		        m.quote_item,
-		        t.high_ratio_base,
-		        t.high_ratio_quote,
-		        t.low_ratio_base,
-		        t.low_ratio_quote,
-		        t.ts
-		 FROM markets m
-		 JOIN LATERAL (
-		   SELECT high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, ts
-		   FROM market_ticks
-		   WHERE market_id = m.id
-		     AND (high_ratio_base > 0 OR low_ratio_base > 0 OR high_ratio_quote > 0 OR low_ratio_quote > 0)
-		   ORDER BY ts DESC
-		   LIMIT 1
-		 ) t ON true
-		 WHERE m.league = $1 AND m.file_key = ANY($2::text[])`,
+		`SELECT file_key,
+		        base_item,
+		        quote_item,
+		        high_ratio_base,
+		        high_ratio_quote,
+		        low_ratio_base,
+		        low_ratio_quote,
+		        priced_ts AS ts
+		 FROM markets
+		 WHERE league = $1
+		   AND priced_ts IS NOT NULL
+		   AND file_key = ANY($2::text[])`,
 		[league, fileKeys]
 	);
 	for (const row of result.rows) latest.set(row.file_key, row);
@@ -210,14 +198,28 @@ export const listTopPairsByCategory = async (
 		base_volume: string | number;
 		quote_volume: string | number;
 	}>(
-		`WITH aggregated AS (
+		`WITH selected AS (
+		   SELECT id, file_key, base_item, quote_item, base_category
+		   FROM markets
+		   WHERE league = $1
+		     AND base_category = $2
+		     AND ($5::text IS NULL OR quote_category = $5)
+		   UNION ALL
+		   SELECT id, file_key, base_item, quote_item, base_category
+		   FROM markets
+		   WHERE league = $1
+		     AND quote_category = $2
+		     AND ($5::text IS NULL OR base_category = $5)
+		     AND base_category IS DISTINCT FROM $2
+		 ),
+		 aggregated AS (
 		   SELECT m.file_key,
 		          m.base_item,
 		          m.quote_item,
 		          m.base_category,
 		          COALESCE(vol.volume_base, 0) AS volume_base,
 		          COALESCE(vol.volume_quote, 0) AS volume_quote
-		   FROM markets m
+		   FROM selected m
 		   JOIN LATERAL (
 		     SELECT SUM(t.volume_base) AS volume_base,
 		            SUM(t.volume_quote) AS volume_quote
@@ -226,11 +228,6 @@ export const listTopPairsByCategory = async (
 		       AND t.ts >= $3::int - $4::int
 		       AND t.ts <= $3::int
 		   ) vol ON true
-		   WHERE m.league = $1
-		     AND (
-		       (m.base_category = $2 AND ($5::text IS NULL OR m.quote_category = $5))
-		       OR (m.quote_category = $2 AND ($5::text IS NULL OR m.base_category = $5))
-		     )
 		 ),
 		 oriented AS (
 		   SELECT file_key,

@@ -1,4 +1,5 @@
 import type { MarketSeriesEntry } from '../interfaces.ts';
+import { MAX_SERIES_TICKS } from '../seriesLimits.ts';
 import { getPool } from './pool.ts';
 import { tickFromRow, toSeriesEntry, type TickRowRecord } from './ticks.ts';
 
@@ -32,12 +33,16 @@ export const listMarkets = async (league: string): Promise<MarketListEntry[]> =>
 	}));
 };
 
+export type MarketSeriesRead =
+	| { ok: true; market: StoredMarket }
+	| { ok: false; reason: 'missing' | 'too_dense' };
+
 export const getMarketSeries = async (
 	league: string,
 	fileKey: string,
 	start: number,
 	end: number
-): Promise<StoredMarket | null> => {
+): Promise<MarketSeriesRead> => {
 	const market = await getPool().query<{
 		league: string;
 		market_id: string;
@@ -52,7 +57,7 @@ export const getMarketSeries = async (
 		[league, fileKey]
 	);
 	const row = market.rows[0];
-	if (!row) return null;
+	if (!row) return { ok: false, reason: 'missing' };
 
 	const ticks = await getPool().query<TickRowRecord>(
 		`SELECT ts,
@@ -63,17 +68,22 @@ export const getMarketSeries = async (
 		        low_stock_base, low_stock_quote
 		 FROM market_ticks
 		 WHERE market_id = $1 AND ts BETWEEN $2 AND $3
-		 ORDER BY ts`,
-		[row.id, start, end]
+		 ORDER BY ts
+		 LIMIT $4`,
+		[row.id, start, end, MAX_SERIES_TICKS + 1]
 	);
+	if (ticks.rows.length > MAX_SERIES_TICKS) return { ok: false, reason: 'too_dense' };
 
 	return {
-		league: row.league,
-		marketId: row.market_id,
-		fileKey: row.file_key,
-		baseItem: row.base_item,
-		quoteItem: row.quote_item,
-		data: ticks.rows.map((tick) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(tick)))
+		ok: true,
+		market: {
+			league: row.league,
+			marketId: row.market_id,
+			fileKey: row.file_key,
+			baseItem: row.base_item,
+			quoteItem: row.quote_item,
+			data: ticks.rows.map((tick) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(tick)))
+		}
 	};
 };
 
@@ -93,8 +103,7 @@ export const getLatestEntries = async (league: string): Promise<MarketSeriesEntr
 		low_stock_base: number;
 		low_stock_quote: number;
 	}>(
-		`SELECT DISTINCT ON (m.id)
-		        m.base_item,
+		`SELECT m.base_item,
 		        m.quote_item,
 		        t.ts,
 		        t.high_ratio_base, t.high_ratio_quote,
@@ -103,9 +112,8 @@ export const getLatestEntries = async (league: string): Promise<MarketSeriesEntr
 		        t.high_stock_base, t.high_stock_quote,
 		        t.low_stock_base, t.low_stock_quote
 		 FROM markets m
-		 JOIN market_ticks t ON t.market_id = m.id
-		 WHERE m.league = $1
-		 ORDER BY m.id, t.ts DESC`,
+		 JOIN market_ticks t ON t.market_id = m.id AND t.ts = m.latest_ts
+		 WHERE m.league = $1`,
 		[league]
 	);
 

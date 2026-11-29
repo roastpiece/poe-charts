@@ -97,11 +97,15 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 
 	let latestTs = rows[0].ts;
 	let lastTradedTs: number | null = null;
+	let priced: TickRow | null = null;
 	for (const tick of rows) {
 		if (tick.ts > latestTs) latestTs = tick.ts;
 		if ((tick.volumeBase > 0 || tick.volumeQuote > 0) && (lastTradedTs == null || tick.ts > lastTradedTs)) {
 			lastTradedTs = tick.ts;
 		}
+		const hasRatio =
+			tick.highRatioBase > 0 || tick.lowRatioBase > 0 || tick.highRatioQuote > 0 || tick.lowRatioQuote > 0;
+		if (hasRatio && (priced == null || tick.ts > priced.ts)) priced = tick;
 	}
 
 	await client.query(
@@ -110,9 +114,38 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 		     last_traded_ts = CASE
 		       WHEN $3::integer IS NULL THEN last_traded_ts
 		       ELSE GREATEST(COALESCE(last_traded_ts, $3::integer), $3::integer)
+		     END,
+		     high_ratio_base = CASE
+		       WHEN $4::integer IS NULL OR priced_ts > $4::integer THEN high_ratio_base
+		       ELSE $5
+		     END,
+		     high_ratio_quote = CASE
+		       WHEN $4::integer IS NULL OR priced_ts > $4::integer THEN high_ratio_quote
+		       ELSE $6
+		     END,
+		     low_ratio_base = CASE
+		       WHEN $4::integer IS NULL OR priced_ts > $4::integer THEN low_ratio_base
+		       ELSE $7
+		     END,
+		     low_ratio_quote = CASE
+		       WHEN $4::integer IS NULL OR priced_ts > $4::integer THEN low_ratio_quote
+		       ELSE $8
+		     END,
+		     priced_ts = CASE
+		       WHEN $4::integer IS NULL THEN priced_ts
+		       ELSE GREATEST(COALESCE(priced_ts, $4::integer), $4::integer)
 		     END
 		 WHERE id = $1`,
-		[marketPk, latestTs, lastTradedTs]
+		[
+			marketPk,
+			latestTs,
+			lastTradedTs,
+			priced?.ts ?? null,
+			priced?.highRatioBase ?? null,
+			priced?.highRatioQuote ?? null,
+			priced?.lowRatioBase ?? null,
+			priced?.lowRatioQuote ?? null
+		]
 	);
 };
 

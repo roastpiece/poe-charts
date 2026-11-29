@@ -1,12 +1,19 @@
 <script lang="ts">
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
-	import { navigating } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
+	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
+	import { onMount } from 'svelte';
 
 	let { data } = $props();
 
 	let rows = $state<HTMLTableSectionElement | undefined>();
+
+	onMount(() => {
+		const key = overviewCacheKey(page.url);
+		if (!readOverviewCache(key)) writeOverviewCache(key, data);
+	});
 
 	const loading = $derived(navigating.to != null);
 	const overviewHref = () => `${location.pathname}${location.search}`;
