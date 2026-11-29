@@ -71,6 +71,7 @@ export type ApiResult = {
 export type LeagueOption = {
 	name: string;
 	latest: number | null;
+	traded: boolean;
 };
 
 export type OptionsResult = {

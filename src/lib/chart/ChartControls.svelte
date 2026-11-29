@@ -205,7 +205,7 @@
 		}
 
 		const matched = leagueOptions.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
-		if (!matched || !leagueIsListed(matched.name, matched.latest, showStaleLeagues)) {
+		if (!matched || !leagueIsListed(leagueOptions, matched.name, showStaleLeagues)) {
 			leagueInput = league;
 			showLeagueOptions = false;
 			return;

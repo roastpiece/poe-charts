@@ -1,4 +1,4 @@
-import { isStandardLeague } from '$lib/leagueNames';
+import { activeLeagueSummaries, type LeagueSummary } from '$lib/leagueSummaries';
 import type { LeagueOption } from './types';
 
 export const STALE_DATA_SECONDS = 24 * 3600;
@@ -35,12 +35,31 @@ export const isLeagueStale = (latest: number | null, nowSeconds = Math.floor(Dat
 	return nowSeconds - latest > STALE_DATA_SECONDS;
 };
 
-export const leagueIsListed = (
-	name: string,
-	latest: number | null,
+const toLeagueSummary = (entry: LeagueOption): LeagueSummary => ({
+	league: entry.name,
+	latestTs: entry.latest,
+	traded: entry.traded
+});
+
+export const listedLeagueOptions = (
+	leagueOptions: LeagueOption[],
 	showStaleLeagues: boolean,
 	nowSeconds = Math.floor(Date.now() / 1000)
-): boolean => showStaleLeagues || isStandardLeague(name) || !isLeagueStale(latest, nowSeconds);
+): LeagueOption[] => {
+	if (showStaleLeagues) return leagueOptions;
+	const byName = new Map(leagueOptions.map((entry) => [entry.name, entry]));
+	return activeLeagueSummaries(leagueOptions.map(toLeagueSummary), nowSeconds).flatMap((entry) => {
+		const option = byName.get(entry.league);
+		return option ? [option] : [];
+	});
+};
+
+export const leagueIsListed = (
+	leagueOptions: LeagueOption[],
+	name: string,
+	showStaleLeagues: boolean,
+	nowSeconds = Math.floor(Date.now() / 1000)
+): boolean => listedLeagueOptions(leagueOptions, showStaleLeagues, nowSeconds).some((entry) => entry.name === name);
 
 export const filterLeagueOptions = (
 	leagueOptions: LeagueOption[],
@@ -50,9 +69,7 @@ export const filterLeagueOptions = (
 ): LeagueOption[] => {
 	const nowSeconds = Math.floor(Date.now() / 1000);
 	const query = leagueInput.trim().toLowerCase();
-	const listed = leagueOptions.filter((entry) =>
-		leagueIsListed(entry.name, entry.latest, showStaleLeagues, nowSeconds)
-	);
+	const listed = listedLeagueOptions(leagueOptions, showStaleLeagues, nowSeconds);
 	const browsingCurrent = query === selectedLeague.trim().toLowerCase();
 	const source =
 		!query || browsingCurrent ? listed : listed.filter((entry) => entry.name.toLowerCase().includes(query));

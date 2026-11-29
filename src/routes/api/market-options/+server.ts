@@ -1,4 +1,4 @@
-import { listLeagues, pickDefaultLeague } from '$lib/db/leagues';
+import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/db/leagues';
 import { listMarkets } from '$lib/db/series';
 import { itemKey, itemLabel, loadItemNames } from '$lib/items';
 import { remember } from '$lib/responseCache';
@@ -90,14 +90,15 @@ export const GET: RequestHandler = async ({ url }) => {
 	const leagueSummaries = await listLeagues();
 	const leagues = leagueSummaries.map((entry) => ({
 		name: entry.league,
-		latest: entry.latestTs
+		latest: entry.latestTs,
+		traded: entry.traded
 	}));
 
 	const requestedLeague = url.searchParams.get('league');
 	const activeLeague =
 		requestedLeague && leagues.some((entry) => entry.name === requestedLeague)
 			? requestedLeague
-			: pickDefaultLeague(leagueSummaries);
+			: pickDefaultLeague(activeLeagueSummaries(leagueSummaries));
 
 	if (!activeLeague) {
 		return json({ leagues: [], league: '', latest: null, marketFiles: [] });
