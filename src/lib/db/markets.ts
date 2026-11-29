@@ -117,6 +117,58 @@ export const pickDefaultLeague = (leagues: LeagueSummary[]): string => {
 	return challenge[0]?.league ?? softcore[0]?.league ?? leagues[0].league;
 };
 
+type LeagueVariant = 'normal' | 'hardcore' | 'ruthless' | 'hc-ruthless';
+
+const LEAGUE_VARIANT_ORDER: LeagueVariant[] = ['normal', 'hardcore', 'ruthless', 'hc-ruthless'];
+
+const leagueVariant = (league: string): { base: string; variant: LeagueVariant } => {
+	const hcRuthless =
+		league.match(/^HC Ruthless\s+(.+)$/i) ??
+		league.match(/^HC R\s+(.+)$/i) ??
+		league.match(/^Hardcore Ruthless\s+(.+)$/i);
+	if (hcRuthless?.[1]) return { base: hcRuthless[1], variant: 'hc-ruthless' };
+
+	const ruthless = league.match(/^Ruthless\s+(.+)$/i);
+	if (ruthless?.[1]) return { base: ruthless[1], variant: 'ruthless' };
+
+	const hardcore = league.match(/^Hardcore\s+(.+)$/i) ?? league.match(/^HC\s+(.+)$/i);
+	if (hardcore?.[1]) return { base: hardcore[1], variant: 'hardcore' };
+
+	return { base: league, variant: 'normal' };
+};
+
+export const sortLeagueSummaries = (leagues: LeagueSummary[]): LeagueSummary[] => {
+	const byFreshness = [...leagues].sort((a, b) => {
+		const aTs = a.latestTs ?? Number.NEGATIVE_INFINITY;
+		const bTs = b.latestTs ?? Number.NEGATIVE_INFINITY;
+		if (aTs !== bTs) return bTs - aTs;
+		return a.league.localeCompare(b.league);
+	});
+
+	const defaultName = pickDefaultLeague(byFreshness);
+	const parsedDefault = leagueVariant(defaultName);
+	if (!defaultName || parsedDefault.variant !== 'normal' || isStandardLeague(defaultName)) {
+		return byFreshness;
+	}
+
+	const defaults = new Map<LeagueVariant, LeagueSummary>();
+	const rest: LeagueSummary[] = [];
+	for (const entry of byFreshness) {
+		const parsed = leagueVariant(entry.league);
+		if (parsed.base.toLowerCase() === parsedDefault.base.toLowerCase() && !defaults.has(parsed.variant)) {
+			defaults.set(parsed.variant, entry);
+			continue;
+		}
+		rest.push(entry);
+	}
+
+	const orderedDefaults = LEAGUE_VARIANT_ORDER.flatMap((variant) => {
+		const entry = defaults.get(variant);
+		return entry ? [entry] : [];
+	});
+	return [...orderedDefaults, ...rest];
+};
+
 export const upsertMarket = async (
 	client: Queryable,
 	league: string,
@@ -238,13 +290,14 @@ export const listLeagues = async (): Promise<LeagueSummary[]> => {
 		 GROUP BY m.league
 		 ORDER BY latest_ts DESC NULLS LAST, m.league`
 	);
-	return result.rows.map((row) => {
+	const summaries = result.rows.map((row) => {
 		const latestTs = row.latest_ts == null ? null : Number(row.latest_ts);
 		return {
 			league: row.league,
 			latestTs: latestTs != null && Number.isFinite(latestTs) ? latestTs : null
 		};
 	});
+	return sortLeagueSummaries(summaries);
 };
 
 export type MarketListEntry = {
