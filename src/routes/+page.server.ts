@@ -84,7 +84,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				baseVolume: pair.baseVolume,
 				quoteVolume: pair.quoteVolume,
 				divineVolume: pair.divineVolume,
-				href: `/?${params.toString()}`
+				href: `/chart?${params.toString()}`
 			};
 		})
 	};
