@@ -1,4 +1,3 @@
-import type { SerializedDrawing } from 'lightweight-charts-drawing';
 import type { IndicatorConfig, PairBookmark } from './types';
 import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants';
 import { indicatorNeedsLength } from './indicators';
@@ -58,14 +57,21 @@ export const savePairDrawings = (
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string,
-	drawings: SerializedDrawing[]
+	drawingsJson: string
 ) => {
 	const storageKey = getDrawingsStorageKey(leagueKey, baseKey, quoteKey);
-	if (drawings.length === 0) {
+	let empty = true;
+	try {
+		const parsed = JSON.parse(drawingsJson) as unknown;
+		empty = !Array.isArray(parsed) || parsed.length === 0;
+	} catch {
+		empty = true;
+	}
+	if (empty) {
 		storage.removeItem(storageKey);
 		return;
 	}
-	storage.setItem(storageKey, JSON.stringify(drawings));
+	storage.setItem(storageKey, drawingsJson);
 };
 
 export const loadPairDrawings = (
@@ -73,13 +79,13 @@ export const loadPairDrawings = (
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string
-): SerializedDrawing[] | null => {
+): string | null => {
 	const stored = storage.getItem(getDrawingsStorageKey(leagueKey, baseKey, quoteKey));
 	if (!stored) return null;
 	try {
 		const parsed = JSON.parse(stored) as unknown;
 		if (!Array.isArray(parsed)) return null;
-		return parsed as SerializedDrawing[];
+		return stored;
 	} catch {
 		return null;
 	}

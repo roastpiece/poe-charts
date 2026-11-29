@@ -1,7 +1,5 @@
 import type { IndicatorSource, IndicatorType } from './types';
 
-export const TOOL_NAME_EXCLUDES = new Set(['Select']);
-
 export const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
 	{ value: 'average-price', label: 'Average Price' },
 	{ value: 'bollinger-bands', label: 'Bollinger Bands' },

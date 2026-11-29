@@ -14,16 +14,13 @@
 	} from 'lightweight-charts';
 	import {
 		DrawingManager,
-		getToolRegistry,
-		type Anchor,
-		type DrawingToolDefinition,
-		type SerializedDrawing
+		type OHLC
 	} from 'lightweight-charts-drawing';
+	import DrawingToolbar from '$lib/chart/drawing/DrawingToolbar.svelte';
 	import {
 		INDICATOR_COLORS,
 		INDICATOR_SOURCES,
 		INDICATOR_TYPES,
-		TOOL_NAME_EXCLUDES,
 		createTimeZoneOptions
 	} from '$lib/chart/constants';
 	import type {
@@ -84,6 +81,9 @@
 	let lowSeries: ISeriesApi<'Line'> | null = null;
 	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
 	let drawingManager: DrawingManager | null = null;
+	let drawingToolbar: DrawingToolbar | undefined;
+	let attachedDrawingSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null = null;
+	let drawingPersistTimer = 0;
 	const indicatorSeries = new Map<number, ISeriesApi<'Line'>[]>();
 
 	let league = $state('Allflame');
@@ -114,11 +114,7 @@
 	let nextIndicatorId = 1;
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
 	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
-	let drawingToolOptions = $state<DrawingToolDefinition[]>([]);
-	let activeDrawingTool = $state('');
 	let drawingDataText = $state('');
-	let pendingDrawingAnchors = $state<Anchor[]>([]);
-	let drawingDragScrollLocked = $state(false);
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
 	let chartMode = $state<ChartMode>('raw-range-candles');
@@ -174,14 +170,6 @@
 		await loadDataForSelectedPair();
 	};
 
-	const importSerializedDrawings = (serialized: SerializedDrawing[]) => {
-		if (!drawingManager) return;
-		const registry = getToolRegistry();
-		drawingManager.importDrawings(serialized, (type, data) => {
-			return registry.createDrawing(type, data.id, data.anchors, data.style, data.options);
-		});
-	};
-
 	const getPersistedPairContext = () => {
 		const persistedBase = loadedPairBaseCurrency || activeBaseCurrency || baseCurrencyKey;
 		const persistedQuote = loadedPairQuoteCurrency || activeQuoteCurrency || quoteCurrencyKey;
@@ -198,8 +186,19 @@
 		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 
-		const drawings = drawingManager.exportDrawings();
-		savePairDrawings(window.localStorage, persistedLeague, persistedBase, persistedQuote, drawings);
+		savePairDrawings(
+			window.localStorage,
+			persistedLeague,
+			persistedBase,
+			persistedQuote,
+			drawingManager.exportJSON()
+		);
+	};
+
+	const schedulePersistDrawings = () => {
+		if (typeof window === 'undefined') return;
+		window.clearTimeout(drawingPersistTimer);
+		drawingPersistTimer = window.setTimeout(() => persistCurrentPairDrawings(), 200);
 	};
 
 	const persistCurrentPairIndicators = () => {
@@ -220,10 +219,16 @@
 		if (typeof window === 'undefined' || !drawingManager) return;
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
 
-		drawingManager.clearAll();
 		const drawings = loadPairDrawings(window.localStorage, league, baseCurrencyKey, quoteCurrencyKey);
-		if (!drawings) return;
-		importSerializedDrawings(drawings);
+		if (!drawings) {
+			drawingManager.clear();
+			return;
+		}
+		try {
+			drawingManager.importJSON(drawings);
+		} catch {
+			drawingManager.clear();
+		}
 	};
 
 	const restoreIndicatorsForSelectedPair = () => {
@@ -244,34 +249,43 @@
 		refreshIndicators();
 	};
 
-	const setDrawingTool = (nextTool: string) => {
-		activeDrawingTool = nextTool;
-		pendingDrawingAnchors = [];
-		drawingManager?.setActiveTool(nextTool || null);
-	};
-
-	const stopDrawingTool = () => {
-		setDrawingTool('');
-	};
-
-	const deleteActiveDrawingTool = () => {
-		const activeDrawing = drawingManager?.getSelectedDrawing();
-		if (activeDrawing != null) {
-			drawingManager?.removeDrawing(activeDrawing.id);
-			persistCurrentPairDrawings();
-		}
-	};
-
-	const getActiveDrawingToolLabel = (): string => {
-		if (!activeDrawingTool) return 'None';
-		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.name ?? activeDrawingTool;
+	const drawingBars = (): OHLC[] => {
+		const volumeByTime = new Map(latestVolumes.map((point) => [point.time, point.value]));
+		return latestCandles.map((candle) => ({
+			time: candle.time,
+			open: candle.open,
+			high: candle.high,
+			low: candle.low,
+			close: candle.close,
+			volume: volumeByTime.get(candle.time)
+		}));
 	};
 
 	const syncDrawingManagerAttachment = () => {
-		if (!drawingManager || !priceChart || !priceChartContainer) return;
+		if (!priceChart) return;
 		const targetSeries = getActiveDrawingSeries();
 		if (!targetSeries) return;
-		drawingManager.attach(priceChart, targetSeries, priceChartContainer);
+		if (drawingManager && attachedDrawingSeries === targetSeries) return;
+
+		const savedJson = drawingManager?.exportJSON() ?? null;
+		const savedTool = drawingManager?.tool() ?? null;
+		drawingToolbar?.setManager(null);
+		drawingManager?.destroy();
+		drawingManager = new DrawingManager(priceChart, targetSeries, {
+			bars: drawingBars,
+			magnet: 'off',
+			keyboard: true,
+			touchHitTolerance: 16,
+			timeInfo: () => ({
+				timeZone: selectedTimeZone,
+				intraday: true
+			})
+		});
+		attachedDrawingSeries = targetSeries;
+		if (savedJson) drawingManager.importJSON(savedJson);
+		if (savedTool) drawingManager.setTool(savedTool);
+		drawingManager.on('change', schedulePersistDrawings);
+		drawingToolbar?.setManager(drawingManager);
 	};
 
 	const getActiveDrawingSeries = () => {
@@ -279,97 +293,14 @@
 		return chartMode === 'midpoint-range' ? midpointSeries : priceSeries;
 	};
 
-	const getRequiredAnchorCount = (): number => {
-		if (!activeDrawingTool) return 0;
-		return drawingToolOptions.find((tool) => tool.type === activeDrawingTool)?.requiredAnchors ?? 0;
-	};
-
-	const setChartDragScrollEnabled = (enabled: boolean) => {
-		if (!priceChart) return;
-		priceChart.applyOptions({
-			handleScroll: {
-				pressedMouseMove: enabled
-			}
-		});
-	};
-
-	const lockChartDragScrollForDrawing = () => {
-		if (drawingDragScrollLocked) return;
-		drawingDragScrollLocked = true;
-		setChartDragScrollEnabled(false);
-	};
-
-	const unlockChartDragScrollForDrawing = () => {
-		if (!drawingDragScrollLocked) return;
-		drawingDragScrollLocked = false;
-		setChartDragScrollEnabled(true);
-	};
-
-	const handleChartDrawingInteractionMouseDown = (event: MouseEvent) => {
-		if (!drawingManager || !priceChartContainer || event.button !== 0) return;
-		const selectedDrawing = drawingManager.getSelectedDrawing();
-		if (!selectedDrawing || selectedDrawing.options.locked) return;
-
-		const rect = priceChartContainer.getBoundingClientRect();
-		const anchorIndex = drawingManager.hitTestAnchor({
-			x: event.clientX - rect.left,
-			y: event.clientY - rect.top
-		});
-		if (anchorIndex !== null) {
-			lockChartDragScrollForDrawing();
-		}
-	};
-
-	const handleChartDrawMouseDown = (event: MouseEvent) => {
-		if (!activeDrawingTool || !priceChart || !drawingManager || !priceChartContainer) return;
-		const anchorSeries = getActiveDrawingSeries();
-		if (!anchorSeries) return;
-		if (event.button !== 0) return;
-
-		const rect = priceChartContainer.getBoundingClientRect();
-		const x = event.clientX - rect.left;
-		const y = event.clientY - rect.top;
-		const time = priceChart.timeScale().coordinateToTime(x);
-		const price = anchorSeries.coordinateToPrice(y);
-		if (time === null || price === null) return;
-
-		event.preventDefault();
-		event.stopPropagation();
-
-		const nextAnchors = [...pendingDrawingAnchors, { time, price } as Anchor];
-		const requiredAnchors = getRequiredAnchorCount();
-		if (requiredAnchors <= 0) {
-			pendingDrawingAnchors = [];
-			return;
-		}
-
-		if (nextAnchors.length < requiredAnchors) {
-			pendingDrawingAnchors = nextAnchors;
-			return;
-		}
-
-		const id = `draw-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const drawing = getToolRegistry().createDrawing(activeDrawingTool, id, nextAnchors);
-		if (drawing) {
-			drawingManager.addDrawing(drawing);
-			drawingManager.selectDrawing(id);
-			// Exit draw mode after placement so existing drawings can be selected/edited immediately.
-			stopDrawingTool();
-			persistCurrentPairDrawings();
-		}
-		pendingDrawingAnchors = [];
-	};
-
-	const clearDrawings = () => {
-		if (!drawingManager) return;
-		drawingManager.clearAll();
-		persistCurrentPairDrawings();
-	};
-
 	const exportDrawings = () => {
 		if (!drawingManager) return;
-		const drawings = drawingManager.exportDrawings();
-		drawingDataText = JSON.stringify(drawings, null, 2);
+		const raw = drawingManager.exportJSON();
+		try {
+			drawingDataText = JSON.stringify(JSON.parse(raw), null, 2);
+		} catch {
+			drawingDataText = raw;
+		}
 		drawingModalMode = 'export';
 		showDrawingDataModal = true;
 	};
@@ -384,12 +315,12 @@
 		if (!drawingDataText.trim()) return;
 
 		try {
-			const parsed = JSON.parse(drawingDataText) as SerializedDrawing[];
-			if (!Array.isArray(parsed)) return;
-
-			importSerializedDrawings(parsed);
+			drawingManager.importJSON(drawingDataText);
 			persistCurrentPairDrawings();
-		} catch {}
+			closeDrawingModal();
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Could not import drawings';
+		}
 	};
 
 	const closeDrawingModal = () => {
@@ -1265,23 +1196,6 @@
 
 		pairBookmarks = readPairBookmarks(window.localStorage);
 
-		const onGlobalKeyDown = (event: KeyboardEvent) => {
-			if (event.key === 'Escape' && activeDrawingTool) {
-				pendingDrawingAnchors = [];
-				stopDrawingTool();
-			}
-			
-			if (event.key === 'Delete') {
-				deleteActiveDrawingTool();
-			}
-		};
-		const onChartMouseUp = () => {
-				unlockChartDragScrollForDrawing();
-			persistCurrentPairDrawings();
-		};
-		window.addEventListener('keydown', onGlobalKeyDown);
-			window.addEventListener('mouseup', onChartMouseUp, true);
-
 		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
 			crosshair: {
@@ -1346,15 +1260,7 @@
 			visible: true
 		});
 
-		drawingManager = new DrawingManager();
 		syncDrawingManagerAttachment();
-			priceChartContainer.addEventListener('mousedown', handleChartDrawingInteractionMouseDown, true);
-		priceChartContainer.addEventListener('mousedown', handleChartDrawMouseDown, true);
-		priceChartContainer.addEventListener('mouseup', onChartMouseUp, true);
-		drawingToolOptions = getToolRegistry()
-			.getAll()
-			.filter((tool) => !TOOL_NAME_EXCLUDES.has(tool.name))
-			.sort((a, b) => a.name.localeCompare(b.name));
 
 		volumeSeries = priceChart.addSeries(
 			HistogramSeries,
@@ -1402,18 +1308,15 @@
 		})();
 
 		return () => {
-				unlockChartDragScrollForDrawing();
+			window.clearTimeout(drawingPersistTimer);
 			persistCurrentPairDrawings();
 			persistCurrentPairIndicators();
-				window.removeEventListener('mouseup', onChartMouseUp, true);
-			window.removeEventListener('keydown', onGlobalKeyDown);
-				priceChartContainer.removeEventListener('mousedown', handleChartDrawingInteractionMouseDown, true);
-			priceChartContainer.removeEventListener('mousedown', handleChartDrawMouseDown, true);
-			priceChartContainer.removeEventListener('mouseup', onChartMouseUp, true);
 			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
 			resizeObserver.disconnect();
-			drawingManager?.detach();
+			drawingToolbar?.setManager(null);
+			drawingManager?.destroy();
 			drawingManager = null;
+			attachedDrawingSeries = null;
 			clearIndicatorSeries();
 			priceChart?.remove();
 			priceChart = null;
@@ -1660,32 +1563,13 @@
 				</div>
 
 				<div class="indicator-toolbar-main draw-toolbar-group">
-					<span class="toolbar-label">Draw</span>
+					<span class="toolbar-label">Drawings</span>
 					<div class="toolbar-fields draw-fields">
-						<select
-							class="indicator-select draw-tool-select"
-							value={activeDrawingTool}
-							onchange={(event) => setDrawingTool((event.currentTarget as HTMLSelectElement).value)}
-						>
-							<option value="">None</option>
-							{#each drawingToolOptions as tool}
-								<option value={tool.type}>{tool.name}</option>
-							{/each}
-						</select>
-						<button type="button" class="indicator-add-button" onclick={() => clearDrawings()}>Clear</button>
 						<button type="button" class="indicator-add-button" onclick={() => exportDrawings()}>Export</button>
 						<button type="button" class="indicator-add-button" onclick={() => openImportDrawings()}>Import</button>
-						<button type="button" class="indicator-add-button" onclick={() => stopDrawingTool()}>Done</button>
 					</div>
 					<p class="draw-help">
-						Active: <strong>{getActiveDrawingToolLabel()}</strong>.
-						{#if activeDrawingTool}
-							 Place {getRequiredAnchorCount()} point{getRequiredAnchorCount() === 1 ? '' : 's'} on chart. The tool stays active until all required points are placed.
-							 {#if pendingDrawingAnchors.length > 0}
-								{pendingDrawingAnchors.length}/{getRequiredAnchorCount()} placed.
-							 {/if}
-						{/if}
-						 Draw mode auto-exits after shape placement. Press Escape or Done to exit manually.
+						Tools sit on the chart. Esc cancels a placement, Del removes the selection.
 					</p>
 				</div>
 
@@ -1789,11 +1673,14 @@
 			{/if}
 		</aside>
 
-		<section class="chart-zone" class:draw-mode-active={Boolean(activeDrawingTool)}>
-			<div class="chart chart-main" bind:this={priceChartContainer}></div>
-			{#if error}
-				<p class="error chart-error">{error}</p>
-			{/if}
+		<section class="chart-zone">
+			<DrawingToolbar bind:this={drawingToolbar} getChartRoot={() => priceChartContainer} />
+			<div class="chart-stage">
+				<div class="chart chart-main" bind:this={priceChartContainer}></div>
+				{#if error}
+					<p class="error chart-error">{error}</p>
+				{/if}
+			</div>
 		</section>
 	</div>
 
@@ -2124,7 +2011,7 @@
 	}
 
 	.draw-fields {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
 	.indicator-select {
@@ -2135,10 +2022,6 @@
 		width: 100%;
 		max-width: 100%;
 		flex: initial;
-	}
-
-	.draw-tool-select {
-		grid-column: 1 / -1;
 	}
 
 	.indicator-placement {
@@ -2162,10 +2045,6 @@
 		font-size: 0.7rem;
 		line-height: 1.35;
 		color: #93b4dd;
-	}
-
-	.draw-help strong {
-		color: #dbeafe;
 	}
 
 	.drawing-json {
@@ -2325,22 +2204,28 @@
 	.chart-zone {
 		position: relative;
 		min-height: 0;
+		min-width: 0;
 		display: flex;
+		overflow: hidden;
+		border: 1px solid #263b5f;
+		border-radius: 0.72rem;
+		background: rgba(3, 8, 20, 0.86);
+		box-shadow: inset 0 0 0 1px rgba(70, 96, 136, 0.16);
 	}
 
-	.chart-zone.draw-mode-active {
-		cursor: crosshair;
+	.chart-stage {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
 	}
 
 	.chart {
 		width: 100%;
 		height: 100%;
 		min-height: 0;
-		border: 1px solid #263b5f;
-		border-radius: 0.72rem;
-		background: rgba(3, 8, 20, 0.86);
+		background: transparent;
 		overflow: hidden;
-		box-shadow: inset 0 0 0 1px rgba(70, 96, 136, 0.16);
 	}
 
 	.chart-main {
@@ -2395,10 +2280,6 @@
 			grid-template-columns: 1fr;
 		}
 
-		.draw-fields {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-
 		.indicator-select,
 		.indicator-placement,
 		.indicator-add-button {
@@ -2408,10 +2289,6 @@
 	}
 
 	@media (max-width: 560px) {
-		.draw-fields {
-			grid-template-columns: 1fr;
-		}
-
 		.drawing-json {
 			min-height: 11rem;
 		}

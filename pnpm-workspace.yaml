@@ -1,4 +1,8 @@
 allowBuilds:
   esbuild: true
-onlyBuiltDependencies:
-  - esbuild
+permissions:
+  lightweight-charts-drawing:
+    skills: true
+skills:
+  dirs:
+    - .cursor/skills

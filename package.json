@@ -24,6 +24,6 @@
   },
   "dependencies": {
     "lightweight-charts": "^5.1.0",
-    "lightweight-charts-drawing": "link:../lightweight-charts-drawing"
+    "lightweight-charts-drawing": "^0.11.1"
   }
 }
