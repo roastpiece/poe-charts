@@ -30,3 +30,9 @@ CREATE TABLE IF NOT EXISTS sync_state (
     next_change_id bigint NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS batch_sync_state (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    next_change_id bigint NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);

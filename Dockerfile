@@ -26,6 +26,7 @@ COPY --from=build /app/static/base_items.json ./static/base_items.json
 
 # Node runs this script with type stripping, so the source it imports has to be present.
 COPY scripts/updateCache.ts ./scripts/updateCache.ts
+COPY scripts/downloadBatch.ts ./scripts/downloadBatch.ts
 COPY scripts/schema.sql ./scripts/schema.sql
 COPY src/lib/db ./src/lib/db
 COPY src/lib/downloader ./src/lib/downloader

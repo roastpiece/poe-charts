@@ -228,23 +228,30 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 	}
 };
 
+const writeExchangePage = async (
+	client: Queryable,
+	data: ExchangeResponse,
+	timestamp: number
+): Promise<void> => {
+	const markets = new Map<string, ExchangeMarket>();
+	for (const market of data.markets) {
+		if (isPrivateLeague(market.league)) continue;
+		if (market.market_pair.length < 2) continue;
+		markets.set(`${market.league}\0${market.market_id}`, market);
+	}
+
+	for (const market of markets.values()) {
+		const [base, quote] = market.market_pair;
+		const marketPk = await upsertMarket(client, market.league, market.market_id, base, quote);
+		await insertTicks(client, marketPk, [tickFromMarket(market, timestamp)]);
+	}
+};
+
 export const saveExchangePage = async (data: ExchangeResponse, timestamp: number): Promise<void> => {
 	const client = await getPool().connect();
 	try {
 		await client.query('BEGIN');
-
-		const markets = new Map<string, ExchangeMarket>();
-		for (const market of data.markets) {
-			if (isPrivateLeague(market.league)) continue;
-			if (market.market_pair.length < 2) continue;
-			markets.set(`${market.league}\0${market.market_id}`, market);
-		}
-
-		for (const market of markets.values()) {
-			const [base, quote] = market.market_pair;
-			const marketPk = await upsertMarket(client, market.league, market.market_id, base, quote);
-			await insertTicks(client, marketPk, [tickFromMarket(market, timestamp)]);
-		}
+		await writeExchangePage(client, data, timestamp);
 
 		await client.query(
 			`INSERT INTO sync_state (id, next_change_id)
@@ -262,6 +269,44 @@ export const saveExchangePage = async (data: ExchangeResponse, timestamp: number
 	} finally {
 		client.release();
 	}
+};
+
+export type ExchangePage = {
+	data: ExchangeResponse;
+	timestamp: number;
+};
+
+export const saveExchangeBatch = async (pages: ExchangePage[], nextChangeId: number): Promise<void> => {
+	const client = await getPool().connect();
+	try {
+		await client.query('BEGIN');
+		for (const page of pages) {
+			await writeExchangePage(client, page.data, page.timestamp);
+		}
+
+		await client.query(
+			`INSERT INTO batch_sync_state (id, next_change_id)
+			 VALUES (true, $1)
+			 ON CONFLICT (id) DO UPDATE SET
+			   next_change_id = EXCLUDED.next_change_id,
+			   updated_at = now()`,
+			[nextChangeId]
+		);
+
+		await client.query('COMMIT');
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+};
+
+export const getBatchNextChangeId = async (): Promise<number | null> => {
+	const result = await getPool().query<{ next_change_id: number }>(
+		'SELECT next_change_id FROM batch_sync_state WHERE id = true'
+	);
+	return result.rows[0]?.next_change_id ?? null;
 };
 
 export const getNextChangeId = async (): Promise<number | null> => {
