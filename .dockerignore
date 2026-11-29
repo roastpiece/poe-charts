@@ -1,0 +1,15 @@
+node_modules
+.git
+.github
+.svelte-kit
+.cursor
+.vscode
+.output
+.vercel
+.netlify
+.wrangler
+build
+.env
+.env.*
+static/cache
+*.md

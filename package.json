@@ -13,7 +13,7 @@
     "fetch": "node scripts/updateCache.ts && git add static/cache static/markets && git commit -m \"update data\""
   },
   "devDependencies": {
-    "@sveltejs/adapter-auto": "^7.0.0",
+    "@sveltejs/adapter-node": "^5.5.8",
     "@sveltejs/kit": "^2.50.2",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@types/node": "^26.1.2",
