@@ -1,40 +1,7 @@
-import {
-	listCategories,
-	activeLeagueSummaries,
-	listLeagues,
-	listPairSparklines,
-	listTopPairsByCategory,
-	pickDefaultLeague,
-	type OverviewSort
-} from '$lib/db/markets';
-import { getItemDescriptions, type ItemDescriptions } from '$lib/util/filter';
+import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/db/leagues';
+import { listCategories, listPairSparklines, listTopPairsByCategory, type OverviewSort } from '$lib/db/overview';
+import { itemKey, itemLabel, loadItemNames } from '$lib/items';
 import type { PageServerLoad } from './$types';
-
-let namesByPathLower: Map<string, string> | null = null;
-
-const getNamesByPathLower = async (): Promise<Map<string, string>> => {
-	if (namesByPathLower) return namesByPathLower;
-
-	const descriptions = (await getItemDescriptions()) as ItemDescriptions;
-	const mapped = new Map<string, string>();
-	for (const [itemPath, item] of Object.entries(descriptions)) {
-		if (item?.name) mapped.set(itemPath.toLowerCase(), item.name);
-	}
-
-	namesByPathLower = mapped;
-	return mapped;
-};
-
-const itemLabel = (names: Map<string, string>, itemPath: string): string => {
-	const name = names.get(itemPath.toLowerCase());
-	if (name) return name;
-
-	const slash = itemPath.lastIndexOf('/');
-	if (slash === -1) return itemPath;
-	return itemPath.slice(slash + 1);
-};
-
-const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_');
 
 export const load: PageServerLoad = async ({ url }) => {
 	const leagueSummaries = activeLeagueSummaries(await listLeagues());
@@ -68,7 +35,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				})
 			: [];
 	const [names, sparklines] = await Promise.all([
-		getNamesByPathLower(),
+		loadItemNames(),
 		listPairSparklines(
 			league,
 			topPairs.map((pair) => ({ fileKey: pair.fileKey, displayedBase: pair.baseItem })),

@@ -1,4 +1,4 @@
-type MarketValues = {
+export type MarketValues = {
 	lowest_ratio: Record<string, number>;
 	highest_ratio: Record<string, number>;
 	volume_traded: Record<string, number>;

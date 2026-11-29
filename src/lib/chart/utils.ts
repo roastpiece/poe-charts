@@ -17,22 +17,29 @@ export const optionSearchText = (option: CurrencyOption): string => {
 	return `${option.label} ${option.key}`.toLowerCase();
 };
 
-export const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null => {
+export const matchOption = <T>(
+	input: string,
+	options: T[],
+	read: (option: T) => { key: string; label: string }
+): T | null => {
 	const normalized = input.trim();
 	if (!normalized) return null;
 
-	const byKey = options.find((entry) => entry.key === normalized);
-	if (byKey) return byKey.key;
+	const byKey = options.find((entry) => read(entry).key === normalized);
+	if (byKey) return byKey;
 
 	const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
 	if (bracketMatch?.[1]) {
-		const byBracketKey = options.find((entry) => entry.key === bracketMatch[1]);
-		if (byBracketKey) return byBracketKey.key;
+		const byBracketKey = options.find((entry) => read(entry).key === bracketMatch[1]);
+		if (byBracketKey) return byBracketKey;
 	}
 
-	const byLabel = options.find((entry) => entry.label.toLowerCase() === normalized.toLowerCase());
-	return byLabel?.key ?? null;
+	const byLabel = options.find((entry) => read(entry).label.toLowerCase() === normalized.toLowerCase());
+	return byLabel ?? null;
 };
+
+export const resolveCurrencyKeyFromInput = (input: string, options: CurrencyOption[]): string | null =>
+	matchOption(input, options, (option) => option)?.key ?? null;
 
 export const toUtcMillis = (time: unknown): number | null => {
 	if (typeof time === 'number' && Number.isFinite(time)) {

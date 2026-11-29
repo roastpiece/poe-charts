@@ -1,23 +1,14 @@
-import type { MarketSeriesEntry } from '$lib/interfaces';
-import fsAsync from 'node:fs/promises';
-import { getLatestEntries } from '../db/markets.ts';
+import type { MarketSeriesEntry } from '../interfaces.ts';
+import { getLatestEntries } from '../db/series.ts';
+
+export type { ItemDescription, ItemDescriptions } from '../items.ts';
+export { loadItemDescriptions as getItemDescriptions } from '../items.ts';
 
 export type FilterOptions = {
     league: string;
     orderBy?: "volume" | "price" | "spread";
     reverseOrder?: boolean;
     baseCurrency?: string;
-}
-
-export type ItemDescriptions = {
-    [key: string]: ItemDescription;
-}
-export type ItemDescription = {
-    name: string;
-}
-
-export async function getItemDescriptions(): Promise<ItemDescriptions> {
-    return JSON.parse(await fsAsync.readFile("static/base_items.json", { encoding: 'utf8' })) as ItemDescriptions;
 }
 
 export async function filterMarkets(options: FilterOptions): Promise<MarketSeriesEntry[]> {

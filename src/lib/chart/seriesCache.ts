@@ -1,3 +1,4 @@
+import { pairRecord } from '$lib/db/ticks';
 import type { MarketSeriesEntry } from './types';
 
 export const SERIES_CACHE_DB = 'poe-charts';
@@ -165,10 +166,6 @@ export const encodeTick = (entry: MarketSeriesEntry, baseItem: string, quoteItem
 		amount(entry.lowest_stock, baseItem),
 		amount(entry.lowest_stock, quoteItem)
 	];
-};
-
-const pairRecord = (baseItem: string, quoteItem: string, baseValue: number, quoteValue: number): Record<string, number> => {
-	return { [baseItem]: baseValue, [quoteItem]: quoteValue };
 };
 
 export const decodeTick = (tick: CompactTick, baseItem: string, quoteItem: string): MarketSeriesEntry => {

@@ -5,7 +5,7 @@ import type {
 	PairBookmark,
 	QuoteSearchOption
 } from './types';
-import { optionSearchText, uniqueByKey } from './utils';
+import { matchOption, optionSearchText, uniqueByKey } from './utils';
 
 export const getBookmarkedPairsForLeague = (
 	bookmarks: PairBookmark[],
@@ -104,22 +104,8 @@ export const getFilteredQuoteCurrencyOptions = (
 export const resolveQuoteOptionFromInput = (
 	input: string,
 	options: QuoteSearchOption[]
-): QuoteSearchOption | null => {
-	const normalized = input.trim();
-	if (!normalized) return null;
-
-	const byKey = options.find((entry) => entry.option.key === normalized);
-	if (byKey) return byKey;
-
-	const bracketMatch = normalized.match(/\[([^\]]+)\]\s*$/);
-	if (bracketMatch?.[1]) {
-		const byBracketKey = options.find((entry) => entry.option.key === bracketMatch[1]);
-		if (byBracketKey) return byBracketKey;
-	}
-
-	const byLabel = options.find((entry) => entry.option.label.toLowerCase() === normalized.toLowerCase());
-	return byLabel ?? null;
-};
+): QuoteSearchOption | null =>
+	matchOption(input, options, (entry) => ({ key: entry.option.key, label: entry.option.label }));
 
 export const syncPairSelectionState = (input: {
 	marketPairs: MarketPairOption[];

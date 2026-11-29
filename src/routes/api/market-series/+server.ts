@@ -1,17 +1,11 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getMarketSeries } from '$lib/db/markets';
+import { getMarketSeries } from '$lib/db/series';
 
 const DEFAULT_HOURS = 24;
 const MAX_HOURS = 24 * 30;
 
-const toNumber = (value: string | null, fallback: number): number => {
-	if (!value) return fallback;
-	const parsed = Number.parseInt(value, 10);
-	return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const toUnixSeconds = (value: string | null, fallback: number): number => {
+const parseIntParam = (value: string | null, fallback: number): number => {
 	if (!value) return fallback;
 	const parsed = Number.parseInt(value, 10);
 	return Number.isFinite(parsed) ? parsed : fallback;
@@ -25,11 +19,11 @@ export const GET: RequestHandler = async ({ url }) => {
 	const marketFile = url.searchParams.get('marketFile');
 
 	const now = Math.floor(Date.now() / 1000);
-	const end = toUnixSeconds(url.searchParams.get('end') ?? url.searchParams.get('to'), now);
+	const end = parseIntParam(url.searchParams.get('end') ?? url.searchParams.get('to'), now);
 
-	const hours = Math.max(1, Math.min(toNumber(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
+	const hours = Math.max(1, Math.min(parseIntParam(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
 	const startByHours = end - hours * 3600;
-	const start = toUnixSeconds(url.searchParams.get('start') ?? url.searchParams.get('from'), startByHours);
+	const start = parseIntParam(url.searchParams.get('start') ?? url.searchParams.get('from'), startByHours);
 
 	if (start > end) {
 		return json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });

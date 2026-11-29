@@ -1,0 +1,190 @@
+import type { PoolClient } from 'pg';
+import type { ExchangeMarket, ExchangeResponse } from '../interfaces.ts';
+import { isPrivateLeague } from './leagues.ts';
+import { getPool } from './pool.ts';
+import { tickFromMarket, type TickRow } from './ticks.ts';
+
+type Queryable = Pick<PoolClient, 'query'>;
+
+const TICK_COLUMNS = [
+	'market_id',
+	'ts',
+	'high_ratio_base',
+	'high_ratio_quote',
+	'low_ratio_base',
+	'low_ratio_quote',
+	'volume_base',
+	'volume_quote',
+	'high_stock_base',
+	'high_stock_quote',
+	'low_stock_base',
+	'low_stock_quote'
+] as const;
+
+const withTransaction = async (work: (client: PoolClient) => Promise<void>): Promise<void> => {
+	const client = await getPool().connect();
+	try {
+		await client.query('BEGIN');
+		await work(client);
+		await client.query('COMMIT');
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+};
+
+export const upsertMarket = async (
+	client: Queryable,
+	league: string,
+	marketId: string,
+	baseItem: string,
+	quoteItem: string
+): Promise<number> => {
+	const result = await client.query<{ id: number }>(
+		`INSERT INTO markets (league, market_id, base_item, quote_item)
+		 VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (league, market_id) DO UPDATE SET
+		   base_item = EXCLUDED.base_item,
+		   quote_item = EXCLUDED.quote_item
+		 RETURNING id`,
+		[league, marketId, baseItem, quoteItem]
+	);
+	return result.rows[0].id;
+};
+
+export const insertTicks = async (client: Queryable, marketPk: number, ticks: TickRow[]): Promise<void> => {
+	const unique = new Map<number, TickRow>();
+	for (const tick of ticks) unique.set(tick.ts, tick);
+	const rows = Array.from(unique.values());
+	if (rows.length === 0) return;
+
+	const batchSize = 500;
+
+	for (let offset = 0; offset < rows.length; offset += batchSize) {
+		const batch = rows.slice(offset, offset + batchSize);
+		const values: number[] = [];
+		const tuples: string[] = [];
+
+		for (const tick of batch) {
+			const base = values.length;
+			values.push(
+				marketPk,
+				tick.ts,
+				tick.highRatioBase,
+				tick.highRatioQuote,
+				tick.lowRatioBase,
+				tick.lowRatioQuote,
+				tick.volumeBase,
+				tick.volumeQuote,
+				tick.highStockBase,
+				tick.highStockQuote,
+				tick.lowStockBase,
+				tick.lowStockQuote
+			);
+			const placeholders = TICK_COLUMNS.map((_, index) => `$${base + index + 1}`);
+			tuples.push(`(${placeholders.join(', ')})`);
+		}
+
+		await client.query(
+			`INSERT INTO market_ticks (${TICK_COLUMNS.join(', ')})
+			 VALUES ${tuples.join(', ')}
+			 ON CONFLICT (market_id, ts) DO NOTHING`,
+			values
+		);
+	}
+
+	let latestTs = rows[0].ts;
+	let lastTradedTs: number | null = null;
+	for (const tick of rows) {
+		if (tick.ts > latestTs) latestTs = tick.ts;
+		if ((tick.volumeBase > 0 || tick.volumeQuote > 0) && (lastTradedTs == null || tick.ts > lastTradedTs)) {
+			lastTradedTs = tick.ts;
+		}
+	}
+
+	await client.query(
+		`UPDATE markets
+		 SET latest_ts = GREATEST(COALESCE(latest_ts, $2), $2),
+		     last_traded_ts = CASE
+		       WHEN $3::integer IS NULL THEN last_traded_ts
+		       ELSE GREATEST(COALESCE(last_traded_ts, $3::integer), $3::integer)
+		     END
+		 WHERE id = $1`,
+		[marketPk, latestTs, lastTradedTs]
+	);
+};
+
+const writeExchangePage = async (
+	client: Queryable,
+	data: ExchangeResponse,
+	timestamp: number
+): Promise<void> => {
+	const markets = new Map<string, ExchangeMarket>();
+	for (const market of data.markets) {
+		if (isPrivateLeague(market.league)) continue;
+		if (market.market_pair.length < 2) continue;
+		markets.set(`${market.league}\0${market.market_id}`, market);
+	}
+
+	for (const market of markets.values()) {
+		const [base, quote] = market.market_pair;
+		const marketPk = await upsertMarket(client, market.league, market.market_id, base, quote);
+		await insertTicks(client, marketPk, [tickFromMarket(market, timestamp)]);
+	}
+};
+
+const upsertNextChangeId = async (client: Queryable, table: 'sync_state' | 'batch_sync_state', nextChangeId: number): Promise<void> => {
+	await client.query(
+		`INSERT INTO ${table} (id, next_change_id)
+		 VALUES (true, $1)
+		 ON CONFLICT (id) DO UPDATE SET
+		   next_change_id = EXCLUDED.next_change_id,
+		   updated_at = now()`,
+		[nextChangeId]
+	);
+};
+
+export const saveExchangePage = async (data: ExchangeResponse, timestamp: number): Promise<void> => {
+	await withTransaction(async (client) => {
+		await writeExchangePage(client, data, timestamp);
+		await upsertNextChangeId(client, 'sync_state', data.next_change_id);
+	});
+};
+
+export type ExchangePage = {
+	data: ExchangeResponse;
+	timestamp: number;
+};
+
+export const saveExchangeBatch = async (pages: ExchangePage[], nextChangeId: number): Promise<void> => {
+	await withTransaction(async (client) => {
+		for (const page of pages) {
+			await writeExchangePage(client, page.data, page.timestamp);
+		}
+		await upsertNextChangeId(client, 'batch_sync_state', nextChangeId);
+	});
+};
+
+const readNextChangeId = async (table: 'sync_state' | 'batch_sync_state'): Promise<number | null> => {
+	const result = await getPool().query<{ next_change_id: number }>(
+		`SELECT next_change_id FROM ${table} WHERE id = true`
+	);
+	return result.rows[0]?.next_change_id ?? null;
+};
+
+export const getBatchNextChangeId = async (): Promise<number | null> => readNextChangeId('batch_sync_state');
+
+export const getNextChangeId = async (): Promise<number | null> => readNextChangeId('sync_state');
+
+export const setNextChangeId = async (nextChangeId: number): Promise<void> => {
+	await getPool().query(
+		`INSERT INTO sync_state (id, next_change_id)
+		 VALUES (true, $1)
+		 ON CONFLICT (id) DO UPDATE SET
+		   next_change_id = GREATEST(sync_state.next_change_id, EXCLUDED.next_change_id),
+		   updated_at = now()`,
+		[nextChangeId]
+	);
+};

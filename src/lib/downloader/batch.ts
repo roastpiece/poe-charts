@@ -1,13 +1,8 @@
 import type { ExchangeResponse } from '$lib/interfaces';
 import { getBatchNextChangeId, saveExchangeBatch } from '../db/markets.ts';
-import { rateLimitWaitSeconds } from './rateLimit.ts';
+import { fetchExchange, sleep } from './fetchExchange.ts';
 
-const API_BASE = 'https://web.poecdn.com/api';
 const HOUR_SECONDS = 3600;
-
-function sleep(seconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-}
 
 function assertHourId(name: string, id: number): void {
     if (!Number.isSafeInteger(id) || id % HOUR_SECONDS !== 0) {
@@ -16,30 +11,15 @@ function assertHourId(name: string, id: number): void {
 }
 
 async function fetchExchangePage(id: number): Promise<ExchangeResponse> {
-    const url = `${API_BASE}/currency-exchange/${id}`;
-
-    while (true) {
-        console.log(`Fetching id: ${id} (${new Date(id * 1000).toISOString()})`);
-        const result = await fetch(url);
-        const wait = rateLimitWaitSeconds(result.headers, result.status);
-
-        if (!result.ok) {
-            if (result.status === 429) {
-                await result.body?.cancel();
-                console.log(`Rate Limited: waiting ${wait} seconds`);
-                await sleep(wait);
-                continue;
-            }
-            throw new Error(`Currency exchange request failed: ${result.status} ${result.statusText}`);
-        }
-
-        const data: ExchangeResponse = await result.json();
-        if (wait > 0) {
-            console.log(`Rate limit: waiting ${wait} seconds`);
-            await sleep(wait);
-        }
-        return data;
+    const fetched = await fetchExchange(id);
+    if (!fetched.ok) {
+        throw new Error(`Currency exchange request failed: ${fetched.status} ${fetched.statusText}`);
     }
+    if (fetched.wait > 0) {
+        console.log(`Rate limit: waiting ${fetched.wait} seconds`);
+        await sleep(fetched.wait);
+    }
+    return fetched.data;
 }
 
 export async function downloadBatchedData(batchSize: number, startId: number, endId: number): Promise<void> {

@@ -1,16 +1,7 @@
 import type { UTCTimestamp } from 'lightweight-charts';
+import type { MarketSeriesEntry, MarketValues } from '$lib/interfaces';
 
-export type MarketValues = {
-	lowest_ratio: Record<string, number>;
-	highest_ratio: Record<string, number>;
-	volume_traded: Record<string, number>;
-	highest_stock: Record<string, number>;
-	lowest_stock: Record<string, number>;
-};
-
-export type MarketSeriesEntry = {
-	timestamp: number;
-} & MarketValues;
+export type { MarketSeriesEntry, MarketValues };
 
 export type CandlePoint = {
 	time: UTCTimestamp;

@@ -1,14 +1,8 @@
+import { listLeagues, pickDefaultLeague } from '$lib/db/leagues';
+import { listMarkets } from '$lib/db/series';
+import { itemKey, itemLabel, loadItemNames } from '$lib/items';
 import { json } from '@sveltejs/kit';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { RequestHandler } from './$types';
-import { listLeagues, listMarkets, pickDefaultLeague } from '$lib/db/markets';
-
-const BASE_ITEMS_PATH = path.resolve('static/base_items.json');
-
-type BaseItemEntry = {
-	name?: string;
-};
 
 type MarketOption = {
 	value: string;
@@ -28,58 +22,25 @@ type MarketPairOption = {
 	quote: CurrencyOption;
 };
 
-let baseItemsByPathLowerCache: Map<string, string> | null = null;
+let emptyNames: Map<string, string> | null = null;
 
 const getBaseItemsByPathLower = async (): Promise<Map<string, string>> => {
-	if (baseItemsByPathLowerCache) return baseItemsByPathLowerCache;
-
 	try {
-		const content = await fs.readFile(BASE_ITEMS_PATH, { encoding: 'utf8' });
-		const parsed = JSON.parse(content) as Record<string, BaseItemEntry>;
-		const mapped = new Map<string, string>();
-
-		for (const [itemPath, item] of Object.entries(parsed)) {
-			if (item?.name) mapped.set(itemPath.toLowerCase(), item.name);
-		}
-
-		baseItemsByPathLowerCache = mapped;
-		return mapped;
+		return await loadItemNames();
 	} catch {
-		baseItemsByPathLowerCache = new Map();
-		return baseItemsByPathLowerCache;
+		emptyNames ??= new Map();
+		return emptyNames;
 	}
-};
-
-const getFallbackName = (metadataPath: string): string => {
-	const lastSlash = metadataPath.lastIndexOf('/');
-	if (lastSlash === -1) return metadataPath;
-	return metadataPath.slice(lastSlash + 1);
-};
-
-const itemKey = (metadataPath: string): string => metadataPath.replaceAll('/', '_');
-
-const toMarketOption = (
-	fileKey: string,
-	basePath: string,
-	quotePath: string,
-	baseItemsByPathLower: Map<string, string>
-): MarketOption => {
-	const leftName = baseItemsByPathLower.get(basePath.toLowerCase()) ?? getFallbackName(basePath);
-	const rightName = baseItemsByPathLower.get(quotePath.toLowerCase()) ?? getFallbackName(quotePath);
-	return {
-		value: fileKey,
-		label: `${leftName} / ${rightName}`
-	};
 };
 
 const toMarketPairOption = (
 	fileKey: string,
 	basePath: string,
 	quotePath: string,
-	baseItemsByPathLower: Map<string, string>
+	names: Map<string, string>
 ): MarketPairOption => {
-	const leftName = baseItemsByPathLower.get(basePath.toLowerCase()) ?? getFallbackName(basePath);
-	const rightName = baseItemsByPathLower.get(quotePath.toLowerCase()) ?? getFallbackName(quotePath);
+	const leftName = itemLabel(names, basePath);
+	const rightName = itemLabel(names, quotePath);
 
 	return {
 		value: fileKey,
@@ -96,6 +57,11 @@ const toMarketPairOption = (
 		}
 	};
 };
+
+const toMarketOption = (pair: MarketPairOption): MarketOption => ({
+	value: pair.value,
+	label: pair.label
+});
 
 export const GET: RequestHandler = async ({ url }) => {
 	const leagueSummaries = await listLeagues();
@@ -117,14 +83,13 @@ export const GET: RequestHandler = async ({ url }) => {
 	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
 
 	const markets = await listMarkets(activeLeague);
-	const baseItemsByPathLower = await getBaseItemsByPathLower();
-	const marketFiles = markets.map((market) => market.fileKey);
-	const marketOptions = markets.map((market) =>
-		toMarketOption(market.fileKey, market.baseItem, market.quoteItem, baseItemsByPathLower)
+	const names = await getBaseItemsByPathLower();
+	const pairs = markets.map((market) =>
+		toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names)
 	);
-	const marketPairs = markets
-		.map((market) => toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, baseItemsByPathLower))
-		.sort((a, b) => a.label.localeCompare(b.label));
+	const marketFiles = markets.map((market) => market.fileKey);
+	const marketOptions = pairs.map(toMarketOption);
+	const marketPairs = pairs.toSorted((a, b) => a.label.localeCompare(b.label));
 
 	return json({
 		leagues,
