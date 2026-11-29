@@ -1,5 +1,4 @@
 import { closePool } from '../src/lib/db/pool.ts';
-import { applySchema } from '../src/lib/db/schema.ts';
 import { downloadBatchedData } from '../src/lib/downloader/batch.ts';
 
 const usage = 'Usage: node scripts/downloadBatch.ts <start_id> <end_id> <batch_size>';
@@ -22,7 +21,6 @@ try {
 	const endId = parseArg(endArg, 'end_id');
 	const batchSize = parseArg(batchArg, 'batch_size');
 
-	await applySchema();
 	await downloadBatchedData(batchSize, startId, endId);
 	console.log('Done.');
 } finally {

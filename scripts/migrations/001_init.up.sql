@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS markets (
+CREATE TABLE markets (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     league text NOT NULL,
     market_id text NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS markets (
     UNIQUE (league, file_key)
 );
 
-CREATE TABLE IF NOT EXISTS market_ticks (
+CREATE TABLE market_ticks (
     market_id integer NOT NULL REFERENCES markets (id) ON DELETE CASCADE,
     ts integer NOT NULL,
     high_ratio_base integer NOT NULL,
@@ -25,13 +25,13 @@ CREATE TABLE IF NOT EXISTS market_ticks (
     PRIMARY KEY (market_id, ts)
 );
 
-CREATE TABLE IF NOT EXISTS sync_state (
+CREATE TABLE sync_state (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
     next_change_id bigint NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS batch_sync_state (
+CREATE TABLE batch_sync_state (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
     next_change_id bigint NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()

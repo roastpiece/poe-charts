@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { MarketSeries } from '../src/lib/interfaces.ts';
 import { closePool, getPool } from '../src/lib/db/pool.ts';
-import { applySchema } from '../src/lib/db/schema.ts';
 import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/db/markets.ts';
 
 const MARKETS_PATH = 'static/markets';
@@ -10,8 +9,6 @@ const CACHE_PATH = 'static/cache';
 const COMMIT_EVERY = 100;
 
 const importMarkets = async (): Promise<void> => {
-	await applySchema();
-
 	const client = await getPool().connect();
 	let imported = 0;
 	let skipped = 0;

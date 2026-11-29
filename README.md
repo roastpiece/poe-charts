@@ -76,11 +76,18 @@ Currency exchange series are stored in Postgres. `compose.yaml` starts a local d
 ```sh
 docker compose up -d
 cp .env.example .env
+pnpm db:migrate
 pnpm db:import
 pnpm dev
 ```
 
-`pnpm db:import` loads `static/markets` and records the next change id from the newest `static/cache` snapshot. Later `pnpm fetch` inserts new PoE pages directly into Postgres.
+`pnpm db:migrate` applies pending SQL migrations. On a database that already has the tables and no migration history, the first migration is recorded without replaying it. `pnpm db:import` loads `static/markets` and records the next change id from the newest `static/cache` snapshot. Later `pnpm fetch` inserts new PoE pages directly into Postgres.
+
+To run the same migration inside the app image:
+
+```sh
+docker compose --profile app run --rm app node scripts/migrateDb.ts
+```
 
 To run the built server against that database:
 
