@@ -18,6 +18,7 @@ jobs:
           sparse-checkout: |
             /*
             !/static/cache/
+            !/static/markets/
           sparse-checkout-cone-mode: false
 
       - name: Set up Docker Buildx

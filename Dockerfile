@@ -12,13 +12,16 @@ RUN pnpm build \
 	&& rm -rf build/client/markets build/client/cache build/client/base_items.json
 
 FROM node:22-alpine AS runtime
+RUN corepack enable && corepack prepare pnpm@12.22.0 --activate
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
 
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN pnpm install --frozen-lockfile --prod
+
 COPY --from=build /app/build ./build
-COPY --from=build /app/static/markets ./static/markets
 COPY --from=build /app/static/base_items.json ./static/base_items.json
 
 EXPOSE 3000

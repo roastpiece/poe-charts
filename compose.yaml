@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: poe
+      POSTGRES_PASSWORD: poe
+      POSTGRES_DB: poe_charts
+    ports:
+      - "5432:5432"
+    volumes:
+      - poe_charts_pg:/var/lib/postgresql/data
+      - ./scripts/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U poe -d poe_charts"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  app:
+    profiles: ["app"]
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://poe:poe@postgres:5432/poe_charts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  poe_charts_pg:

@@ -1,10 +1,7 @@
 import { json } from '@sveltejs/kit';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { RequestHandler } from './$types';
-import type { MarketSeries } from '$lib/interfaces';
+import { getMarketSeries } from '$lib/db/markets';
 
-const MARKETS_PATH = path.resolve('static/markets');
 const DEFAULT_HOURS = 24;
 const MAX_HOURS = 24 * 30;
 
@@ -21,11 +18,6 @@ const toUnixSeconds = (value: string | null, fallback: number): number => {
 };
 
 const toMarketFileName = (marketPair: string): string => marketPair.replaceAll('/', '_').replaceAll('|', '-');
-
-const isPathInDirectory = (targetPath: string, directory: string): boolean => {
-	const relative = path.relative(directory, targetPath);
-	return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-};
 
 export const GET: RequestHandler = async ({ url }) => {
 	const league = url.searchParams.get('league') ?? 'Standard';
@@ -44,17 +36,8 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const marketFileName = marketFile && marketFile.length > 0 ? marketFile : toMarketFileName(marketPair);
-	const marketPath = path.resolve(MARKETS_PATH, league, marketFileName);
-
-	if (!isPathInDirectory(marketPath, MARKETS_PATH)) {
-		return json({ error: 'Invalid league or market pair.' }, { status: 400 });
-	}
-
-	let market: MarketSeries;
-	try {
-		const fileContent = await fs.readFile(marketPath, { encoding: 'utf8' });
-		market = JSON.parse(fileContent) as MarketSeries;
-	} catch {
+	const market = await getMarketSeries(league, marketFileName, start, end);
+	if (!market) {
 		return json(
 			{
 				error: 'Market data file not found for the provided league and market pair.'
@@ -63,20 +46,16 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 	}
 
-	const data = market.data
-		.filter((entry) => entry.timestamp >= start && entry.timestamp <= end)
-		.sort((a, b) => a.timestamp - b.timestamp);
-
 	return json({
 		league: market.league,
-		marketId: market.market_id,
-		marketFile: marketFileName,
-		marketPair: market.market_pair,
+		marketId: market.marketId,
+		marketFile: market.fileKey,
+		marketPair: [market.baseItem, market.quoteItem],
 		start,
 		end,
 		from: start,
 		to: end,
 		hours,
-		data
+		data: market.data
 	});
 };

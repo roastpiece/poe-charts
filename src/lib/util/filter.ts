@@ -1,5 +1,6 @@
-import type { MarketSeries, MarketSeriesEntry } from "$lib/interfaces";
+import type { MarketSeriesEntry } from '$lib/interfaces';
 import fsAsync from 'node:fs/promises';
+import { getLatestEntries } from '../db/markets.ts';
 
 export type FilterOptions = {
     league: string;
@@ -7,8 +8,6 @@ export type FilterOptions = {
     reverseOrder?: boolean;
     baseCurrency?: string;
 }
-
-const MARKETS_PATH = 'static/markets';
 
 export type ItemDescriptions = {
     [key: string]: ItemDescription;
@@ -22,14 +21,7 @@ export async function getItemDescriptions(): Promise<ItemDescriptions> {
 }
 
 export async function filterMarkets(options: FilterOptions): Promise<MarketSeriesEntry[]> {
-    const marketFiles = await fsAsync.readdir(`${MARKETS_PATH}/${options.league}`, { withFileTypes: false });
-    
-    const entries = await Promise.all(marketFiles.map(async (file) => {
-        const filePath = `${MARKETS_PATH}/${options.league}/${file}`;
-        const market: MarketSeries = JSON.parse(await fsAsync.readFile(filePath, 'utf-8'));
-        const lastEntry = market.data[market.data.length - 1];
-        return lastEntry;
-    }));
+    const entries = await getLatestEntries(options.league);
     
     if (options.orderBy) {
         switch (options.orderBy) {

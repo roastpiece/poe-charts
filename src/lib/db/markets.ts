@@ -1,0 +1,334 @@
+import type { PoolClient } from 'pg';
+import type { ExchangeMarket, ExchangeResponse, MarketSeriesEntry } from '../interfaces.ts';
+import { getPool } from './pool.ts';
+
+export type TickRow = {
+	ts: number;
+	highRatioBase: number;
+	highRatioQuote: number;
+	lowRatioBase: number;
+	lowRatioQuote: number;
+	volumeBase: number;
+	volumeQuote: number;
+	highStockBase: number;
+	highStockQuote: number;
+	lowStockBase: number;
+	lowStockQuote: number;
+};
+
+export type StoredMarket = {
+	league: string;
+	marketId: string;
+	fileKey: string;
+	baseItem: string;
+	quoteItem: string;
+	data: MarketSeriesEntry[];
+};
+
+type Queryable = Pick<PoolClient, 'query'>;
+
+const TICK_COLUMNS = [
+	'market_id',
+	'ts',
+	'high_ratio_base',
+	'high_ratio_quote',
+	'low_ratio_base',
+	'low_ratio_quote',
+	'volume_base',
+	'volume_quote',
+	'high_stock_base',
+	'high_stock_quote',
+	'low_stock_base',
+	'low_stock_quote'
+] as const;
+
+const amount = (record: Record<string, number> | undefined, key: string): number => {
+	const value = record?.[key];
+	if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+	return Math.trunc(value);
+};
+
+const pairRecord = (base: string, quote: string, baseValue: number, quoteValue: number): Record<string, number> => {
+	return { [base]: baseValue, [quote]: quoteValue };
+};
+
+export const tickFromMarket = (market: ExchangeMarket, timestamp: number): TickRow => {
+	const [base, quote] = market.market_pair;
+	return {
+		ts: timestamp,
+		highRatioBase: amount(market.highest_ratio, base),
+		highRatioQuote: amount(market.highest_ratio, quote),
+		lowRatioBase: amount(market.lowest_ratio, base),
+		lowRatioQuote: amount(market.lowest_ratio, quote),
+		volumeBase: amount(market.volume_traded, base),
+		volumeQuote: amount(market.volume_traded, quote),
+		highStockBase: amount(market.highest_stock, base),
+		highStockQuote: amount(market.highest_stock, quote),
+		lowStockBase: amount(market.lowest_stock, base),
+		lowStockQuote: amount(market.lowest_stock, quote)
+	};
+};
+
+export const toSeriesEntry = (base: string, quote: string, tick: TickRow): MarketSeriesEntry => {
+	return {
+		timestamp: tick.ts,
+		highest_ratio: pairRecord(base, quote, tick.highRatioBase, tick.highRatioQuote),
+		lowest_ratio: pairRecord(base, quote, tick.lowRatioBase, tick.lowRatioQuote),
+		volume_traded: pairRecord(base, quote, tick.volumeBase, tick.volumeQuote),
+		highest_stock: pairRecord(base, quote, tick.highStockBase, tick.highStockQuote),
+		lowest_stock: pairRecord(base, quote, tick.lowStockBase, tick.lowStockQuote)
+	};
+};
+
+const tickFromRow = (row: Record<string, number>): TickRow => {
+	return {
+		ts: row.ts,
+		highRatioBase: row.high_ratio_base,
+		highRatioQuote: row.high_ratio_quote,
+		lowRatioBase: row.low_ratio_base,
+		lowRatioQuote: row.low_ratio_quote,
+		volumeBase: row.volume_base,
+		volumeQuote: row.volume_quote,
+		highStockBase: row.high_stock_base,
+		highStockQuote: row.high_stock_quote,
+		lowStockBase: row.low_stock_base,
+		lowStockQuote: row.low_stock_quote
+	};
+};
+
+export const isPrivateLeague = (league: string): boolean => league.includes('(PL');
+
+export const upsertMarket = async (
+	client: Queryable,
+	league: string,
+	marketId: string,
+	baseItem: string,
+	quoteItem: string
+): Promise<number> => {
+	const result = await client.query<{ id: number }>(
+		`INSERT INTO markets (league, market_id, base_item, quote_item)
+		 VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (league, market_id) DO UPDATE SET
+		   base_item = EXCLUDED.base_item,
+		   quote_item = EXCLUDED.quote_item
+		 RETURNING id`,
+		[league, marketId, baseItem, quoteItem]
+	);
+	return result.rows[0].id;
+};
+
+export const insertTicks = async (client: Queryable, marketPk: number, ticks: TickRow[]): Promise<void> => {
+	const unique = new Map<number, TickRow>();
+	for (const tick of ticks) unique.set(tick.ts, tick);
+	const rows = Array.from(unique.values());
+	const batchSize = 500;
+
+	for (let offset = 0; offset < rows.length; offset += batchSize) {
+		const batch = rows.slice(offset, offset + batchSize);
+		const values: number[] = [];
+		const tuples: string[] = [];
+
+		for (const tick of batch) {
+			const base = values.length;
+			values.push(
+				marketPk,
+				tick.ts,
+				tick.highRatioBase,
+				tick.highRatioQuote,
+				tick.lowRatioBase,
+				tick.lowRatioQuote,
+				tick.volumeBase,
+				tick.volumeQuote,
+				tick.highStockBase,
+				tick.highStockQuote,
+				tick.lowStockBase,
+				tick.lowStockQuote
+			);
+			const placeholders = TICK_COLUMNS.map((_, index) => `$${base + index + 1}`);
+			tuples.push(`(${placeholders.join(', ')})`);
+		}
+
+		await client.query(
+			`INSERT INTO market_ticks (${TICK_COLUMNS.join(', ')})
+			 VALUES ${tuples.join(', ')}
+			 ON CONFLICT (market_id, ts) DO NOTHING`,
+			values
+		);
+	}
+};
+
+export const saveExchangePage = async (data: ExchangeResponse, timestamp: number): Promise<void> => {
+	const client = await getPool().connect();
+	try {
+		await client.query('BEGIN');
+
+		const markets = new Map<string, ExchangeMarket>();
+		for (const market of data.markets) {
+			if (isPrivateLeague(market.league)) continue;
+			if (market.market_pair.length < 2) continue;
+			markets.set(`${market.league}\0${market.market_id}`, market);
+		}
+
+		for (const market of markets.values()) {
+			const [base, quote] = market.market_pair;
+			const marketPk = await upsertMarket(client, market.league, market.market_id, base, quote);
+			await insertTicks(client, marketPk, [tickFromMarket(market, timestamp)]);
+		}
+
+		await client.query(
+			`INSERT INTO sync_state (id, next_change_id)
+			 VALUES (true, $1)
+			 ON CONFLICT (id) DO UPDATE SET
+			   next_change_id = EXCLUDED.next_change_id,
+			   updated_at = now()`,
+			[data.next_change_id]
+		);
+
+		await client.query('COMMIT');
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+};
+
+export const getNextChangeId = async (): Promise<number | null> => {
+	const result = await getPool().query<{ next_change_id: number }>(
+		'SELECT next_change_id FROM sync_state WHERE id = true'
+	);
+	return result.rows[0]?.next_change_id ?? null;
+};
+
+export const setNextChangeId = async (nextChangeId: number): Promise<void> => {
+	await getPool().query(
+		`INSERT INTO sync_state (id, next_change_id)
+		 VALUES (true, $1)
+		 ON CONFLICT (id) DO UPDATE SET
+		   next_change_id = GREATEST(sync_state.next_change_id, EXCLUDED.next_change_id),
+		   updated_at = now()`,
+		[nextChangeId]
+	);
+};
+
+export const listLeagues = async (): Promise<string[]> => {
+	const result = await getPool().query<{ league: string }>(
+		'SELECT DISTINCT league FROM markets ORDER BY league'
+	);
+	return result.rows.map((row) => row.league);
+};
+
+export type MarketListEntry = {
+	fileKey: string;
+	baseItem: string;
+	quoteItem: string;
+};
+
+export const listMarkets = async (league: string): Promise<MarketListEntry[]> => {
+	const result = await getPool().query<{ file_key: string; base_item: string; quote_item: string }>(
+		`SELECT file_key, base_item, quote_item
+		 FROM markets
+		 WHERE league = $1
+		 ORDER BY file_key`,
+		[league]
+	);
+	return result.rows.map((row) => ({
+		fileKey: row.file_key,
+		baseItem: row.base_item,
+		quoteItem: row.quote_item
+	}));
+};
+
+export const getMarketSeries = async (
+	league: string,
+	fileKey: string,
+	start: number,
+	end: number
+): Promise<StoredMarket | null> => {
+	const market = await getPool().query<{
+		league: string;
+		market_id: string;
+		file_key: string;
+		base_item: string;
+		quote_item: string;
+		id: number;
+	}>(
+		`SELECT id, league, market_id, file_key, base_item, quote_item
+		 FROM markets
+		 WHERE league = $1 AND file_key = $2`,
+		[league, fileKey]
+	);
+	const row = market.rows[0];
+	if (!row) return null;
+
+	const ticks = await getPool().query<Record<string, number>>(
+		`SELECT ts,
+		        high_ratio_base, high_ratio_quote,
+		        low_ratio_base, low_ratio_quote,
+		        volume_base, volume_quote,
+		        high_stock_base, high_stock_quote,
+		        low_stock_base, low_stock_quote
+		 FROM market_ticks
+		 WHERE market_id = $1 AND ts BETWEEN $2 AND $3
+		 ORDER BY ts`,
+		[row.id, start, end]
+	);
+
+	return {
+		league: row.league,
+		marketId: row.market_id,
+		fileKey: row.file_key,
+		baseItem: row.base_item,
+		quoteItem: row.quote_item,
+		data: ticks.rows.map((tick) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(tick)))
+	};
+};
+
+export const getLatestEntries = async (league: string): Promise<MarketSeriesEntry[]> => {
+	const result = await getPool().query<{
+		base_item: string;
+		quote_item: string;
+		ts: number;
+		high_ratio_base: number;
+		high_ratio_quote: number;
+		low_ratio_base: number;
+		low_ratio_quote: number;
+		volume_base: number;
+		volume_quote: number;
+		high_stock_base: number;
+		high_stock_quote: number;
+		low_stock_base: number;
+		low_stock_quote: number;
+	}>(
+		`SELECT DISTINCT ON (m.id)
+		        m.base_item,
+		        m.quote_item,
+		        t.ts,
+		        t.high_ratio_base, t.high_ratio_quote,
+		        t.low_ratio_base, t.low_ratio_quote,
+		        t.volume_base, t.volume_quote,
+		        t.high_stock_base, t.high_stock_quote,
+		        t.low_stock_base, t.low_stock_quote
+		 FROM markets m
+		 JOIN market_ticks t ON t.market_id = m.id
+		 WHERE m.league = $1
+		 ORDER BY m.id, t.ts DESC`,
+		[league]
+	);
+
+	return result.rows.map((row) =>
+		toSeriesEntry(row.base_item, row.quote_item, {
+			ts: row.ts,
+			highRatioBase: row.high_ratio_base,
+			highRatioQuote: row.high_ratio_quote,
+			lowRatioBase: row.low_ratio_base,
+			lowRatioQuote: row.low_ratio_quote,
+			volumeBase: row.volume_base,
+			volumeQuote: row.volume_quote,
+			highStockBase: row.high_stock_base,
+			highStockQuote: row.high_stock_quote,
+			lowStockBase: row.low_stock_base,
+			lowStockQuote: row.low_stock_quote
+		})
+	);
+};

@@ -69,6 +69,27 @@ or
 POE_CLIENT_ID=your_client_id POE_CLIENT_SECRET=your_client_secret pnpm dev
 ```
 
+## Market data
+
+Currency exchange series are stored in Postgres. `compose.yaml` starts a local database. The app container is behind the `app` profile so `docker compose up -d` only starts Postgres.
+
+```sh
+docker compose up -d
+cp .env.example .env
+pnpm db:import
+pnpm dev
+```
+
+`pnpm db:import` loads `static/markets` and records the next change id from the newest `static/cache` snapshot. Later `pnpm fetch` inserts new PoE pages directly into Postgres.
+
+To run the built server against that database:
+
+```sh
+docker compose --profile app up --build
+```
+
+The app listens on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
+
 ## Building
 
 To create a production version of your app:

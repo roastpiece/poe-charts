@@ -1,7 +1,9 @@
-import { downloadLatestData } from "../src/lib/downloader/downloader.ts"
-import { migrate } from "../src/lib/downloader/migrate.ts"
+import { closePool } from '../src/lib/db/pool.ts';
+import { downloadLatestData } from '../src/lib/downloader/downloader.ts';
 
-await downloadLatestData();
-await migrate();
-
-console.log("Done.");
+try {
+	await downloadLatestData();
+	console.log('Done.');
+} finally {
+	await closePool();
+}

@@ -1,0 +1,94 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { MarketSeries } from '../src/lib/interfaces.ts';
+import { closePool, getPool } from '../src/lib/db/pool.ts';
+import { applySchema } from '../src/lib/db/schema.ts';
+import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/db/markets.ts';
+
+const MARKETS_PATH = 'static/markets';
+const CACHE_PATH = 'static/cache';
+const COMMIT_EVERY = 100;
+
+const importMarkets = async (): Promise<void> => {
+	await applySchema();
+
+	const client = await getPool().connect();
+	let imported = 0;
+	let skipped = 0;
+
+	try {
+		await client.query('BEGIN');
+
+		const leagues = await fs.readdir(MARKETS_PATH, { withFileTypes: true });
+		for (const league of leagues) {
+			if (!league.isDirectory()) continue;
+			if (isPrivateLeague(league.name)) continue;
+
+			const leaguePath = path.join(MARKETS_PATH, league.name);
+			const files = await fs.readdir(leaguePath, { withFileTypes: true });
+			for (const file of files) {
+				if (!file.isFile()) continue;
+				const filePath = path.join(leaguePath, file.name);
+
+				const series = JSON.parse(await fs.readFile(filePath, { encoding: 'utf8' })) as MarketSeries;
+				if (isPrivateLeague(series.league)) {
+					skipped += 1;
+					continue;
+				}
+				if (series.market_pair.length < 2) {
+					skipped += 1;
+					continue;
+				}
+
+				const [base, quote] = series.market_pair;
+				const marketPk = await upsertMarket(client, series.league, series.market_id, base, quote);
+				const ticks = series.data.map((entry) =>
+					tickFromMarket(
+						{
+							league: series.league,
+							market_id: series.market_id,
+							market_pair: series.market_pair,
+							highest_ratio: entry.highest_ratio,
+							lowest_ratio: entry.lowest_ratio,
+							volume_traded: entry.volume_traded,
+							highest_stock: entry.highest_stock,
+							lowest_stock: entry.lowest_stock
+						},
+						entry.timestamp
+					)
+				);
+				await insertTicks(client, marketPk, ticks);
+
+				imported += 1;
+				if (imported % COMMIT_EVERY === 0) {
+					await client.query('COMMIT');
+					await client.query('BEGIN');
+					console.log(`Imported ${imported} markets`);
+				}
+			}
+		}
+
+		await client.query('COMMIT');
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+
+	const lastId = JSON.parse(await fs.readFile(path.join(MARKETS_PATH, 'lastId.json'), { encoding: 'utf8' })) as {
+		lastId: number;
+	};
+	const snapshot = JSON.parse(
+		await fs.readFile(path.join(CACHE_PATH, `${lastId.lastId}.json`), { encoding: 'utf8' })
+	) as { next_change_id: number };
+	await setNextChangeId(snapshot.next_change_id);
+
+	console.log(`Imported ${imported} markets. Skipped ${skipped}. Next change id: ${snapshot.next_change_id}.`);
+};
+
+try {
+	await importMarkets();
+} finally {
+	await closePool();
+}

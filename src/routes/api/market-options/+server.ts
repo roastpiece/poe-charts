@@ -2,8 +2,8 @@ import { json } from '@sveltejs/kit';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RequestHandler } from './$types';
+import { listLeagues, listMarkets } from '$lib/db/markets';
 
-const MARKETS_PATH = path.resolve('static/markets');
 const BASE_ITEMS_PATH = path.resolve('static/base_items.json');
 
 type BaseItemEntry = {
@@ -50,79 +50,55 @@ const getBaseItemsByPathLower = async (): Promise<Map<string, string>> => {
 	}
 };
 
-const decodeMarketPart = (value: string): string => value.replaceAll('_', '/');
-
 const getFallbackName = (metadataPath: string): string => {
 	const lastSlash = metadataPath.lastIndexOf('/');
 	if (lastSlash === -1) return metadataPath;
 	return metadataPath.slice(lastSlash + 1);
 };
 
-const toMarketOption = (marketFile: string, baseItemsByPathLower: Map<string, string>): MarketOption => {
-	const separatorIndex = marketFile.indexOf('-');
-	if (separatorIndex <= 0 || separatorIndex >= marketFile.length - 1) {
-		return { value: marketFile, label: marketFile };
-	}
+const itemKey = (metadataPath: string): string => metadataPath.replaceAll('/', '_');
 
-	const leftPath = decodeMarketPart(marketFile.slice(0, separatorIndex));
-	const rightPath = decodeMarketPart(marketFile.slice(separatorIndex + 1));
-
-	const leftName = baseItemsByPathLower.get(leftPath.toLowerCase()) ?? getFallbackName(leftPath);
-	const rightName = baseItemsByPathLower.get(rightPath.toLowerCase()) ?? getFallbackName(rightPath);
-
+const toMarketOption = (
+	fileKey: string,
+	basePath: string,
+	quotePath: string,
+	baseItemsByPathLower: Map<string, string>
+): MarketOption => {
+	const leftName = baseItemsByPathLower.get(basePath.toLowerCase()) ?? getFallbackName(basePath);
+	const rightName = baseItemsByPathLower.get(quotePath.toLowerCase()) ?? getFallbackName(quotePath);
 	return {
-		value: marketFile,
+		value: fileKey,
 		label: `${leftName} / ${rightName}`
 	};
 };
 
 const toMarketPairOption = (
-	marketFile: string,
+	fileKey: string,
+	basePath: string,
+	quotePath: string,
 	baseItemsByPathLower: Map<string, string>
-): MarketPairOption | null => {
-	const separatorIndex = marketFile.indexOf('-');
-	if (separatorIndex <= 0 || separatorIndex >= marketFile.length - 1) return null;
-
-	const leftKey = marketFile.slice(0, separatorIndex);
-	const rightKey = marketFile.slice(separatorIndex + 1);
-
-	const leftPath = decodeMarketPart(leftKey);
-	const rightPath = decodeMarketPart(rightKey);
-
-	const leftName = baseItemsByPathLower.get(leftPath.toLowerCase()) ?? getFallbackName(leftPath);
-	const rightName = baseItemsByPathLower.get(rightPath.toLowerCase()) ?? getFallbackName(rightPath);
+): MarketPairOption => {
+	const leftName = baseItemsByPathLower.get(basePath.toLowerCase()) ?? getFallbackName(basePath);
+	const rightName = baseItemsByPathLower.get(quotePath.toLowerCase()) ?? getFallbackName(quotePath);
 
 	return {
-		value: marketFile,
+		value: fileKey,
 		label: `${leftName} / ${rightName}`,
 		base: {
-			key: leftKey,
-			path: leftPath,
+			key: itemKey(basePath),
+			path: basePath,
 			label: leftName
 		},
 		quote: {
-			key: rightKey,
-			path: rightPath,
+			key: itemKey(quotePath),
+			path: quotePath,
 			label: rightName
 		}
 	};
 };
 
-const isDirectory = async (targetPath: string): Promise<boolean> => {
-	try {
-		const stat = await fs.stat(targetPath);
-		return stat.isDirectory();
-	} catch {
-		return false;
-	}
-};
-
 export const GET: RequestHandler = async ({ url }) => {
-	const entries = await fs.readdir(MARKETS_PATH, { withFileTypes: true });
-	const leagues = entries
-		.filter((entry) => entry.isDirectory())
-		.map((entry) => entry.name)
-		.sort((a, b) => a.localeCompare(b));
+	const leagues = await listLeagues();
 
 	const requestedLeague = url.searchParams.get('league') ?? 'Standard';
 	const activeLeague = leagues.includes(requestedLeague)
@@ -135,22 +111,14 @@ export const GET: RequestHandler = async ({ url }) => {
 		return json({ leagues: [], league: '', marketFiles: [] });
 	}
 
-	const leaguePath = path.resolve(MARKETS_PATH, activeLeague);
-	const validLeaguePath = path.relative(MARKETS_PATH, leaguePath);
-	if (validLeaguePath.startsWith('..') || path.isAbsolute(validLeaguePath) || !(await isDirectory(leaguePath))) {
-		return json({ error: 'Invalid league.' }, { status: 400 });
-	}
-
-	const marketEntries = await fs.readdir(leaguePath, { withFileTypes: true });
-	const marketFiles = marketEntries
-		.filter((entry) => entry.isFile())
-		.map((entry) => entry.name)
-		.sort((a, b) => a.localeCompare(b));
+	const markets = await listMarkets(activeLeague);
 	const baseItemsByPathLower = await getBaseItemsByPathLower();
-	const marketOptions = marketFiles.map((marketFile) => toMarketOption(marketFile, baseItemsByPathLower));
-	const marketPairs = marketFiles
-		.map((marketFile) => toMarketPairOption(marketFile, baseItemsByPathLower))
-		.filter((entry): entry is MarketPairOption => entry !== null)
+	const marketFiles = markets.map((market) => market.fileKey);
+	const marketOptions = markets.map((market) =>
+		toMarketOption(market.fileKey, market.baseItem, market.quoteItem, baseItemsByPathLower)
+	);
+	const marketPairs = markets
+		.map((market) => toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, baseItemsByPathLower))
 		.sort((a, b) => a.label.localeCompare(b.label));
 
 	return json({

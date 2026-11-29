@@ -12,4 +12,5 @@ build
 .env
 .env.*
 static/cache
+static/markets
 *.md
