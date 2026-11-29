@@ -1,6 +1,9 @@
 allowBuilds:
   esbuild: true
 permissions:
+  lightweight-charts:
+    build: true
+    skills: true
   lightweight-charts-drawing:
     skills: true
 skills:

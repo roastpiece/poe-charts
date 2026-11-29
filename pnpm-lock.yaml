@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       lightweight-charts:
-        specifier: ^5.1.0
-        version: 5.2.0
+        specifier: ^5.3.0
+        version: 5.3.0
       lightweight-charts-drawing:
         specifier: ^0.11.1
-        version: 0.11.1(lightweight-charts@5.2.0)
+        version: 0.11.1(lightweight-charts@5.3.0)
       node-pg-migrate:
         specifier: ^9.0.0
         version: 9.0.0(@types/pg@8.23.1)(pg@8.23.1)
@@ -617,8 +617,8 @@ packages:
     peerDependencies:
       lightweight-charts: ^5.0.0
 
-  lightweight-charts@5.2.0:
-    resolution: {integrity: sha512-ey3Vas8UhV06ni+LT9TA1nEe4y8So4Mi6CL/oarNHFMyTktz/xy8e8+oh04Q//eO3t6etvFXgayz2fClyFQb5w==}
+  lightweight-charts@5.3.0:
+    resolution: {integrity: sha512-w16fu2/FteUkIJdgc9G2tOCKs1fwFSqnqF8+kMgHGv0uGIfcfpEJhziSaQbML1yrkbeg4nQXV3msjmhBzhLNhw==}
 
   locate-character@3.0.0:
     resolution: {integrity: sha512-SW13ws7BjaeJ6p7Q6CO2nchbYEc3X3J6WrmTTDto7yMPqVSZTUyY5Tjbid+Ab8gLnATtygYtiDIJGQRRn2ZOiA==}
@@ -1291,11 +1291,11 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  lightweight-charts-drawing@0.11.1(lightweight-charts@5.2.0):
+  lightweight-charts-drawing@0.11.1(lightweight-charts@5.3.0):
     dependencies:
-      lightweight-charts: 5.2.0
+      lightweight-charts: 5.3.0
 
-  lightweight-charts@5.2.0:
+  lightweight-charts@5.3.0:
     dependencies:
       fancy-canvas: 2.1.0
 
