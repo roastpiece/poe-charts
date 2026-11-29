@@ -88,6 +88,7 @@
 				<select name="sort" value={data.sort} disabled={loading} onchange={submitForm}>
 					<option value="base" selected={data.sort === 'base'}>Base volume</option>
 					<option value="quote" selected={data.sort === 'quote'}>Quote volume</option>
+					<option value="divine" selected={data.sort === 'divine'}>Divine volume</option>
 				</select>
 			</label>
 		</form>

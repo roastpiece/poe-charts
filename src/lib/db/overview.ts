@@ -25,7 +25,7 @@ const SPARKLINE_BUCKET_SECONDS = 30 * 60;
 const CHAOS_ORB = 'Metadata/Items/Currency/CurrencyRerollRare';
 const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
 
-export type OverviewSort = 'base' | 'quote';
+export type OverviewSort = 'base' | 'quote' | 'divine';
 
 export type TopPair = {
 	fileKey: string;
@@ -245,7 +245,7 @@ export const listTopPairsByCategory = async (
 		 SELECT file_key, stored_base_item, stored_quote_item, base_item, quote_item, base_volume, quote_volume
 		 FROM oriented
 		 ORDER BY CASE WHEN $6 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
-		 LIMIT $7::int`,
+		 LIMIT CASE WHEN $6 = 'divine' THEN NULL::int ELSE $7::int END`,
 		[league, category, options.endTs, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort, OVERVIEW_PAIR_LIMIT]
 	);
 
@@ -271,7 +271,7 @@ export const listTopPairsByCategory = async (
 	const chaosDivine = chaosDivineMarkets.get(CHAOS_ORB) ?? null;
 	const divinesPerChaos = chaosDivine ? priceInCounter(chaosDivine, CHAOS_ORB, DIVINE_ORB) : null;
 
-	return rows.map((row) => ({
+	const ranked = rows.map((row) => ({
 		fileKey: row.fileKey,
 		storedBaseItem: row.storedBaseItem,
 		storedQuoteItem: row.storedQuoteItem,
@@ -290,6 +290,18 @@ export const listTopPairsByCategory = async (
 			divineMarkets
 		)
 	}));
+
+	if (options.sort !== 'divine') return ranked;
+
+	return ranked
+		.toSorted((a, b) => {
+			if (a.divineVolume == null && b.divineVolume == null) return a.fileKey.localeCompare(b.fileKey);
+			if (a.divineVolume == null) return 1;
+			if (b.divineVolume == null) return -1;
+			if (a.divineVolume !== b.divineVolume) return b.divineVolume - a.divineVolume;
+			return a.fileKey.localeCompare(b.fileKey);
+		})
+		.slice(0, OVERVIEW_PAIR_LIMIT);
 };
 
 type SparklineTickRow = {

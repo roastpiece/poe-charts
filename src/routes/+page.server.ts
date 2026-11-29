@@ -23,7 +23,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	const quoteCategory =
 		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
 
-	const sort: OverviewSort = url.searchParams.get('sort') === 'base' ? 'base' : 'quote';
+	const requestedSort = url.searchParams.get('sort');
+	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'divine' ? requestedSort : 'quote';
 	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
 	const topPairs =
