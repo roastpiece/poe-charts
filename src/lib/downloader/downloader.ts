@@ -1,6 +1,7 @@
 import type { ExchangeResponse } from '$lib/interfaces';
 import fs from 'node:fs';
 import { getNextChangeId, saveExchangePage } from '../db/markets.ts';
+import { rateLimitWaitSeconds } from './rateLimit.ts';
 
 const API_BASE = 'https://web.poecdn.com/api';
 export const CACHE_PATH = 'static/cache';
@@ -33,6 +34,10 @@ function getNextIdFromCache(): number | null {
     }
 }
 
+function sleep(seconds: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+}
+
 export async function downloadLatestData() {
     const storedId = await getNextChangeId();
     const lastId = storedId ?? getNextIdFromCache();
@@ -47,16 +52,14 @@ export async function downloadLatestData() {
 
         console.log(`Fetching id: ${nextId} (${new Date(nextId * 1000).toISOString()})`);
         const result = await fetch(url);
+        const wait = rateLimitWaitSeconds(result.headers, result.status);
 
         if (!result.ok) {
             if (result.status === 429) {
-                const delay = result.headers.get('Retry-After');
-                if (delay != null) {
-                    const seconds = Number.parseInt(delay, 10);
-                    console.log(`Rate Limited: waiting ${seconds} seconds`);
-                    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-                    continue;
-                }
+                await result.body?.cancel();
+                console.log(`Rate Limited: waiting ${wait} seconds`);
+                await sleep(wait);
+                continue;
             }
             throw new Error(`Currency exchange request failed: ${result.status} ${result.statusText}`);
         }
@@ -69,5 +72,9 @@ export async function downloadLatestData() {
 
         await saveExchangePage(data, nextId);
         nextId = data.next_change_id;
+        if (wait > 0) {
+            console.log(`Rate limit: waiting ${wait} seconds`);
+            await sleep(wait);
+        }
     }
 }
