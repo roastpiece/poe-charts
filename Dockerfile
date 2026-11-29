@@ -24,5 +24,10 @@ RUN pnpm install --frozen-lockfile --prod
 COPY --from=build /app/build ./build
 COPY --from=build /app/static/base_items.json ./static/base_items.json
 
+# Node runs this script with type stripping, so the source it imports has to be present.
+COPY scripts/updateCache.ts ./scripts/updateCache.ts
+COPY src/lib/db ./src/lib/db
+COPY src/lib/downloader ./src/lib/downloader
+
 EXPOSE 3000
 CMD ["node", "build/index.js"]
