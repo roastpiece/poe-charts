@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getMarketSeries } from '$lib/db/series';
-import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/seriesLimits';
+import { getMarketSeries } from '$lib/common/db/series';
+import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/common/seriesLimits';
 
 const DEFAULT_HOURS = 24;
 const MAX_HOURS = 24 * 30;

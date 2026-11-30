@@ -1,5 +1,5 @@
-import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/db/leagues';
-import { listMarkets } from '$lib/db/series';
+import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/common/db/leagues';
+import { listMarkets } from '$lib/common/db/series';
 import { itemKey, itemLabel, loadItemNames } from '$lib/items';
 import { remember } from '$lib/responseCache';
 import { json } from '@sveltejs/kit';

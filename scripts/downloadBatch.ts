@@ -1,5 +1,5 @@
-import { closePool } from '../src/lib/db/pool.ts';
-import { downloadBatchedData } from '../src/lib/downloader/batch.ts';
+import { closePool } from '../src/lib/common/db/pool.ts';
+import { downloadBatchedData } from '../src/lib/common/downloader/batch.ts';
 
 const usage = 'Usage: node scripts/downloadBatch.ts <start_id> <end_id> <batch_size>';
 

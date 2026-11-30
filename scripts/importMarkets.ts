@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { MarketSeries } from '../src/lib/interfaces.ts';
-import { closePool, getPool } from '../src/lib/db/pool.ts';
-import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/db/markets.ts';
+import type { MarketSeries } from '../src/lib/common/interfaces.ts';
+import { closePool, getPool } from '../src/lib/common/db/pool.ts';
+import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/common/db/markets.ts';
 
 const MARKETS_PATH = 'static/markets';
 const CACHE_PATH = 'static/cache';

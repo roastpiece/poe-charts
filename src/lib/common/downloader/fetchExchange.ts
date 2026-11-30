@@ -1,4 +1,4 @@
-import type { ExchangeResponse } from '$lib/interfaces';
+import type { ExchangeResponse } from '../interfaces.ts';
 import { rateLimitWaitSeconds } from './rateLimit.ts';
 
 export const API_BASE = 'https://web.poecdn.com/api';

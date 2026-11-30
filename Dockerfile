@@ -29,8 +29,7 @@ COPY scripts/updateCache.ts ./scripts/updateCache.ts
 COPY scripts/downloadBatch.ts ./scripts/downloadBatch.ts
 COPY scripts/migrateDb.ts ./scripts/migrateDb.ts
 COPY scripts/migrations ./scripts/migrations
-COPY src/lib/db ./src/lib/db
-COPY src/lib/downloader ./src/lib/downloader
+COPY src/lib/common ./src/lib/common
 
 EXPOSE 3000
 CMD ["node", "build/index.js"]

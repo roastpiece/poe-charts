@@ -1,4 +1,4 @@
-import { pairRecord } from '$lib/db/ticks';
+import { pairRecord } from '$lib/common/db/ticks';
 import type { MarketSeriesEntry } from './types';
 
 export const SERIES_CACHE_DB = 'poe-charts';

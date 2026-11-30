@@ -1,5 +1,5 @@
-import { closePool } from '../src/lib/db/pool.ts';
-import { downloadLatestData } from '../src/lib/downloader/downloader.ts';
+import { closePool } from '../src/lib/common/db/pool.ts';
+import { downloadLatestData } from '../src/lib/common/downloader/downloader.ts';
 
 try {
 	await downloadLatestData();

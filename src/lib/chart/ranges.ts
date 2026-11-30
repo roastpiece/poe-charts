@@ -1,4 +1,4 @@
-import { activeLeagueSummaries, type LeagueSummary } from '$lib/leagueSummaries';
+import { activeLeagueSummaries, type LeagueSummary } from '$lib/common/leagueSummaries';
 import type { LeagueOption } from './types';
 
 export const STALE_DATA_SECONDS = 24 * 3600;

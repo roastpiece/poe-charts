@@ -1,4 +1,4 @@
-import type { ExchangeResponse } from '$lib/interfaces';
+import type { ExchangeResponse } from '../interfaces.ts';
 import fs from 'node:fs';
 import { getNextChangeId, saveExchangePage } from '../db/markets.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';

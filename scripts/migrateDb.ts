@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
-import '../src/lib/db/pool.ts';
+import '../src/lib/common/db/pool.ts';
 
 const usage = 'Usage: node scripts/migrateDb.ts [up|down|status] [count]';
 

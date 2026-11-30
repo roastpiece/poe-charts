@@ -1,5 +1,5 @@
-import type { MarketSeriesEntry } from '../interfaces.ts';
-import { getLatestEntries } from '../db/series.ts';
+import type { MarketSeriesEntry } from '../common/interfaces.ts';
+import { getLatestEntries } from '../common/db/series.ts';
 
 export type { ItemDescription, ItemDescriptions } from '../items.ts';
 export { loadItemDescriptions as getItemDescriptions } from '../items.ts';

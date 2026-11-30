@@ -20,7 +20,7 @@
 		writePairBookmarks
 	} from '$lib/chart/persistence';
 	import { defaultBarSizeHours, rangeHours, type RangeValue } from '$lib/chart/ranges';
-	import { MAX_SERIES_SPAN_SECONDS } from '$lib/seriesLimits';
+	import { MAX_SERIES_SPAN_SECONDS } from '$lib/common/seriesLimits';
 	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '$lib/chart/seriesLoad';
 	import type {
 		ChartMode,
