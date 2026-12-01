@@ -288,14 +288,18 @@
 				<p>{rangeStart}–{rangeEnd} of {data.total}</p>
 				{#if pageCount > 1}
 					{#if data.page > 1}
+						<a href={hrefWithPage(1)}>First</a>
 						<a href={hrefWithPage(data.page - 1)}>Previous</a>
 					{:else}
+						<span class="pager-disabled">First</span>
 						<span class="pager-disabled">Previous</span>
 					{/if}
 					<span>Page {data.page} of {pageCount}</span>
 					{#if data.page < pageCount}
 						<a href={hrefWithPage(data.page + 1)}>Next</a>
+						<a href={hrefWithPage(pageCount)}>Last</a>
 					{:else}
+						<span class="pager-disabled">Last</span>
 						<span class="pager-disabled">Next</span>
 					{/if}
 				{/if}

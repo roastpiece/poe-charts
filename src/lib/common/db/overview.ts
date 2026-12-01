@@ -260,6 +260,7 @@ const overviewPairsSql = (selected: string, endTsParam: string, windowParam: str
 	            SUM(t.volume_quote) AS volume_quote
 	     FROM market_ticks t
 	     WHERE t.market_id = m.id
+		   AND (t.volume_base > 0 OR t.volume_quote > 0)
 	       AND t.ts >= ${endTsParam}::int - ${windowParam}::int
 	       AND t.ts <= ${endTsParam}::int
 	   ) vol ON true
@@ -267,7 +268,8 @@ const overviewPairsSql = (selected: string, endTsParam: string, windowParam: str
 	 SELECT file_key, base_item, quote_item, base_category, quote_category,
 	        volume_base AS base_volume, volume_quote AS quote_volume,
 	        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts
-	 FROM aggregated`;
+	 FROM aggregated
+	 WHERE volume_base > 0 OR volume_quote > 0`;
 
 /** Distinct item paths that appear on either side of a market in this league. */
 export const listLeagueItems = async (realm: Realm, league: string): Promise<string[]> => {
