@@ -236,17 +236,17 @@
 
 	.page {
 		height: 100vh;
-		height: 100dvh;
 		padding: 0.6rem;
 		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
-		overflow: hidden;
+		overflow: auto;
+		scrollbar-width: thin;
 	}
 
 	.panel {
 		flex: 1 1 auto;
-		min-height: 0;
+		min-height: fit-content;
 		width: 100%;
 		max-width: 90rem;
 		margin: 0 auto;
@@ -339,7 +339,7 @@
 	.results {
 		position: relative;
 		flex: 1 1 auto;
-		min-height: 0;
+		min-height: fit-content;
 		display: flex;
 		flex-direction: column;
 	}
@@ -403,23 +403,17 @@
 	thead {
 		flex: none;
 		display: block;
-		overflow-y: scroll;
-		scrollbar-color: transparent transparent;
-	}
-
-	thead::-webkit-scrollbar {
-		background: transparent;
-	}
-
-	thead::-webkit-scrollbar-thumb {
-		background: transparent;
+		position: sticky;
+		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
+		top: -0.6rem;
+		z-index: 10;
 	}
 
 	tbody {
 		flex: 1 1 auto;
 		min-height: 0;
 		display: block;
-		overflow-y: auto;
+		/*overflow-y: auto;*/
 		scrollbar-color: #334155 transparent;
 	}
 
