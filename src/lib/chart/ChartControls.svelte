@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
 	import DataAsOf from '$lib/DataAsOf.svelte';
+	import Hint from '$lib/Hint.svelte';
 	import { readOverviewHref } from '$lib/overviewScroll';
 	import {
 		INDICATOR_SOURCES,
@@ -34,6 +35,11 @@
 		IndicatorSource,
 		IndicatorType,
 		LeagueOption,
+		MarketIndicatorConfig,
+		MarketIndicatorCurrency,
+		MarketIndicatorNormalization,
+		MarketIndicatorSmoothing,
+		MarketIndicatorType,
 		MarketPairOption,
 		PairBookmark
 	} from './types';
@@ -63,6 +69,7 @@
 		pendingIndicatorType = $bindable(),
 		pendingIndicatorPlacement = $bindable(),
 		indicatorConfigs = $bindable(),
+		marketIndicatorConfigs = $bindable(),
 		pairBookmarks,
 		leagueOptions,
 		marketPairs,
@@ -87,6 +94,7 @@
 		onselectbookmark,
 		onvisualizationchange,
 		onindicatorschange,
+		onmarketindicatorschange,
 		onexportdrawings,
 		onimportdrawings
 	}: {
@@ -107,6 +115,7 @@
 		pendingIndicatorType: IndicatorType;
 		pendingIndicatorPlacement: IndicatorPlacement;
 		indicatorConfigs: IndicatorConfig[];
+		marketIndicatorConfigs: MarketIndicatorConfig[];
 		pairBookmarks: PairBookmark[];
 		leagueOptions: LeagueOption[];
 		marketPairs: MarketPairOption[];
@@ -131,6 +140,7 @@
 		onselectbookmark: (pair: MarketPairOption) => void | Promise<void>;
 		onvisualizationchange: (next: { forcePairReverse: boolean; autoReverseIfQuoteLower: boolean }) => void;
 		onindicatorschange: () => void;
+		onmarketindicatorschange: () => void;
 		onexportdrawings: () => void;
 		onimportdrawings: () => void;
 	} = $props();
@@ -147,6 +157,20 @@
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
 	const indicatorDisplayName = (type: IndicatorType): string => indicatorLabelByType.get(type) ?? type;
+	const marketIndicatorLabels: Record<MarketIndicatorType, string> = {
+		'stock-range': 'Stock Range',
+		'stock-activity': 'Stock Activity',
+		'depth-index': 'Depth Index',
+		turnover: 'Turnover',
+		'stock-imbalance': 'Stock Imbalance (experimental)'
+	};
+	const MARKET_DATA_HINT =
+		'Stock Range: lowest to highest available stock observed during each completed hour; a wider band means more inventory movement, not a live order book.\n\n' +
+		'Stock Activity: that range relative to the hour’s midpoint; higher values mean stock changed more within the hour.\n\n' +
+		'Depth Index: log-scaled combined stock. Compare this pair with its own history, not with other pairs.\n\n' +
+		'Turnover: traded volume relative to available stock; higher values mean inventory changed hands faster.\n\n' +
+		'Stock Imbalance: price-normalized difference between the two currencies’ stock. It is experimental, not a directional signal.\n\n' +
+		'All values are historical hourly aggregates and should be read as market-state context, not predictions.';
 
 	const filteredLeagues = $derived(filterLeagueOptions(leagueOptions, leagueInput, league, showStaleLeagues));
 	const leagueChoices = $derived<ComboboxOption[]>(
@@ -355,6 +379,41 @@
 			return next;
 		});
 		onindicatorschange();
+	};
+
+	const addMarketIndicator = (type: MarketIndicatorType) => {
+		const indicator: MarketIndicatorConfig = {
+			id: marketIndicatorConfigs.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1,
+			type,
+			currency: type === 'depth-index' || type === 'stock-imbalance' ? 'both' : 'base',
+			normalization: 'raw',
+			smoothing: 'none',
+			length: 24,
+			compareVolume: false
+		};
+		marketIndicatorConfigs = [...marketIndicatorConfigs, indicator];
+		onmarketindicatorschange();
+	};
+
+	const toggleQuickMarketIndicator = (type: 'stock-range' | 'stock-activity') => {
+		if (marketIndicatorConfigs.some((entry) => entry.type === type)) {
+			marketIndicatorConfigs = marketIndicatorConfigs.filter((entry) => entry.type !== type);
+			onmarketindicatorschange();
+			return;
+		}
+		addMarketIndicator(type);
+	};
+
+	const updateMarketIndicator = (id: number, patch: Partial<MarketIndicatorConfig>) => {
+		marketIndicatorConfigs = marketIndicatorConfigs.map((entry) =>
+			entry.id === id ? { ...entry, ...patch } : entry
+		);
+		onmarketindicatorschange();
+	};
+
+	const removeMarketIndicator = (id: number) => {
+		marketIndicatorConfigs = marketIndicatorConfigs.filter((entry) => entry.id !== id);
+		onmarketindicatorschange();
 	};
 </script>
 
@@ -568,6 +627,130 @@
 			<span class="viz-note">Auto reverse active</span>
 		{/if}
 	</div>
+
+	<section class="indicator-toolbar market-toolbar">
+		<div class="indicator-toolbar-main">
+			<div class="toolbar-label-row">
+				<span class="toolbar-label">Market data</span>
+				<Hint
+					label="How to interpret market data indicators"
+					text={MARKET_DATA_HINT}
+					width={340}
+				/>
+			</div>
+			<div class="market-quick-actions">
+				<button
+					type="button"
+					class:active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-range')}
+					onclick={() => toggleQuickMarketIndicator('stock-range')}>Stock Range</button
+				>
+				<button
+					type="button"
+					class:active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-activity')}
+					onclick={() => toggleQuickMarketIndicator('stock-activity')}>Stock Activity</button
+				>
+			</div>
+			<div class="market-add-actions">
+				<button type="button" onclick={() => addMarketIndicator('depth-index')}>+ Depth</button>
+				<button type="button" onclick={() => addMarketIndicator('turnover')}>+ Turnover</button>
+				<button type="button" onclick={() => addMarketIndicator('stock-imbalance')}>+ Imbalance*</button>
+			</div>
+			<p class="draw-help">Market-state measures from hourly stock and volume. * Experimental, not a trading signal.</p>
+		</div>
+
+		{#if marketIndicatorConfigs.length > 0}
+			<div class="indicator-chip-row">
+				{#each marketIndicatorConfigs as indicator (indicator.id)}
+					<div class="indicator-chip">
+						<details>
+							<summary>{marketIndicatorLabels[indicator.type]}</summary>
+							<div class="indicator-settings-grid">
+								{#if indicator.type !== 'depth-index' && indicator.type !== 'stock-imbalance'}
+									<label>
+										Currency
+										<select
+											value={indicator.currency}
+											onchange={(event) =>
+												updateMarketIndicator(indicator.id, {
+													currency: (event.currentTarget as HTMLSelectElement)
+														.value as MarketIndicatorCurrency
+												})}
+										>
+											<option value="base">Base</option>
+											<option value="quote">Quote</option>
+											<option value="both">Both</option>
+										</select>
+									</label>
+								{/if}
+								{#if indicator.type === 'depth-index'}
+									<label>
+										Normalization
+										<select
+											value={indicator.normalization}
+											onchange={(event) =>
+												updateMarketIndicator(indicator.id, {
+													normalization: (event.currentTarget as HTMLSelectElement)
+														.value as MarketIndicatorNormalization
+												})}
+										>
+											<option value="raw">Pair-relative level</option>
+											<option value="rolling-z-score">Robust rolling z-score</option>
+										</select>
+									</label>
+								{/if}
+								{#if indicator.type !== 'stock-range'}
+									<label>
+										Smoothing
+										<select
+											value={indicator.smoothing}
+											onchange={(event) =>
+												updateMarketIndicator(indicator.id, {
+													smoothing: (event.currentTarget as HTMLSelectElement)
+														.value as MarketIndicatorSmoothing
+												})}
+										>
+											<option value="none">None</option>
+											<option value="rolling-median">Rolling median</option>
+										</select>
+									</label>
+									<label>
+										Window
+										<input
+											type="number"
+											min="2"
+											max="500"
+											value={indicator.length}
+											onchange={(event) =>
+												updateMarketIndicator(indicator.id, {
+													length: Math.max(
+														2,
+														Math.floor(Number((event.currentTarget as HTMLInputElement).value) || 24)
+													)
+												})}
+										/>
+									</label>
+								{/if}
+								{#if indicator.type === 'stock-activity'}
+									<label class="checkbox-label">
+										<input
+											type="checkbox"
+											checked={indicator.compareVolume}
+											onchange={(event) =>
+												updateMarketIndicator(indicator.id, {
+													compareVolume: (event.currentTarget as HTMLInputElement).checked
+												})}
+										/>
+										Normalized volume
+									</label>
+								{/if}
+							</div>
+						</details>
+						<button type="button" class="chip-remove" onclick={() => removeMarketIndicator(indicator.id)}>x</button>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	</section>
 
 	<section class="indicator-toolbar">
 		<div class="indicator-toolbar-main indicator-toolbar-group">
@@ -899,6 +1082,34 @@
 		min-height: 0;
 	}
 
+	.market-toolbar {
+		padding-top: 0.1rem;
+	}
+
+	.market-quick-actions,
+	.market-add-actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.34rem;
+	}
+
+	.market-add-actions {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.market-quick-actions button,
+	.market-add-actions button {
+		padding: 0.32rem 0.3rem;
+		font-size: 0.7rem;
+		background: #164e63;
+		border: 1px solid #0e7490;
+	}
+
+	.market-quick-actions button.active {
+		background: #0284c7;
+		border-color: #38bdf8;
+	}
+
 	.indicator-toolbar-main {
 		display: flex;
 		align-items: stretch;
@@ -925,6 +1136,12 @@
 		text-transform: uppercase;
 		color: #84a9d8;
 		padding: 0.05rem 0.1rem;
+	}
+
+	.toolbar-label-row {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
 	}
 
 	.toolbar-fields {

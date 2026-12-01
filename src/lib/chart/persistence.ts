@@ -1,11 +1,12 @@
 import type { Realm } from '$lib/common/realm';
-import type { IndicatorConfig, PairBookmark } from './types';
+import type { IndicatorConfig, MarketIndicatorConfig, PairBookmark } from './types';
 import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants';
 import { indicatorNeedsLength } from './indicators';
 
 export const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 export const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
 export const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
+export const PAIR_MARKET_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-market-indicators';
 
 export const getDrawingsStorageKey = (
 	realm: Realm,
@@ -24,6 +25,13 @@ export const getIndicatorsStorageKey = (
 ): string => {
 	return `${PAIR_INDICATORS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
 };
+
+export const getMarketIndicatorsStorageKey = (
+	realm: Realm,
+	leagueKey: string,
+	baseKey: string,
+	quoteKey: string
+): string => `${PAIR_MARKET_INDICATORS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
 
 const legacyDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
 	return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
@@ -186,4 +194,62 @@ export const hydrateIndicatorConfigs = (entries: unknown[]): IndicatorConfig[] =
 			...entry,
 			length: indicatorNeedsLength(entry.type) ? Math.max(1, entry.length) : 1
 		}));
+};
+
+const MARKET_INDICATOR_TYPES = [
+	'stock-range',
+	'stock-activity',
+	'depth-index',
+	'turnover',
+	'stock-imbalance'
+] as const;
+
+export const savePairMarketIndicators = (
+	storage: Storage,
+	realm: Realm,
+	leagueKey: string,
+	baseKey: string,
+	quoteKey: string,
+	indicators: MarketIndicatorConfig[]
+) => {
+	const key = getMarketIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey);
+	if (indicators.length === 0) storage.removeItem(key);
+	else storage.setItem(key, JSON.stringify(indicators));
+};
+
+export const loadPairMarketIndicators = (
+	storage: Storage,
+	realm: Realm,
+	leagueKey: string,
+	baseKey: string,
+	quoteKey: string
+): MarketIndicatorConfig[] => {
+	try {
+		const stored = storage.getItem(getMarketIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey));
+		if (!stored) return [];
+		const parsed = JSON.parse(stored) as unknown;
+		if (!Array.isArray(parsed)) return [];
+		return parsed.flatMap((entry): MarketIndicatorConfig[] => {
+			if (!entry || typeof entry !== 'object') return [];
+			const value = entry as Partial<MarketIndicatorConfig>;
+			if (typeof value.id !== 'number' || !Number.isFinite(value.id)) return [];
+			if (!MARKET_INDICATOR_TYPES.includes(value.type as (typeof MARKET_INDICATOR_TYPES)[number])) return [];
+			if (value.currency !== 'base' && value.currency !== 'quote' && value.currency !== 'both') return [];
+			const normalization = value.normalization === 'rolling-z-score' ? 'rolling-z-score' : 'raw';
+			const smoothing = value.smoothing === 'rolling-median' ? 'rolling-median' : 'none';
+			return [
+				{
+					id: Math.floor(value.id),
+					type: value.type as MarketIndicatorConfig['type'],
+					currency: value.currency,
+					normalization,
+					smoothing,
+					length: Math.max(2, Math.floor(Number(value.length) || 24)),
+					compareVolume: value.compareVolume === true
+				}
+			];
+		});
+	} catch {
+		return [];
+	}
 };

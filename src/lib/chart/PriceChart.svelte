@@ -11,6 +11,7 @@
 		type IChartApi,
 		type ISeriesApi
 	} from 'lightweight-charts';
+	import { createHLCAreaSeries } from '@tradingview/lwc-plugin-hlc-area-series';
 	import { DrawingManager, type OHLC } from 'lightweight-charts-drawing';
 	import DrawingToolbar from './drawing/DrawingToolbar.svelte';
 	import { INDICATOR_COLORS, INDICATOR_TYPES } from './constants';
@@ -20,8 +21,17 @@
 		calculateBollingerBandsPoints,
 		calculateIndicatorPoints
 	} from './indicators';
+	import { calculateMarketIndicator } from './marketIndicators';
 	import { createChartTimeFormatter, toUtcMillis } from './utils';
-	import type { CandlePoint, ChartMode, IndicatorConfig, IndicatorType, VolumePoint } from './types';
+	import type {
+		CandlePoint,
+		ChartMode,
+		IndicatorConfig,
+		IndicatorType,
+		MarketIndicatorConfig,
+		StockBar,
+		VolumePoint
+	} from './types';
 
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
 
@@ -49,13 +59,16 @@
 	let attachedDrawingSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null = null;
 	let drawingPersistTimer = 0;
 	const indicatorSeries = new Map<number, ISeriesApi<'Line'>[]>();
+	let marketIndicatorCleanups: Array<() => void> = [];
 
 	let latestCandles: CandlePoint[] = [];
 	let latestVolumes: VolumePoint[] = [];
+	let latestStocks: StockBar[] = [];
 	let activeChartMode: ChartMode = 'raw-range-candles';
 	let activeBarSizeHours = 1;
 	let activeTimeZone = 'UTC';
 	let activeIndicatorConfigs: IndicatorConfig[] = [];
+	let activeMarketIndicatorConfigs: MarketIndicatorConfig[] = [];
 	let suppressVisibleRangeLoad = false;
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
@@ -142,6 +155,11 @@
 		indicatorSeries.clear();
 	};
 
+	const clearMarketIndicatorSeries = () => {
+		for (const cleanup of marketIndicatorCleanups) cleanup();
+		marketIndicatorCleanups = [];
+	};
+
 	const reflowPaneSizes = () => {
 		if (!priceChart) return;
 		const panes = priceChart.panes();
@@ -162,6 +180,7 @@
 		if (!priceChart || !priceSeries || !volumeSeries) return;
 		const chart = priceChart;
 
+		clearMarketIndicatorSeries();
 		clearIndicatorSeries();
 		if (activeIndicatorConfigs.length === 0) {
 			reflowPaneSizes();
@@ -244,6 +263,109 @@
 		reflowPaneSizes();
 	};
 
+	const renderMarketIndicators = (stocks: StockBar[]) => {
+		if (!priceChart) return;
+		const chart = priceChart;
+		clearMarketIndicatorSeries();
+
+		for (const config of activeMarketIndicatorConfigs) {
+			const paneIndex = chart.panes().length;
+			const result = calculateMarketIndicator(stocks, config);
+			const registered: Array<() => void> = [];
+			const register = <T,>(series: T, remove: (value: T) => void): T => {
+				registered.push(() => remove(series));
+				return series;
+			};
+
+			if (config.type === 'stock-range') {
+				const formatRawStock = (value: number) => Math.round(Math.expm1(value)).toLocaleString();
+				if (result.baseRange.length > 0) {
+					const series = register(
+						createHLCAreaSeries(chart, {
+							title: config.currency === 'both' ? 'Base stock' : 'Stock range',
+							priceFormat: { type: 'custom', formatter: formatRawStock },
+							highLineColor: '#38bdf8',
+							lowLineColor: '#0284c7',
+							closeLineColor: '#e0f2fe',
+							highAreaColor: 'rgba(56, 189, 248, 0.18)',
+							lowAreaColor: 'rgba(14, 165, 233, 0.10)',
+							lineType: 'step'
+						}, paneIndex),
+						(series) => chart.removeSeries(series)
+					);
+					series.setData(result.baseRange);
+				}
+				if (result.quoteRange.length > 0) {
+					const series = register(
+						createHLCAreaSeries(chart, {
+							title: config.currency === 'both' ? 'Quote stock' : 'Stock range',
+							priceFormat: { type: 'custom', formatter: formatRawStock },
+							highLineColor: '#a78bfa',
+							lowLineColor: '#7c3aed',
+							closeLineColor: '#ede9fe',
+							highAreaColor: 'rgba(167, 139, 250, 0.16)',
+							lowAreaColor: 'rgba(124, 58, 237, 0.10)',
+							lineType: 'step'
+						}, paneIndex),
+						(series) => chart.removeSeries(series)
+					);
+					series.setData(result.quoteRange);
+				}
+			} else {
+				const histogram = config.type === 'stock-activity' || config.type === 'turnover';
+				const definition = histogram ? HistogramSeries : LineSeries;
+				const title =
+					config.type === 'stock-activity'
+						? 'Stock activity'
+						: config.type === 'depth-index'
+							? 'Depth index'
+							: config.type === 'turnover'
+								? 'Turnover'
+								: 'Stock imbalance (experimental)';
+				const primary = register(
+					chart.addSeries(
+						definition,
+						{
+							title,
+							color: config.type === 'stock-imbalance' ? '#f472b6' : '#22d3ee',
+							priceLineVisible: false,
+							lastValueVisible: true,
+							priceFormat: { type: 'custom', formatter: (value: number) => value.toFixed(3) }
+						},
+						paneIndex
+					),
+					(series) => chart.removeSeries(series)
+				);
+				primary.setData(result.primary);
+
+				if (result.secondary.length > 0) {
+					const comparison = register(
+						chart.addSeries(
+							LineSeries,
+							{
+								title: 'Normalized volume',
+								color: '#f59e0b',
+								lineWidth: 1,
+								priceLineVisible: false,
+								lastValueVisible: false
+							},
+							paneIndex
+						),
+						(series) => chart.removeSeries(series)
+					);
+					comparison.setData(result.secondary);
+				}
+			}
+
+			if (registered.length > 0) {
+				marketIndicatorCleanups.push(() => {
+					for (const cleanup of registered) cleanup();
+				});
+			}
+		}
+		reflowPaneSizes();
+	};
+
 	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[], fitContent = true) => {
 		if (!priceChartContainer) return;
 		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
@@ -293,15 +415,23 @@
 		chartMode: ChartMode;
 		barSizeHours: number;
 		indicatorConfigs: IndicatorConfig[];
+		marketIndicatorConfigs: MarketIndicatorConfig[];
 		indicators: boolean;
 	};
 
-	export function render(candles: CandlePoint[], volumes: VolumePoint[], options: ChartRenderOptions) {
+	export function render(
+		candles: CandlePoint[],
+		volumes: VolumePoint[],
+		stocks: StockBar[],
+		options: ChartRenderOptions
+	) {
 		latestCandles = candles;
 		latestVolumes = volumes;
+		latestStocks = stocks;
 		activeChartMode = options.chartMode;
 		activeBarSizeHours = options.barSizeHours;
 		activeIndicatorConfigs = options.indicatorConfigs;
+		activeMarketIndicatorConfigs = options.marketIndicatorConfigs;
 
 		if (options.indicators) priceSeries?.applyOptions({ title: options.title });
 
@@ -313,6 +443,7 @@
 		try {
 			renderCharts(candles, volumes, options.fitContent);
 			if (options.indicators) renderIndicators(candles, volumes);
+			if (options.indicators) renderMarketIndicators(stocks);
 			if (pinnedPriceRange) priceScale?.setVisibleRange(pinnedPriceRange);
 		} finally {
 			suppressVisibleRangeLoad = false;
@@ -321,8 +452,20 @@
 
 	export function refreshIndicators(configs: IndicatorConfig[]) {
 		if (!priceChart) return;
+		const visibleRange = priceChart.timeScale().getVisibleLogicalRange();
 		activeIndicatorConfigs = configs;
 		renderIndicators(latestCandles, latestVolumes);
+		renderMarketIndicators(latestStocks);
+		if (visibleRange) priceChart.timeScale().setVisibleLogicalRange(visibleRange);
+	}
+
+	export function refreshMarketIndicators(configs: MarketIndicatorConfig[]) {
+		if (!priceChart) return;
+		const visibleRange = priceChart.timeScale().getVisibleLogicalRange();
+		activeMarketIndicatorConfigs = configs;
+		renderIndicators(latestCandles, latestVolumes);
+		renderMarketIndicators(latestStocks);
+		if (visibleRange) priceChart.timeScale().setVisibleLogicalRange(visibleRange);
 	}
 
 	export function onModeChange(mode: ChartMode, barSizeHours: number) {
@@ -347,12 +490,14 @@
 	export function clear() {
 		latestCandles = [];
 		latestVolumes = [];
+		latestStocks = [];
 		priceSeries?.setData([]);
 		midpointSeries?.setData([]);
 		highSeries?.setData([]);
 		lowSeries?.setData([]);
 		volumeSeries?.setData([]);
 		clearIndicatorSeries();
+		clearMarketIndicatorSeries();
 	}
 
 	export function exportDrawingsJson(): string | null {
@@ -507,6 +652,7 @@
 			drawingManager = null;
 			attachedDrawingSeries = null;
 			clearIndicatorSeries();
+			clearMarketIndicatorSeries();
 			priceChart?.remove();
 			priceChart = null;
 			priceSeries = null;

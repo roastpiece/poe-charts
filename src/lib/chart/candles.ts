@@ -1,6 +1,6 @@
 import type { UTCTimestamp } from 'lightweight-charts';
 import { downsampleSeries } from './downsample';
-import type { CandlePoint, MarketSeriesEntry, VolumePoint } from './types';
+import type { CandlePoint, MarketSeriesEntry, StockBar, StockInterval, VolumePoint } from './types';
 
 export const RATIO_OUTLIER_MULTIPLIER = 4;
 
@@ -78,6 +78,21 @@ export const getRepresentativeRate = (
 	return null;
 };
 
+const getStockInterval = (entry: MarketSeriesEntry, currency: string): StockInterval | null => {
+	const low = getValueByKey(entry.lowest_stock, currency);
+	const high = getValueByKey(entry.highest_stock, currency);
+	if (low == null || high == null || !Number.isFinite(low) || !Number.isFinite(high) || low < 0 || high < 0) {
+		return null;
+	}
+	const orderedLow = Math.min(low, high);
+	const orderedHigh = Math.max(low, high);
+	return {
+		low: orderedLow,
+		high: orderedHigh,
+		midpoint: (orderedLow + orderedHigh) / 2
+	};
+};
+
 export const buildRangeLineData = (
 	candles: CandlePoint[]
 ): { midpointData: VolumePoint[]; highData: VolumePoint[]; lowData: VolumePoint[] } => {
@@ -141,6 +156,7 @@ export const buildChartSeries = (input: {
 	shouldReverse: boolean;
 	candles: CandlePoint[];
 	volumes: VolumePoint[];
+	stocks: StockBar[];
 } => {
 	const allEntries = [...input.entries].sort((a, b) => a.timestamp - b.timestamp);
 	const representativeRate = getRepresentativeRate(allEntries, input.baseCurrency, input.quoteCurrency);
@@ -151,10 +167,19 @@ export const buildChartSeries = (input: {
 	const chartBaseCurrency = shouldReverse ? input.quoteCurrency : input.baseCurrency;
 	const chartQuoteCurrency = shouldReverse ? input.baseCurrency : input.quoteCurrency;
 
-	let previousClose: number | null = representativeRate;
+	const displayedRepresentativeRate =
+		shouldReverse && representativeRate != null && representativeRate !== 0
+			? 1 / representativeRate
+			: representativeRate;
+	let previousClose: number | null = displayedRepresentativeRate;
 	const chartPoints: CandlePoint[] = allEntries
 		.map((entry) => {
-			const bounds = getRatioBounds(entry, chartBaseCurrency, chartQuoteCurrency, previousClose ?? representativeRate);
+			const bounds = getRatioBounds(
+				entry,
+				chartBaseCurrency,
+				chartQuoteCurrency,
+				previousClose ?? displayedRepresentativeRate
+			);
 			if (bounds == null) return null;
 
 			const mid = (bounds.low + bounds.high) / 2;
@@ -187,15 +212,28 @@ export const buildChartSeries = (input: {
 		})
 		.filter((point): point is VolumePoint => point !== null);
 
+	const stockPoints: StockBar[] = allEntries.map((entry) => {
+		const bounds = getRatioBounds(entry, chartBaseCurrency, chartQuoteCurrency);
+		return {
+			time: entry.timestamp as UTCTimestamp,
+			base: getStockInterval(entry, chartBaseCurrency),
+			quote: getStockInterval(entry, chartQuoteCurrency),
+			baseVolume: getValueByKey(entry.volume_traded, chartBaseCurrency) ?? null,
+			quoteVolume: getValueByKey(entry.volume_traded, chartQuoteCurrency) ?? null,
+			price: bounds == null ? null : (bounds.low + bounds.high) / 2
+		};
+	});
+
 	const aggregated =
 		input.barSizeHours > 1
-			? downsampleSeries(chartPoints, volumePoints, input.barSizeHours * 3600)
-			: { candles: chartPoints, volumes: volumePoints };
+			? downsampleSeries(chartPoints, volumePoints, input.barSizeHours * 3600, stockPoints)
+			: { candles: chartPoints, volumes: volumePoints, stocks: stockPoints };
 
 	return {
 		autoPairReversed,
 		shouldReverse,
 		candles: aggregated.candles,
-		volumes: aggregated.volumes
+		volumes: aggregated.volumes,
+		stocks: aggregated.stocks
 	};
 };

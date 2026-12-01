@@ -13,9 +13,11 @@
 		hydrateIndicatorConfigs,
 		loadPairDrawings,
 		loadPairIndicatorsRaw,
+		loadPairMarketIndicators,
 		readPairBookmarks,
 		savePairDrawings,
 		savePairIndicators,
+		savePairMarketIndicators,
 		togglePairBookmarkList,
 		writePairBookmarks
 	} from '$lib/chart/persistence';
@@ -30,6 +32,7 @@
 		IndicatorPlacement,
 		IndicatorType,
 		LeagueOption,
+		MarketIndicatorConfig,
 		MarketPairOption,
 		OptionsResult,
 		PairBookmark
@@ -63,6 +66,7 @@
 	let forcePairReverse = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
+	let marketIndicatorConfigs = $state<MarketIndicatorConfig[]>([]);
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
 	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
 	let drawingDataText = $state('');
@@ -123,6 +127,14 @@
 			persistedQuote,
 			indicatorConfigs
 		);
+		savePairMarketIndicators(
+			window.localStorage,
+			persistedRealm,
+			persistedLeague,
+			persistedBase,
+			persistedQuote,
+			marketIndicatorConfigs
+		);
 	};
 
 	const restoreDrawingsForSelectedPair = () => {
@@ -144,11 +156,18 @@
 		if (!rawIndicators) {
 			indicatorConfigs = [];
 			refreshIndicators();
-			return;
+		} else {
+			indicatorConfigs = hydrateIndicatorConfigs(rawIndicators);
+			refreshIndicators();
 		}
-
-		indicatorConfigs = hydrateIndicatorConfigs(rawIndicators);
-		refreshIndicators();
+		marketIndicatorConfigs = loadPairMarketIndicators(
+			window.localStorage,
+			realm,
+			league,
+			baseCurrencyKey,
+			quoteCurrencyKey
+		);
+		chartView?.refreshMarketIndicators(marketIndicatorConfigs);
 	};
 
 	const exportDrawings = () => {
@@ -245,12 +264,13 @@
 
 		const allEntries = Array.from(loader.entries.values()).sort((a, b) => a.timestamp - b.timestamp);
 		if (allEntries.length === 0) {
-			chartView?.render([], [], {
+			chartView?.render([], [], [], {
 				fitContent,
 				preservePriceRange,
 				chartMode,
 				barSizeHours,
 				indicatorConfigs,
+				marketIndicatorConfigs,
 				indicators: false
 			});
 			loadedStart = null;
@@ -271,13 +291,14 @@
 		});
 		autoPairReversed = built.autoPairReversed;
 
-		chartView?.render(built.candles, built.volumes, {
+		chartView?.render(built.candles, built.volumes, built.stocks, {
 			fitContent,
 			preservePriceRange,
 			title: seriesTitle(built.shouldReverse),
 			chartMode,
 			barSizeHours,
 			indicatorConfigs,
+			marketIndicatorConfigs,
 			indicators: true
 		});
 	};
@@ -532,6 +553,11 @@
 		persistCurrentPairIndicators();
 	};
 
+	const onMarketIndicatorsChange = () => {
+		chartView?.refreshMarketIndicators(marketIndicatorConfigs);
+		persistCurrentPairIndicators();
+	};
+
 	onMount(() => {
 		hydrateSelectionFromUrl();
 		urlSyncEnabled = true;
@@ -577,6 +603,7 @@
 			bind:pendingIndicatorType
 			bind:pendingIndicatorPlacement
 			bind:indicatorConfigs
+			bind:marketIndicatorConfigs
 			{pairBookmarks}
 			{leagueOptions}
 			{marketPairs}
@@ -612,6 +639,7 @@
 				rebuildSeriesFromLoadedEntries(false);
 			}}
 			onindicatorschange={onIndicatorsChange}
+			onmarketindicatorschange={onMarketIndicatorsChange}
 			onexportdrawings={exportDrawings}
 			onimportdrawings={openImportDrawings}
 		/>
