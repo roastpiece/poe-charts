@@ -50,6 +50,7 @@
 		<p class="as-of">{latestLabel}</p>
 	{/if}
 	<p class="hint">GGG's API serves data that is at least 1 hour old.</p>
+	<p class="hint">PoE Charts is not affiliated with or endorsed by Grinding Gear Games.</p>
 </div>
 
 <style>
