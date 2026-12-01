@@ -392,24 +392,26 @@
 			void onrefresh();
 		}}
 	>
-		<label>
-			Realm
-			<select bind:value={realm} disabled={loadingOptions} onchange={() => void onrealmchange()}>
-				{#each REALMS as value (value)}
-					<option {value}>{REALM_LABELS[value]}</option>
-				{/each}
-			</select>
-		</label>
+		<div class="flex">
+			<label>
+				Realm
+				<select bind:value={realm} disabled={loadingOptions} onchange={() => void onrealmchange()}>
+					{#each REALMS as value (value)}
+						<option {value}>{REALM_LABELS[value]}</option>
+					{/each}
+				</select>
+			</label>
 
-		<label>
-			League
-			<SearchCombobox
-				bind:value={leagueInput}
-				disabled={loadingOptions}
-				options={leagueChoices}
-				onchange={(id) => void onLeagueInputChange(id)}
-			/>
-		</label>
+			<label>
+				League
+				<SearchCombobox
+					bind:value={leagueInput}
+					disabled={loadingOptions}
+					options={leagueChoices}
+					onchange={(id) => void onLeagueInputChange(id)}
+				/>
+			</label>
+		</div>
 
 		<label class="checkbox-label">
 			<input type="checkbox" bind:checked={showStaleLeagues} />
@@ -420,31 +422,33 @@
 			<p class="stale-warning">{staleWarning}</p>
 		{/if}
 
-		<label>
-			Date range
-			<select
-				bind:value={range}
-				onchange={(event) => {
-					const next = (event.currentTarget as HTMLSelectElement).value as RangeValue;
-					range = next;
-					onrangechange(next);
-				}}
-				disabled={loading || loadingOptions}
-			>
-				{#each RANGE_OPTIONS as option}
-					<option value={option.value}>{option.label}</option>
-				{/each}
-			</select>
-		</label>
+		<div class="flex">
+			<label>
+				Date range
+				<select
+					bind:value={range}
+					onchange={(event) => {
+						const next = (event.currentTarget as HTMLSelectElement).value as RangeValue;
+						range = next;
+						onrangechange(next);
+					}}
+					disabled={loading || loadingOptions}
+				>
+					{#each RANGE_OPTIONS as option}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</label>
 
-		<label>
-			Bars
-			<select value={barSizeHours} onchange={onBarSizeChange}>
-				{#each BAR_SIZE_OPTIONS as option}
-					<option value={option.value}>{option.label}</option>
-				{/each}
-			</select>
-		</label>
+			<label>
+				Bars
+				<select value={barSizeHours} onchange={onBarSizeChange}>
+					{#each BAR_SIZE_OPTIONS as option}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</label>
+		</div>
 
 		<label for="base-currency-input">
 			<span class="field-label-row">
@@ -724,15 +728,6 @@
 			</div>
 		</div>
 
-		<div class="indicator-toolbar-main draw-toolbar-group">
-			<span class="toolbar-label">Drawings</span>
-			<div class="toolbar-fields draw-fields">
-				<button type="button" class="indicator-add-button" onclick={() => onexportdrawings()}>Export</button>
-				<button type="button" class="indicator-add-button" onclick={() => onimportdrawings()}>Import</button>
-			</div>
-			<p class="draw-help">Tools sit on the chart. Esc cancels a placement, Del removes the selection.</p>
-		</div>
-
 		{#if indicatorConfigs.length > 0}
 			<div class="indicator-chip-row">
 				{#each indicatorConfigs as indicator (indicator.id)}
@@ -830,15 +825,22 @@
 	{#if optionError}
 		<p class="error panel-error">{optionError}</p>
 	{/if}
-	<AppVersion />
 	</div>
 
 	<div class="panel-freshness">
 		<DataAsOf ts={leagueLatest} />
 	</div>
+	<AppVersion />
 </aside>
 
 <style>
+	.flex {
+		display: flex;
+		gap: 0.55rem;
+		&>*{
+			flex: 1 1 auto;
+		}
+	}
 	.control-panel {
 		display: flex;
 		flex-direction: column;
@@ -856,6 +858,7 @@
 	.panel-body {
 		flex: 1 1 auto;
 		min-height: 0;
+		height: 100%;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
@@ -959,6 +962,7 @@
 	select {
 		display: block;
 		width: 100%;
+		height: 2rem;
 		box-sizing: border-box;
 		background: #0f172a;
 		color: #e2e8f0;
@@ -1074,11 +1078,6 @@
 		border-color: #2e4b6f;
 	}
 
-	.draw-toolbar-group {
-		border-color: #3e3e68;
-		background: rgba(20, 16, 34, 0.76);
-	}
-
 	.toolbar-label {
 		font-size: 0.67rem;
 		letter-spacing: 0.03em;
@@ -1102,10 +1101,6 @@
 
 	.indicator-fields {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	}
-
-	.draw-fields {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
 	.indicator-select {

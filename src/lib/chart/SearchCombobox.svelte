@@ -168,11 +168,13 @@
 <style>
 	.search-combobox {
 		position: relative;
+		height: 2rem;
 	}
 
 	input {
 		display: block;
 		width: 100%;
+		height: 100%;
 		box-sizing: border-box;
 		background: #0f172a;
 		color: #e2e8f0;
