@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Path Exchange</title>
+  <desc id="desc">An original trading chart logo with rising candlesticks and a glowing upward trend line.</desc>
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#202b3b"/>
+      <stop offset="1" stop-color="#0b111c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe7a3"/>
+      <stop offset=".48" stop-color="#e9b957"/>
+      <stop offset="1" stop-color="#a96b2c"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8cf3d1"/>
+      <stop offset="1" stop-color="#29a98f"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded, dark trading-terminal field -->
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)"/>
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="26.25" fill="none" stroke="#607083" stroke-opacity=".34" stroke-width="1.5"/>
+
+  <!-- Faint chart grid -->
+  <g fill="none" stroke="#9aafbf" stroke-opacity=".15" stroke-width="1.4" stroke-linecap="round">
+    <path d="M22 34H106M22 54H106M22 74H106M22 94H106"/>
+    <path d="M22 26V101M43 26V101M64 26V101M85 26V101M106 26V101" stroke-opacity=".08"/>
+  </g>
+
+  <!-- Custom candlesticks -->
+  <g stroke-linecap="round">
+    <path d="M31 69V91" stroke="#d9a64e" stroke-width="3"/>
+    <rect x="26.5" y="75" width="9" height="12" rx="2" fill="url(#gold)"/>
+
+    <path d="M49 54V82" stroke="#42c6a1" stroke-width="3"/>
+    <rect x="44.5" y="61" width="9" height="15" rx="2" fill="url(#teal)"/>
+
+    <path d="M67 48V73" stroke="#42c6a1" stroke-width="3"/>
+    <rect x="62.5" y="52" width="9" height="15" rx="2" fill="url(#teal)"/>
+
+    <path d="M85 35V62" stroke="#42c6a1" stroke-width="3"/>
+    <rect x="80.5" y="40" width="9" height="16" rx="2" fill="url(#teal)"/>
+  </g>
+
+  <!-- Rising market line and final quote point -->
+  <path d="M24 69L43 58L61 62L81 42L101 29" fill="none" stroke="#07131a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
+  <path d="M24 69L43 58L61 62L81 42L101 29" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M92 29H101V38" fill="none" stroke="#ffe7a3" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="101" cy="29" r="4.5" fill="#fff0bd" stroke="#c18b3e" stroke-width="2"/>
+
+  <!-- Small exchange/currency accent, kept secondary to the chart -->
+  <g transform="translate(91 88)">
+    <circle r="13" fill="#111d29" stroke="#d6a44f" stroke-width="2"/>
+    <circle r="9.2" fill="none" stroke="#d6a44f" stroke-opacity=".45" stroke-width="1"/>
+    <path d="M-4.5-3.5H4.5M-4.5 3.5H4.5M1.5-6.5L4.5-3.5L1.5-.5M-1.5 .5L-4.5 3.5L-1.5 6.5" fill="none" stroke="url(#gold)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

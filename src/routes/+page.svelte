@@ -3,6 +3,7 @@
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
 	import DataAsOf from '$lib/DataAsOf.svelte';
+	import SiteHeading from '$lib/SiteHeading.svelte';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import type { OverviewPoint } from '$lib/overviewPage';
@@ -71,7 +72,7 @@
 	<section class="panel">
 		<header class="panel-header">
 			<div class="panel-header-top">
-				<h1>Market overview</h1>
+				<SiteHeading title="Market overview" />
 				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
 			</div>
 			<div class="panel-header-split">
@@ -268,13 +269,6 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-	}
-
-	.panel-header h1 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 700;
-		letter-spacing: 0.02em;
 	}
 
 	.panel-header p {

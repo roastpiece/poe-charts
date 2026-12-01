@@ -3,6 +3,7 @@
 	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
 	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Hint from '$lib/Hint.svelte';
+	import SiteHeading from '$lib/SiteHeading.svelte';
 	import { readOverviewHref } from '$lib/overviewScroll';
 	import {
 		INDICATOR_SOURCES,
@@ -420,7 +421,7 @@
 <aside class="control-panel">
 	<header class="panel-header">
 		<div class="panel-header-top">
-			<h1>POE Currency Chart</h1>
+			<SiteHeading title="POE Currency Chart" />
 			<a class="panel-link" href={overviewLink}>Overview</a>
 		</div>
 		<p>Local market files with live indicators and drawing tools.</p>
@@ -911,13 +912,6 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.5rem;
-	}
-
-	.panel-header h1 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 700;
-		letter-spacing: 0.02em;
 	}
 
 	.panel-link {
