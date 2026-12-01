@@ -437,7 +437,7 @@
 
 	const onBarSizeChange = (hours: number) => {
 		barSizeHours = hours;
-		rebuildSeriesFromLoadedEntries(false, false);
+		rebuildSeriesFromLoadedEntries(true, false);
 	};
 
 	const maybeLoadMoreForVisibleRange = async (visibleStart: number, visibleEnd: number) => {
@@ -636,7 +636,7 @@
 				forcePairReverse = next.forcePairReverse;
 				autoReverseIfQuoteLower = next.autoReverseIfQuoteLower;
 				if (loader.entries.size === 0) return;
-				rebuildSeriesFromLoadedEntries(false);
+				rebuildSeriesFromLoadedEntries(true, false);
 			}}
 			onindicatorschange={onIndicatorsChange}
 			onmarketindicatorschange={onMarketIndicatorsChange}

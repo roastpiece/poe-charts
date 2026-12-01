@@ -366,7 +366,15 @@
 		reflowPaneSizes();
 	};
 
-	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[], fitContent = true) => {
+	const rescaleAxes = () => {
+		if (!priceChart) return;
+		for (let paneIndex = 0; paneIndex < priceChart.panes().length; paneIndex += 1) {
+			priceChart.priceScale('right', paneIndex).applyOptions({ autoScale: true });
+		}
+		priceChart.timeScale().fitContent();
+	};
+
+	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[]) => {
 		if (!priceChartContainer) return;
 		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
 
@@ -402,10 +410,6 @@
 
 		volumeSeries.setData(volumes);
 		syncDrawingManagerAttachment();
-
-		if (fitContent) {
-			priceChart.timeScale().fitContent();
-		}
 	};
 
 	export type ChartRenderOptions = {
@@ -441,9 +445,10 @@
 
 		suppressVisibleRangeLoad = !options.fitContent;
 		try {
-			renderCharts(candles, volumes, options.fitContent);
+			renderCharts(candles, volumes);
 			if (options.indicators) renderIndicators(candles, volumes);
 			if (options.indicators) renderMarketIndicators(stocks);
+			if (options.fitContent) rescaleAxes();
 			if (pinnedPriceRange) priceScale?.setVisibleRange(pinnedPriceRange);
 		} finally {
 			suppressVisibleRangeLoad = false;
@@ -473,7 +478,8 @@
 		activeBarSizeHours = barSizeHours;
 		syncDrawingManagerAttachment();
 		if (latestCandles.length > 0 || latestVolumes.length > 0) {
-			renderCharts(latestCandles, latestVolumes, false);
+			renderCharts(latestCandles, latestVolumes);
+			rescaleAxes();
 		}
 	}
 
