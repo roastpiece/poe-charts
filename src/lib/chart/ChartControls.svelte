@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
+	import AppVersion from '$lib/AppVersion.svelte';
 	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Hint from '$lib/Hint.svelte';
 	import SiteHeading from '$lib/SiteHeading.svelte';
@@ -829,6 +830,7 @@
 	{#if optionError}
 		<p class="error panel-error">{optionError}</p>
 	{/if}
+	<AppVersion />
 	</div>
 
 	<div class="panel-freshness">

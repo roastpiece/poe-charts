@@ -8,6 +8,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 RUN pnpm build \
 	&& rm -rf build/client/markets build/client/cache build/client/base_items.json
 

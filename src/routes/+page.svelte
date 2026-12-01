@@ -2,6 +2,7 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
+	import AppVersion from '$lib/AppVersion.svelte';
 	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Hint from '$lib/Hint.svelte';
 	import SiteHeading from '$lib/SiteHeading.svelte';
@@ -305,6 +306,7 @@
 				{/if}
 			</nav>
 		{/if}
+		<AppVersion />
 		</div>
 	</section>
 </main>
