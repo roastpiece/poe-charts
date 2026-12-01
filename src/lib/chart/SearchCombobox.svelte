@@ -36,11 +36,11 @@
 	};
 
 	const pick = (optionId: string) => {
-		inputRef.blur();
 		open = false;
 		ignoreChange = true;
 		onchange(optionId);
 		rememberValue();
+		inputRef.blur();
 	};
 
 	const commitText = () => {
@@ -77,14 +77,19 @@
 		if (event.key === 'Escape' && open) {
 			event.preventDefault();
 			open = false;
-			inputRef.blur();
 			if (value !== valueOnOpen) {
 				ignoreChange = true;
 				value = valueOnOpen;
 			}
+			inputRef.blur();
 		}
 		
-		if ((event.key === 'ArrowDown' || event.key === 'Tab') && open) {
+		if ((
+			 event.key === 'ArrowDown'
+			 || event.key === 'Tab'
+			 || (event.ctrlKey && event.key === 'n')
+			) && open
+		) {
 			event.preventDefault();
 			if (focusedOptionId == null) {
 				focusedOptionId = options[0].id;
@@ -94,7 +99,12 @@
 			}
 		}
 		
-		if ((event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey)) && open) {
+		if ((
+			 event.key === 'ArrowUp'
+			 || (event.key === 'Tab' && event.shiftKey)
+			 || (event.ctrlKey && event.key === 'p')
+			) && open
+		) {
 			event.preventDefault();
 			if (focusedOptionId == null) {
 				focusedOptionId = options[options.length - 1].id;
