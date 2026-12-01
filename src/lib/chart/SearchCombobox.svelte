@@ -7,34 +7,122 @@
 	};
 
 	let {
+		id,
 		value = $bindable(),
-		open = $bindable(false),
 		disabled = false,
 		options,
-		onchange,
-		onkeydown,
-		onpick
+		onchange
 	}: {
+		id?: string;
 		value: string;
-		open: boolean;
 		disabled?: boolean;
 		options: ComboboxOption[];
-		onchange: () => void;
-		onkeydown: (event: KeyboardEvent) => void;
-		onpick: (id: string) => void;
+		onchange: (id: string | null) => void;
 	} = $props();
+
+	let open = $state(false);
+	let focusedOptionId = $state<string | undefined>(undefined);
+	let valueOnOpen = '';
+	// A pick, Enter, or Escape writes the field itself. Ignore the change event blur would emit for that write.
+	let ignoreChange = false;
+	let inputRef: HTMLInputElement;
+
+	const rememberValue = () => {
+		valueOnOpen = value;
+	};
+
+	const showOptions = () => {
+		open = true;
+	};
+
+	const pick = (optionId: string) => {
+		inputRef.blur();
+		open = false;
+		ignoreChange = true;
+		onchange(optionId);
+		rememberValue();
+	};
+
+	const commitText = () => {
+		open = false;
+		ignoreChange = true;
+		onchange(null);
+		rememberValue();
+	};
+
+	const onInputChange = () => {
+		if (ignoreChange) {
+			ignoreChange = false;
+			return;
+		}
+		commitText();
+	};
+
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			event.stopPropagation();
+			if (open && options.length > 0) {
+				if (focusedOptionId == null) {
+					focusedOptionId = options[0].id;
+				} else {
+					const index = options.findIndex((option) => option.id === focusedOptionId);
+					focusedOptionId = options[index + 1]?.id;
+				}
+				pick(focusedOptionId);
+				return;
+			}
+		}
+
+		if (event.key === 'Escape' && open) {
+			event.preventDefault();
+			open = false;
+			inputRef.blur();
+			if (value !== valueOnOpen) {
+				ignoreChange = true;
+				value = valueOnOpen;
+			}
+		}
+		
+		if ((event.key === 'ArrowDown' || event.key === 'Tab') && open) {
+			event.preventDefault();
+			if (focusedOptionId == null) {
+				focusedOptionId = options[0].id;
+			} else {
+				const index = options.findIndex((option) => option.id === focusedOptionId);
+				focusedOptionId = options[index + 1]?.id;
+			}
+		}
+		
+		if ((event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey)) && open) {
+			event.preventDefault();
+			if (focusedOptionId == null) {
+				focusedOptionId = options[options.length - 1].id;
+			} else {
+				const index = options.findIndex((option) => option.id === focusedOptionId);
+				focusedOptionId = options[index - 1]?.id;
+			}
+		}
+	};
 </script>
 
 <div class="search-combobox">
 	<input
+		{id}
 		type="search"
+		bind:this={inputRef}
 		bind:value
 		{disabled}
-		onfocus={() => (open = true)}
-		oninput={() => (open = true)}
-		onkeydown={(event) => onkeydown(event)}
-		onblur={() => setTimeout(() => (open = false), 120)}
-		{onchange}
+		onfocus={() => {
+			showOptions();
+			rememberValue();
+		}}
+		oninput={() => {
+			showOptions();
+			ignoreChange = false;
+		}}
+		onkeydown={onKeyDown}
+		onchange={onInputChange}
 	/>
 	{#if open && options.length > 0}
 		<div class="search-menu">
@@ -42,9 +130,10 @@
 				<button
 					type="button"
 					class="search-item"
+					class:focused={option.id === focusedOptionId}
 					onmousedown={(event) => {
 						event.preventDefault();
-						onpick(option.id);
+						pick(option.id);
 					}}
 				>
 					<span>{option.primary}</span>
@@ -85,6 +174,11 @@
 		font-size: 0.8rem;
 		font-weight: 600;
 		cursor: pointer;
+	}
+	
+	.search-item.focused {
+		background: #172036;
+		outline: 2px solid #0369a1;
 	}
 
 	.search-menu {

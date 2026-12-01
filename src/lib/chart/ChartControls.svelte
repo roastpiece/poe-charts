@@ -146,10 +146,6 @@
 		onimportdrawings: () => void;
 	} = $props();
 
-	let showLeagueOptions = $state(false);
-	let showBaseOptions = $state(false);
-	let showQuoteOptions = $state(false);
-
 	const overviewLink = $derived.by(() => {
 		const url = new URL(overviewHref, 'http://local');
 		url.searchParams.set('realm', realm);
@@ -192,9 +188,6 @@
 		filteredBase.map((option) => ({
 			id: option.option.key,
 			primary: option.option.label,
-			secondary: option.reverseQuoteLabel
-				? `${option.option.key} · reverse match: ${option.reverseQuoteLabel}`
-				: option.option.key,
 			tone: 'muted'
 		}))
 	);
@@ -205,7 +198,6 @@
 		filteredQuote.map((option) => ({
 			id: option.option.key,
 			primary: option.option.label,
-			secondary: option.reverseMatch ? `${option.option.key} · reverse pair` : option.option.key,
 			tone: 'muted'
 		}))
 	);
@@ -229,43 +221,28 @@
 	const selectLeague = async (value: string) => {
 		league = value;
 		leagueInput = value;
-		showLeagueOptions = false;
 		await onleaguechange();
 	};
 
-	const onLeagueInputChange = async () => {
+	const onLeagueInputChange = async (id: string | null) => {
+		if (id) {
+			await selectLeague(id);
+			return;
+		}
+
 		const normalized = leagueInput.trim();
 		if (!normalized) {
 			leagueInput = league;
-			showLeagueOptions = false;
 			return;
 		}
 
 		const matched = leagueOptions.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
 		if (!matched || !leagueIsListed(leagueOptions, matched.name, showStaleLeagues)) {
 			leagueInput = league;
-			showLeagueOptions = false;
 			return;
 		}
 
 		await selectLeague(matched.name);
-	};
-
-	const onLeagueInputKeyDown = async (event: KeyboardEvent) => {
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			if (filteredLeagues.length > 0) {
-				await selectLeague(filteredLeagues[0].name);
-				return;
-			}
-			await onLeagueInputChange();
-			return;
-		}
-
-		if (event.key === 'Escape') {
-			showLeagueOptions = false;
-			leagueInput = league;
-		}
 	};
 
 	const selectBase = (id: string) => {
@@ -273,11 +250,15 @@
 		if (!option) return;
 		baseCurrencyKey = option.option.key;
 		baseCurrencyInput = option.option.label;
-		showBaseOptions = false;
 		onbasechange();
 	};
 
-	const onBaseCurrencyInputChange = () => {
+	const onBaseCurrencyInputChange = (id: string | null) => {
+		if (id) {
+			selectBase(id);
+			return;
+		}
+
 		const resolvedKey = resolveCurrencyKeyFromInput(baseCurrencyInput, baseCurrencyOptions);
 		if (!resolvedKey) {
 			syncInputs();
@@ -285,25 +266,7 @@
 		}
 
 		baseCurrencyKey = resolvedKey;
-		showBaseOptions = false;
 		onbasechange();
-	};
-
-	const onBaseCurrencyInputKeyDown = (event: KeyboardEvent) => {
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			if (filteredBase.length > 0) {
-				selectBase(filteredBase[0].option.key);
-				return;
-			}
-			onBaseCurrencyInputChange();
-			return;
-		}
-
-		if (event.key === 'Escape') {
-			showBaseOptions = false;
-			syncInputs();
-		}
 	};
 
 	const selectQuote = (id: string) => {
@@ -317,34 +280,21 @@
 			quoteCurrencyKey = option.option.key;
 		}
 		quoteCurrencyInput = option.option.label;
-		showQuoteOptions = false;
 		void onquotechange();
 	};
 
-	const onQuoteCurrencyInputChange = () => {
+	const onQuoteCurrencyInputChange = (id: string | null) => {
+		if (id) {
+			selectQuote(id);
+			return;
+		}
+
 		const resolvedOption = resolveQuoteOption(quoteCurrencyInput, filteredQuote);
 		if (!resolvedOption) {
 			syncInputs();
 			return;
 		}
 		selectQuote(resolvedOption.option.key);
-	};
-
-	const onQuoteCurrencyInputKeyDown = (event: KeyboardEvent) => {
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			if (filteredQuote.length > 0) {
-				selectQuote(filteredQuote[0].option.key);
-				return;
-			}
-			onQuoteCurrencyInputChange();
-			return;
-		}
-
-		if (event.key === 'Escape') {
-			showQuoteOptions = false;
-			syncInputs();
-		}
 	};
 
 	const onBarSizeChange = (event: Event) => {
@@ -448,12 +398,9 @@
 			League
 			<SearchCombobox
 				bind:value={leagueInput}
-				bind:open={showLeagueOptions}
 				disabled={loadingOptions}
 				options={leagueChoices}
-				onchange={() => void onLeagueInputChange()}
-				onkeydown={(event) => void onLeagueInputKeyDown(event)}
-				onpick={(id) => void selectLeague(id)}
+				onchange={(id) => void onLeagueInputChange(id)}
 			/>
 		</label>
 
@@ -492,7 +439,7 @@
 			</select>
 		</label>
 
-		<label>
+		<label for="base-currency-input">
 			<span class="field-label-row">
 				<span>Base Currency</span>
 				<button
@@ -501,22 +448,21 @@
 					onclick={() => ontogglebookmark()}
 					aria-pressed={pairBookmarked}
 					title={pairBookmarked ? 'Remove pair bookmark' : 'Bookmark base/quote pair'}
+					tabindex={-1}
 				>
 					{pairBookmarked ? '★' : '☆'}
 				</button>
 			</span>
 			<SearchCombobox
+				id="base-currency-input"
 				bind:value={baseCurrencyInput}
-				bind:open={showBaseOptions}
 				disabled={loadingOptions || baseCurrencyOptions.length === 0}
 				options={baseChoices}
-				onchange={() => onBaseCurrencyInputChange()}
-				onkeydown={onBaseCurrencyInputKeyDown}
-				onpick={selectBase}
+				onchange={onBaseCurrencyInputChange}
 			/>
 		</label>
 
-		<label>
+		<label for="quote-currency-input">
 			<span class="field-label-row">
 				<span>Quote Currency</span>
 				<button
@@ -525,18 +471,17 @@
 					onclick={() => ontogglebookmark()}
 					aria-pressed={pairBookmarked}
 					title={pairBookmarked ? 'Remove pair bookmark' : 'Bookmark base/quote pair'}
+					tabindex={-1}
 				>
 					{pairBookmarked ? '★' : '☆'}
 				</button>
 			</span>
 			<SearchCombobox
+				id="quote-currency-input"
 				bind:value={quoteCurrencyInput}
-				bind:open={showQuoteOptions}
 				disabled={quoteMenuDisabled}
 				options={quoteChoices}
-				onchange={() => onQuoteCurrencyInputChange()}
-				onkeydown={onQuoteCurrencyInputKeyDown}
-				onpick={selectQuote}
+				onchange={onQuoteCurrencyInputChange}
 			/>
 		</label>
 
