@@ -209,6 +209,8 @@
 			(quoteCurrencyOptions.length === 0 &&
 				getReverseQuoteOptionsFromPairs(marketPairs, baseCurrencyKey).length === 0)
 	);
+	let baseCurrencyInputRef: SearchCombobox;
+	let quoteCurrencyInputRef: SearchCombobox;
 
 	const syncInputs = () => {
 		const selectedBase = baseCurrencyOptions.find((entry) => entry.key === baseCurrencyKey);
@@ -251,6 +253,10 @@
 		baseCurrencyKey = option.option.key;
 		baseCurrencyInput = option.option.label;
 		onbasechange();
+		
+		if (quoteCurrencyKey == '') {
+			quoteCurrencyInputRef.focus();
+		}
 	};
 
 	const onBaseCurrencyInputChange = (id: string | null) => {
@@ -456,6 +462,7 @@
 			<SearchCombobox
 				id="base-currency-input"
 				bind:value={baseCurrencyInput}
+				bind:this={baseCurrencyInputRef}
 				disabled={loadingOptions || baseCurrencyOptions.length === 0}
 				options={baseChoices}
 				onchange={onBaseCurrencyInputChange}
@@ -479,6 +486,7 @@
 			<SearchCombobox
 				id="quote-currency-input"
 				bind:value={quoteCurrencyInput}
+				bind:this={quoteCurrencyInputRef}
 				disabled={quoteMenuDisabled}
 				options={quoteChoices}
 				onchange={onQuoteCurrencyInputChange}

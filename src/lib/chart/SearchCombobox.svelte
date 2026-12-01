@@ -5,13 +5,17 @@
 		secondary?: string;
 		tone?: 'muted' | 'stale';
 	};
+	
+	export const focus = () => {
+		inputRef.focus();
+	};
 
 	let {
 		id,
 		value = $bindable(),
 		disabled = false,
 		options,
-		onchange
+		onchange,
 	}: {
 		id?: string;
 		value: string;
