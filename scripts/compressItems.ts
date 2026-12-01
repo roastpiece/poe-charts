@@ -67,7 +67,8 @@ const BLACKLISTED_CLASSES = new Set([
 const WHITE_LISTED_CLASSES = new Set([
 	'MapFragment',
 	'VaultKey',
-	'CursedDucat'
+	'CursedDucat',
+	'SoulCore',
 ]);
 
 const BLACKLISTED_TAGS = new Set([
