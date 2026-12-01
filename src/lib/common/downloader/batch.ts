@@ -117,7 +117,7 @@ export async function downloadBatchedData(options: BatchDownload): Promise<void>
 				state
 			);
 			console.log(
-				`Committed ${commitCount} pages through ${new Date((nextChangeId - HOUR_SECONDS) * 1000).toISOString()}`
+				`${realm}: Committed ${commitCount} pages through ${new Date((nextChangeId - HOUR_SECONDS) * 1000).toISOString()}`
 			);
 		}
 

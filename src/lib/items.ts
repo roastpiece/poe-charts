@@ -9,7 +9,7 @@ const ITEM_FILES: Record<Realm, string> = {
 
 export type ItemDescription = {
 	name?: string;
-	dds?: string;
+	icon?: string;
 };
 
 export type ItemDescriptions = Record<string, ItemDescription>;
@@ -63,8 +63,6 @@ export const itemLabel = (names: Map<string, string>, itemPath: string, realm: R
 	return itemPath.slice(slash + 1);
 };
 
-const ICON_CDN = 'https://web.poecdn.com/image/';
-
 export const loadItemsByPath = async (realm: Realm): Promise<Map<string, ItemDescription>> => {
 	const cached = itemsByRealm.get(realm);
 	if (cached) return cached;
@@ -77,7 +75,7 @@ export const loadItemsByPath = async (realm: Realm): Promise<Map<string, ItemDes
 	return mapped;
 };
 
-/** PoE CDN render of an item's inventory icon, using its grid size. */
+/** Stored trade-site icon for an item. */
 export const itemIconUrl = (
 	items: Map<string, ItemDescription>,
 	itemPath: string,
@@ -89,9 +87,5 @@ export const itemIconUrl = (
 		return null;
 	}
 
-	const ddsFile = item.dds;
-	if (!ddsFile) return null;
-
-	const file = ddsFile.replace(/\.dds$/i, '.png');
-	return `${ICON_CDN}${file}?scale=1`;
+	return item.icon ?? null;
 };

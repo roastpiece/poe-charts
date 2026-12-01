@@ -6,6 +6,10 @@ const OUTPUT_PATH = path.resolve('static/items.json');
 const POE2_SOURCE_PATH = path.resolve('data/poe2_base_items.json');
 const POE2_OUTPUT_PATH = path.resolve('static/items-poe2.json');
 const POE2_URL = 'https://repoe-fork.github.io/poe2/base_items.min.json';
+const CDN_ORIGIN = 'https://web.poecdn.com';
+const POE1_STATIC_URL = 'https://www.pathofexile.com/api/trade/data/static';
+const POE2_STATIC_URL = 'https://www.pathofexile.com/api/trade2/data/static';
+const ICON_PARAM_KEYS = new Set(['f', 'scale', 'w', 'h', 'realm']);
 
 const BLACKLISTED_CLASSES = new Set([
 	'AbyssJewel',
@@ -89,7 +93,20 @@ type BaseItem = {
 
 type ItemEntry = {
 	name?: string;
-	dds?: string;
+	icon?: string;
+};
+
+type StaticEntry = {
+	image?: string;
+};
+
+type StaticResponse = {
+	result?: { entries?: StaticEntry[] }[];
+};
+
+type IndexedIcon = {
+	url: string;
+	penalty: number;
 };
 
 type Counts = {
@@ -109,6 +126,85 @@ const isFragment = (item: BaseItem): boolean => item.item_class === 'MapFragment
 
 type CompressOptions = {
 	keepSupportGems: boolean;
+	icons: Map<string, string>;
+};
+
+const artKeyFromDds = (dds: string): string => {
+	const withoutRoot = dds.startsWith('Art/') ? dds.slice(4) : dds;
+	return withoutRoot.toLowerCase().endsWith('.dds') ? withoutRoot.slice(0, -4) : withoutRoot;
+};
+
+const fallbackIcon = (dds: string): string => {
+	const file = dds.replace(/\.dds$/i, '.png');
+	return `${CDN_ORIGIN}/image/${file}?scale=1`;
+};
+
+const modifierPenalty = (params: Record<string, unknown>): number => {
+	let score = 0;
+	for (const [key, value] of Object.entries(params)) {
+		if (ICON_PARAM_KEYS.has(key)) continue;
+		if (value) score += 1;
+	}
+	return score;
+};
+
+const decodeImageArt = (image: string): { art: string; penalty: number } | null => {
+	const filePath = image.split('?')[0];
+	const generatedAt = filePath.indexOf('/gen/image/');
+	if (generatedAt !== -1) {
+		const segment = filePath.slice(generatedAt + '/gen/image/'.length).split('/')[0];
+		const padded = segment + '='.repeat((4 - (segment.length % 4)) % 4);
+		let payload: unknown;
+		try {
+			payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+		} catch {
+			return null;
+		}
+		const params = Array.isArray(payload) ? payload[payload.length - 1] : payload;
+		if (!params || typeof params !== 'object' || !('f' in params) || typeof params.f !== 'string') return null;
+		return { art: params.f, penalty: modifierPenalty(params as Record<string, unknown>) };
+	}
+
+	const directAt = filePath.indexOf('/image/Art/');
+	if (directAt === -1) return null;
+	let art = filePath.slice(directAt + '/image/Art/'.length);
+	if (art.toLowerCase().endsWith('.png')) art = art.slice(0, -4);
+	return { art, penalty: 0 };
+};
+
+const iconUrl = (image: string): string => (image.startsWith('http') ? image : `${CDN_ORIGIN}${image}`);
+
+const loadStaticIcons = async (url: string): Promise<Map<string, string>> => {
+	const response = await fetch(url, {
+		headers: {
+			Accept: 'application/json',
+			'User-Agent': 'poe-charts (items:compress)'
+		}
+	});
+	if (!response.ok) {
+		throw new Error(`Failed to fetch trade static icons from ${url}: ${response.status} ${response.statusText}`);
+	}
+
+	const data = (await response.json()) as StaticResponse;
+	if (!Array.isArray(data.result)) {
+		throw new Error(`Trade static response from ${url} has no result array`);
+	}
+
+	const best = new Map<string, IndexedIcon>();
+	for (const category of data.result) {
+		for (const entry of category.entries ?? []) {
+			if (!entry.image) continue;
+			const parsed = decodeImageArt(entry.image);
+			if (!parsed) continue;
+			const current = best.get(parsed.art);
+			if (current && parsed.penalty >= current.penalty) continue;
+			best.set(parsed.art, { url: iconUrl(entry.image), penalty: parsed.penalty });
+		}
+	}
+
+	const icons = new Map<string, string>();
+	for (const [art, icon] of best) icons.set(art, icon.url);
+	return icons;
 };
 
 const isFiltered = (itemPath: string, item: BaseItem, options: CompressOptions): boolean => {
@@ -148,6 +244,8 @@ const compress = async (
 	const categories = new Map<string, number>();
 	let keptCount = 0;
 	let filteredCount = 0;
+	let matchedCount = 0;
+	let fallbackCount = 0;
 
 	for (const [itemPath, item] of Object.entries(data)) {
 		const filtered = isFiltered(itemPath, item, options);
@@ -165,7 +263,16 @@ const compress = async (
 		const entry: ItemEntry = {};
 		if (item.name) entry.name = item.name;
 		const dds = item.visual_identity?.dds_file;
-		if (dds) entry.dds = dds;
+		if (dds) {
+			const staticIcon = options.icons.get(artKeyFromDds(dds));
+			if (staticIcon) {
+				entry.icon = staticIcon;
+				matchedCount += 1;
+			} else {
+				entry.icon = fallbackIcon(dds);
+				fallbackCount += 1;
+			}
+		}
 		kept[itemPath] = entry;
 	}
 
@@ -176,7 +283,9 @@ const compress = async (
 	await fs.writeFile(outputPath, json);
 
 	const bytes = Buffer.byteLength(json);
-	console.log(`\nKept ${keptCount}, filtered ${filteredCount}, wrote ${label} (${bytes} bytes)`);
+	console.log(
+		`\nKept ${keptCount}, filtered ${filteredCount}, icons matched ${matchedCount}, fallback ${fallbackCount}, wrote ${label} (${bytes} bytes)`
+	);
 
 	console.log('\nKept items by category:');
 	const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -218,5 +327,17 @@ const loadPoe2Items = async (): Promise<Record<string, BaseItem>> => {
 	return (await response.json()) as Record<string, BaseItem>;
 };
 
-await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', { keepSupportGems: false });
-await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', { keepSupportGems: true });
+const [poe1Icons, poe2Icons] = await Promise.all([
+	loadStaticIcons(POE1_STATIC_URL),
+	loadStaticIcons(POE2_STATIC_URL)
+]);
+console.log(`Trade static icons: poe1 ${poe1Icons.size}, poe2 ${poe2Icons.size}`);
+
+await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', {
+	keepSupportGems: false,
+	icons: poe1Icons
+});
+await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', {
+	keepSupportGems: true,
+	icons: poe2Icons
+});
