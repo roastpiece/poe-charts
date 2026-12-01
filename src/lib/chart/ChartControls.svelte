@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
+	import DataAsOf from '$lib/DataAsOf.svelte';
 	import { readOverviewHref } from '$lib/overviewScroll';
 	import {
 		INDICATOR_SOURCES,
@@ -366,6 +367,7 @@
 		<p>Local market files with live indicators and drawing tools.</p>
 	</header>
 
+	<div class="panel-body">
 	<form
 		class="controls"
 		onsubmit={(event) => {
@@ -690,6 +692,11 @@
 	{#if optionError}
 		<p class="error panel-error">{optionError}</p>
 	{/if}
+	</div>
+
+	<div class="panel-freshness">
+		<DataAsOf ts={leagueLatest} />
+	</div>
 </aside>
 
 <style>
@@ -697,12 +704,23 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.55rem;
+		height: 100%;
 		min-height: 0;
-		overflow-y: auto;
+		overflow: hidden;
 		padding: 0.65rem;
+		box-sizing: border-box;
 		border-radius: 0.72rem;
 		border: 1px solid #21304e;
 		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
+	}
+
+	.panel-body {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 0.55rem;
 	}
 
 	.panel-header-top {
@@ -1043,6 +1061,11 @@
 	.panel-error {
 		margin: 0.12rem 0 0;
 		font-size: 0.75rem;
+	}
+
+	.panel-freshness {
+		flex: none;
+		padding-top: 0.15rem;
 	}
 
 	.stale-warning {

@@ -92,5 +92,5 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 				)
 			: [];
 
-	return { realm, leagues, league, categories, category, quoteCategory, sort, pairs };
+	return { realm, leagues, league, categories, category, quoteCategory, sort, latestTs: endTs, pairs };
 };

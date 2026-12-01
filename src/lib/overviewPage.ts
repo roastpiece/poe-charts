@@ -26,5 +26,7 @@ export type OverviewPageData = {
 	category: string;
 	quoteCategory: string;
 	sort: 'base' | 'quote' | 'divine';
+	/** Unix seconds of the newest tick for the selected league. */
+	latestTs: number | null;
 	pairs: OverviewPairRow[];
 };

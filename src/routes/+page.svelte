@@ -2,6 +2,7 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
+	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
@@ -59,7 +60,10 @@
 				<h1>Market overview</h1>
 				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
 			</div>
-			<p>Top 50 pairs over the last 24 hours. The selected category is shown as the base item.</p>
+			<div class="panel-header-split">
+				<p>Top 50 pairs over the last 24 hours. The selected category is shown as the base item.</p>
+				<DataAsOf ts={data.latestTs} align="end" />
+			</div>
 		</header>
 
 		<form class="filters" method="GET">
@@ -239,6 +243,18 @@
 		font-size: 0.74rem;
 		line-height: 1.35;
 		color: #89a7d2;
+	}
+
+	.panel-header-split {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 0.75rem;
+		align-items: start;
+		margin-top: 0.2rem;
+	}
+
+	.panel-header-split > p {
+		margin: 0;
 	}
 
 	.panel-link {
