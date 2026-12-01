@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Realm } from './common/realm.ts';
 
-const ITEMS_PATH = path.resolve('static/items.json');
+const ITEM_FILES: Record<Realm, string> = {
+	pc: path.resolve('static/items.json'),
+	poe2: path.resolve('static/items-poe2.json')
+};
 
 export type ItemDescription = {
 	name?: string;
@@ -10,25 +14,29 @@ export type ItemDescription = {
 
 export type ItemDescriptions = Record<string, ItemDescription>;
 
-let descriptions: ItemDescriptions | null = null;
-let namesByPathLower: Map<string, string> | null = null;
+const descriptionsByRealm = new Map<Realm, ItemDescriptions>();
+const namesByRealm = new Map<Realm, Map<string, string>>();
+const itemsByRealm = new Map<Realm, Map<string, ItemDescription>>();
 
-export const loadItemDescriptions = async (): Promise<ItemDescriptions> => {
-	if (descriptions) return descriptions;
+export const loadItemDescriptions = async (realm: Realm): Promise<ItemDescriptions> => {
+	const cached = descriptionsByRealm.get(realm);
+	if (cached) return cached;
 
-	const content = await fs.readFile(ITEMS_PATH, { encoding: 'utf8' });
-	descriptions = JSON.parse(content) as ItemDescriptions;
-	return descriptions;
+	const content = await fs.readFile(ITEM_FILES[realm], { encoding: 'utf8' });
+	const parsed = JSON.parse(content) as ItemDescriptions;
+	descriptionsByRealm.set(realm, parsed);
+	return parsed;
 };
 
-export const loadItemNames = async (): Promise<Map<string, string>> => {
-	if (namesByPathLower) return namesByPathLower;
+export const loadItemNames = async (realm: Realm): Promise<Map<string, string>> => {
+	const cached = namesByRealm.get(realm);
+	if (cached) return cached;
 
-	const items = await loadItemDescriptions();
+	const items = await loadItemDescriptions(realm);
 	const mapped = new Map<string, string>();
 	for (const [itemPath, item] of Object.entries(items)) mapped.set(itemPath.toLowerCase(), item?.name ?? '');
 
-	namesByPathLower = mapped;
+	namesByRealm.set(realm, mapped);
 	return mapped;
 };
 
@@ -36,16 +44,16 @@ export const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_
 
 const warnedMissing = new Set<string>();
 
-const warnMissingItem = (itemPath: string) => {
-	const key = itemPath.toLowerCase();
+const warnMissingItem = (realm: Realm, itemPath: string) => {
+	const key = `${realm}\0${itemPath.toLowerCase()}`;
 	if (warnedMissing.has(key)) return;
 	warnedMissing.add(key);
-	console.warn(`Item not found in items.json: ${itemPath}`);
+	console.warn(`Item not found in ${realm} item catalog: ${itemPath}`);
 };
 
-export const itemLabel = (names: Map<string, string>, itemPath: string): string => {
+export const itemLabel = (names: Map<string, string>, itemPath: string, realm: Realm = 'pc'): string => {
 	const key = itemPath.toLowerCase();
-	if (!names.has(key)) warnMissingItem(itemPath);
+	if (!names.has(key)) warnMissingItem(realm, itemPath);
 
 	const name = names.get(key);
 	if (name) return name;
@@ -57,24 +65,27 @@ export const itemLabel = (names: Map<string, string>, itemPath: string): string 
 
 const ICON_CDN = 'https://web.poecdn.com/image/';
 
-let itemsByPathLower: Map<string, ItemDescription> | null = null;
+export const loadItemsByPath = async (realm: Realm): Promise<Map<string, ItemDescription>> => {
+	const cached = itemsByRealm.get(realm);
+	if (cached) return cached;
 
-export const loadItemsByPath = async (): Promise<Map<string, ItemDescription>> => {
-	if (itemsByPathLower) return itemsByPathLower;
-
-	const items = await loadItemDescriptions();
+	const items = await loadItemDescriptions(realm);
 	const mapped = new Map<string, ItemDescription>();
 	for (const [itemPath, item] of Object.entries(items)) mapped.set(itemPath.toLowerCase(), item);
 
-	itemsByPathLower = mapped;
+	itemsByRealm.set(realm, mapped);
 	return mapped;
 };
 
 /** PoE CDN render of an item's inventory icon, using its grid size. */
-export const itemIconUrl = (items: Map<string, ItemDescription>, itemPath: string): string | null => {
+export const itemIconUrl = (
+	items: Map<string, ItemDescription>,
+	itemPath: string,
+	realm: Realm = 'pc'
+): string | null => {
 	const item = items.get(itemPath.toLowerCase());
 	if (!item) {
-		warnMissingItem(itemPath);
+		warnMissingItem(realm, itemPath);
 		return null;
 	}
 

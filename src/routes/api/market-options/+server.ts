@@ -1,5 +1,6 @@
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/common/db/leagues';
 import { listMarkets } from '$lib/common/db/series';
+import { parseRealm, type Realm } from '$lib/common/realm';
 import { itemKey, itemLabel, loadItemNames } from '$lib/items';
 import { remember } from '$lib/responseCache';
 import { json } from '@sveltejs/kit';
@@ -25,11 +26,18 @@ type MarketPairOption = {
 
 let emptyNames: Map<string, string> | null = null;
 
-const getBaseItemsByPathLower = async (): Promise<Map<string, string>> => {
+const namesByRealm = new Map<Realm, Map<string, string>>();
+
+const getBaseItemsByPathLower = async (realm: Realm): Promise<Map<string, string>> => {
+	const cached = namesByRealm.get(realm);
+	if (cached) return cached;
 	try {
-		return await loadItemNames();
+		const names = await loadItemNames(realm);
+		namesByRealm.set(realm, names);
+		return names;
 	} catch {
 		emptyNames ??= new Map();
+		namesByRealm.set(realm, emptyNames);
 		return emptyNames;
 	}
 };
@@ -38,10 +46,11 @@ const toMarketPairOption = (
 	fileKey: string,
 	basePath: string,
 	quotePath: string,
-	names: Map<string, string>
+	names: Map<string, string>,
+	realm: Realm
 ): MarketPairOption => {
-	const leftName = itemLabel(names, basePath);
-	const rightName = itemLabel(names, quotePath);
+	const leftName = itemLabel(names, basePath, realm);
+	const rightName = itemLabel(names, quotePath, realm);
 
 	return {
 		value: fileKey,
@@ -72,12 +81,12 @@ type LeagueMarketOptions = {
 
 const leagueMarketCache = new Map<string, Promise<LeagueMarketOptions>>();
 
-const loadLeagueMarkets = (league: string, latestTs: number | null): Promise<LeagueMarketOptions> =>
-	remember(leagueMarketCache, `${league}\0${latestTs ?? ''}`, async () => {
-		const markets = await listMarkets(league);
-		const names = await getBaseItemsByPathLower();
+const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null): Promise<LeagueMarketOptions> =>
+	remember(leagueMarketCache, `${realm}\0${league}\0${latestTs ?? ''}`, async () => {
+		const markets = await listMarkets(realm, league);
+		const names = await getBaseItemsByPathLower(realm);
 		const pairs = markets.map((market) =>
-			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names)
+			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names, realm)
 		);
 		return {
 			marketFiles: markets.map((market) => market.fileKey),
@@ -87,7 +96,8 @@ const loadLeagueMarkets = (league: string, latestTs: number | null): Promise<Lea
 	});
 
 export const GET: RequestHandler = async ({ url }) => {
-	const leagueSummaries = await listLeagues();
+	const realm = parseRealm(url.searchParams.get('realm'));
+	const leagueSummaries = await listLeagues(realm);
 	const leagues = leagueSummaries.map((entry) => ({
 		name: entry.league,
 		latest: entry.latestTs,
@@ -105,9 +115,10 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
-	const markets = await loadLeagueMarkets(activeLeague, latest);
+	const markets = await loadLeagueMarkets(realm, activeLeague, latest);
 
 	return json({
+		realm,
 		leagues,
 		league: activeLeague,
 		latest,

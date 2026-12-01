@@ -1,19 +1,20 @@
+import type { Realm } from '../realm.ts';
 import { getPool } from './pool.ts';
 
-export const listCategories = async (league: string): Promise<string[]> => {
+export const listCategories = async (realm: Realm, league: string): Promise<string[]> => {
 	const result = await getPool().query<{ category: string }>(
 		`SELECT category
 		 FROM (
 		   SELECT base_category AS category
 		   FROM markets
-		   WHERE league = $1 AND base_category IS NOT NULL
+		   WHERE realm = $1 AND league = $2 AND base_category IS NOT NULL
 		   UNION
 		   SELECT quote_category
 		   FROM markets
-		   WHERE league = $1 AND quote_category IS NOT NULL
+		   WHERE realm = $1 AND league = $2 AND quote_category IS NOT NULL
 		 ) categories
 		 ORDER BY category`,
-		[league]
+		[realm, league]
 	);
 	return result.rows.map((row) => row.category);
 };
@@ -90,6 +91,7 @@ const displayedQuotePerBase = (tick: RatioTick, displayedBase: string): number |
 };
 
 const latestCounterMarket = async (
+	realm: Realm,
 	league: string,
 	items: string[],
 	counter: string
@@ -106,13 +108,14 @@ const latestCounterMarket = async (
 		        low_ratio_quote,
 		        priced_ts AS ts
 		 FROM markets
-		 WHERE league = $1
+		 WHERE realm = $1
+		   AND league = $2
 		   AND priced_ts IS NOT NULL
 		   AND (
-		     (base_item = ANY($2::text[]) AND quote_item = $3)
-		     OR (quote_item = ANY($2::text[]) AND base_item = $3)
+		     (base_item = ANY($3::text[]) AND quote_item = $4)
+		     OR (quote_item = ANY($3::text[]) AND base_item = $4)
 		   )`,
-		[league, items, counter]
+		[realm, league, items, counter]
 	);
 
 	for (const row of result.rows) {
@@ -123,7 +126,11 @@ const latestCounterMarket = async (
 	return latest;
 };
 
-const latestPairTicks = async (league: string, fileKeys: string[]): Promise<Map<string, RatioTick>> => {
+const latestPairTicks = async (
+	realm: Realm,
+	league: string,
+	fileKeys: string[]
+): Promise<Map<string, RatioTick>> => {
 	const latest = new Map<string, RatioTick>();
 	if (fileKeys.length === 0) return latest;
 
@@ -137,10 +144,11 @@ const latestPairTicks = async (league: string, fileKeys: string[]): Promise<Map<
 		        low_ratio_quote,
 		        priced_ts AS ts
 		 FROM markets
-		 WHERE league = $1
+		 WHERE realm = $1
+		   AND league = $2
 		   AND priced_ts IS NOT NULL
-		   AND file_key = ANY($2::text[])`,
-		[league, fileKeys]
+		   AND file_key = ANY($3::text[])`,
+		[realm, league, fileKeys]
 	);
 	for (const row of result.rows) latest.set(row.file_key, row);
 	return latest;
@@ -184,6 +192,7 @@ const divineVolumeForBase = (
 };
 
 export const listTopPairsByCategory = async (
+	realm: Realm,
 	league: string,
 	category: string,
 	options: { quoteCategory?: string | null; sort: OverviewSort; endTs: number }
@@ -201,16 +210,18 @@ export const listTopPairsByCategory = async (
 		`WITH selected AS (
 		   SELECT id, file_key, base_item, quote_item, base_category
 		   FROM markets
-		   WHERE league = $1
-		     AND base_category = $2
-		     AND ($5::text IS NULL OR quote_category = $5)
+		   WHERE realm = $1
+		     AND league = $2
+		     AND base_category = $3
+		     AND ($6::text IS NULL OR quote_category = $6)
 		   UNION ALL
 		   SELECT id, file_key, base_item, quote_item, base_category
 		   FROM markets
-		   WHERE league = $1
-		     AND quote_category = $2
-		     AND ($5::text IS NULL OR base_category = $5)
-		     AND base_category IS DISTINCT FROM $2
+		   WHERE realm = $1
+		     AND league = $2
+		     AND quote_category = $3
+		     AND ($6::text IS NULL OR base_category = $6)
+		     AND base_category IS DISTINCT FROM $3
 		 ),
 		 aggregated AS (
 		   SELECT m.file_key,
@@ -225,25 +236,25 @@ export const listTopPairsByCategory = async (
 		            SUM(t.volume_quote) AS volume_quote
 		     FROM market_ticks t
 		     WHERE t.market_id = m.id
-		       AND t.ts >= $3::int - $4::int
-		       AND t.ts <= $3::int
+		       AND t.ts >= $4::int - $5::int
+		       AND t.ts <= $4::int
 		   ) vol ON true
 		 ),
 		 oriented AS (
 		   SELECT file_key,
 		          base_item AS stored_base_item,
 		          quote_item AS stored_quote_item,
-		          CASE WHEN base_category = $2 THEN base_item ELSE quote_item END AS base_item,
-		          CASE WHEN base_category = $2 THEN quote_item ELSE base_item END AS quote_item,
-		          CASE WHEN base_category = $2 THEN volume_base ELSE volume_quote END AS base_volume,
-		          CASE WHEN base_category = $2 THEN volume_quote ELSE volume_base END AS quote_volume
+		          CASE WHEN base_category = $3 THEN base_item ELSE quote_item END AS base_item,
+		          CASE WHEN base_category = $3 THEN quote_item ELSE base_item END AS quote_item,
+		          CASE WHEN base_category = $3 THEN volume_base ELSE volume_quote END AS base_volume,
+		          CASE WHEN base_category = $3 THEN volume_quote ELSE volume_base END AS quote_volume
 		   FROM aggregated
 		 )
 		 SELECT file_key, stored_base_item, stored_quote_item, base_item, quote_item, base_volume, quote_volume
 		 FROM oriented
-		 ORDER BY CASE WHEN $6 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
-		 LIMIT CASE WHEN $6 = 'divine' THEN NULL::int ELSE $7::int END`,
-		[league, category, options.endTs, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort, OVERVIEW_PAIR_LIMIT]
+		 ORDER BY CASE WHEN $7 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
+		 LIMIT CASE WHEN $7 = 'divine' THEN NULL::int ELSE $8::int END`,
+		[realm, league, category, options.endTs, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort, OVERVIEW_PAIR_LIMIT]
 	);
 
 	const rows = result.rows.map((row) => ({
@@ -260,10 +271,10 @@ export const listTopPairsByCategory = async (
 		...new Set(rows.map((row) => row.quoteItem).filter((item) => item !== CHAOS_ORB && item !== DIVINE_ORB))
 	];
 	const [pairTicks, chaosDivineMarkets, chaosMarkets, divineMarkets] = await Promise.all([
-		latestPairTicks(league, rows.map((row) => row.fileKey)),
-		latestCounterMarket(league, [CHAOS_ORB], DIVINE_ORB),
-		latestCounterMarket(league, quoteItems, CHAOS_ORB),
-		latestCounterMarket(league, quoteItems, DIVINE_ORB)
+		latestPairTicks(realm, league, rows.map((row) => row.fileKey)),
+		latestCounterMarket(realm, league, [CHAOS_ORB], DIVINE_ORB),
+		latestCounterMarket(realm, league, quoteItems, CHAOS_ORB),
+		latestCounterMarket(realm, league, quoteItems, DIVINE_ORB)
 	]);
 	const chaosDivine = chaosDivineMarkets.get(CHAOS_ORB) ?? null;
 	const divinesPerChaos = chaosDivine ? priceInCounter(chaosDivine, CHAOS_ORB, DIVINE_ORB) : null;
@@ -330,6 +341,7 @@ const sparklinePrice = (row: SparklineTickRow): number | null => {
 
 /** 30-minute closes for the same 24h window as overview volume, plus the window's first tick. */
 export const listPairSparklines = async (
+	realm: Realm,
 	league: string,
 	pairs: Array<{ fileKey: string; displayedBase: string }>,
 	endTs: number
@@ -340,8 +352,8 @@ export const listPairSparklines = async (
 	const result = await getPool().query<SparklineTickRow>(
 		`WITH selected AS (
 		   SELECT m.id, m.file_key, m.base_item, k.displayed_base
-		   FROM unnest($2::text[], $3::text[]) AS k(file_key, displayed_base)
-		   JOIN markets m ON m.league = $1 AND m.file_key = k.file_key
+		   FROM unnest($3::text[], $4::text[]) AS k(file_key, displayed_base)
+		   JOIN markets m ON m.realm = $1 AND m.league = $2 AND m.file_key = k.file_key
 		 ),
 		 windowed AS MATERIALIZED (
 		   SELECT s.file_key,
@@ -354,16 +366,16 @@ export const listPairSparklines = async (
 		          t.low_ratio_quote
 		   FROM selected s
 		   JOIN market_ticks t ON t.market_id = s.id
-		   WHERE t.ts >= $4::int - $5::int
-		     AND t.ts <= $4::int
+		   WHERE t.ts >= $5::int - $6::int
+		     AND t.ts <= $5::int
 		     AND (t.high_ratio_base > 0 OR t.low_ratio_base > 0 OR t.high_ratio_quote > 0 OR t.low_ratio_quote > 0)
 		 ),
 		 bucketed AS (
-		   SELECT DISTINCT ON (file_key, (ts / $6::int))
+		   SELECT DISTINCT ON (file_key, (ts / $7::int))
 		          file_key, base_item, displayed_base, ts,
 		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
 		   FROM windowed
-		   ORDER BY file_key, (ts / $6::int), ts DESC
+		   ORDER BY file_key, (ts / $7::int), ts DESC
 		 ),
 		 first_ticks AS (
 		   SELECT DISTINCT ON (file_key)
@@ -380,6 +392,7 @@ export const listPairSparklines = async (
 		        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
 		 FROM first_ticks`,
 		[
+			realm,
 			league,
 			pairs.map((pair) => pair.fileKey),
 			pairs.map((pair) => pair.displayedBase),

@@ -6,7 +6,8 @@ export {
 	saveExchangePage,
 	setNextChangeId,
 	upsertMarket,
-	type ExchangePage
+	type ExchangePage,
+	type SyncTable
 } from './ingest.ts';
 export {
 	STALE_LEAGUE_SECONDS,

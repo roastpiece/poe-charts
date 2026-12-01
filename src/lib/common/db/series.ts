@@ -1,4 +1,5 @@
 import type { MarketSeriesEntry } from '../interfaces.ts';
+import type { Realm } from '../realm.ts';
 import { MAX_SERIES_TICKS } from '../seriesLimits.ts';
 import { getPool } from './pool.ts';
 import { tickFromRow, toSeriesEntry, type TickRowRecord } from './ticks.ts';
@@ -18,13 +19,13 @@ export type StoredMarket = {
 	data: MarketSeriesEntry[];
 };
 
-export const listMarkets = async (league: string): Promise<MarketListEntry[]> => {
+export const listMarkets = async (realm: Realm, league: string): Promise<MarketListEntry[]> => {
 	const result = await getPool().query<{ file_key: string; base_item: string; quote_item: string }>(
 		`SELECT file_key, base_item, quote_item
 		 FROM markets
-		 WHERE league = $1
+		 WHERE realm = $1 AND league = $2
 		 ORDER BY file_key`,
-		[league]
+		[realm, league]
 	);
 	return result.rows.map((row) => ({
 		fileKey: row.file_key,
@@ -38,6 +39,7 @@ export type MarketSeriesRead =
 	| { ok: false; reason: 'missing' | 'too_dense' };
 
 export const getMarketSeries = async (
+	realm: Realm,
 	league: string,
 	fileKey: string,
 	start: number,
@@ -53,8 +55,8 @@ export const getMarketSeries = async (
 	}>(
 		`SELECT id, league, market_id, file_key, base_item, quote_item
 		 FROM markets
-		 WHERE league = $1 AND file_key = $2`,
-		[league, fileKey]
+		 WHERE realm = $1 AND league = $2 AND file_key = $3`,
+		[realm, league, fileKey]
 	);
 	const row = market.rows[0];
 	if (!row) return { ok: false, reason: 'missing' };
@@ -87,7 +89,7 @@ export const getMarketSeries = async (
 	};
 };
 
-export const getLatestEntries = async (league: string): Promise<MarketSeriesEntry[]> => {
+export const getLatestEntries = async (realm: Realm, league: string): Promise<MarketSeriesEntry[]> => {
 	const result = await getPool().query<{
 		base_item: string;
 		quote_item: string;
@@ -113,8 +115,8 @@ export const getLatestEntries = async (league: string): Promise<MarketSeriesEntr
 		        t.low_stock_base, t.low_stock_quote
 		 FROM markets m
 		 JOIN market_ticks t ON t.market_id = m.id AND t.ts = m.latest_ts
-		 WHERE m.league = $1`,
-		[league]
+		 WHERE m.realm = $1 AND m.league = $2`,
+		[realm, league]
 	);
 
 	return result.rows.map((row) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(row)));

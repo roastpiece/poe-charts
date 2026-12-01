@@ -32,6 +32,7 @@ export type ProvisionalRange = {
 };
 
 export type SeriesCacheRecord = {
+	realm?: string;
 	league: string;
 	marketFile: string;
 	baseItem: string;
@@ -50,6 +51,7 @@ export type SeriesLookup = {
 };
 
 export type StoredSeriesRange = {
+	realm: string;
 	league: string;
 	marketFile: string;
 	baseItem: string;
@@ -66,7 +68,11 @@ const lastPersistedTouch = new Map<string, number>();
 let chain: Promise<unknown> = Promise.resolve();
 let databasePromise: Promise<IDBDatabase> | null = null;
 
-const cacheKey = (league: string, marketFile: string): string => `${league}\0${marketFile}`;
+const cacheKey = (realm: string, league: string, marketFile: string): string =>
+	`${realm}\0${league}\0${marketFile}`;
+
+const recordKey = (record: SeriesCacheRecord): string =>
+	record.realm ? cacheKey(record.realm, record.league, record.marketFile) : `${record.league}\0${record.marketFile}`;
 
 const normalizeRange = (start: number, end: number): CoveredRange | null => {
 	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
@@ -222,6 +228,7 @@ const isRecord = (value: unknown): value is SeriesCacheRecord => {
 const sanitizeRecord = (value: unknown): SeriesCacheRecord | null => {
 	if (!isRecord(value)) return null;
 	return {
+		realm: typeof value.realm === 'string' && value.realm.length > 0 ? value.realm : undefined,
 		league: value.league,
 		marketFile: value.marketFile,
 		baseItem: value.baseItem,
@@ -233,8 +240,16 @@ const sanitizeRecord = (value: unknown): SeriesCacheRecord | null => {
 	};
 };
 
-const emptyRecord = (league: string, marketFile: string, baseItem: string, quoteItem: string, now: number): SeriesCacheRecord => {
+const emptyRecord = (
+	realm: string,
+	league: string,
+	marketFile: string,
+	baseItem: string,
+	quoteItem: string,
+	now: number
+): SeriesCacheRecord => {
 	return {
+		realm,
 		league,
 		marketFile,
 		baseItem,
@@ -395,14 +410,14 @@ const idbGetAll = async (): Promise<SeriesCacheRecord[]> => {
 };
 
 const touchedAtOf = (record: SeriesCacheRecord): number => {
-	return memory.get(cacheKey(record.league, record.marketFile))?.touchedAt ?? record.touchedAt;
+	return memory.get(recordKey(record))?.touchedAt ?? record.touchedAt;
 };
 
 const deleteOldest = async (keepKey: string): Promise<boolean> => {
 	const records = await idbGetAll();
 	const oldest = records
 		.map((record) => ({
-			key: cacheKey(record.league, record.marketFile),
+			key: recordKey(record),
 			touchedAt: touchedAtOf(record)
 		}))
 		.filter((entry) => entry.key !== keepKey)
@@ -419,7 +434,7 @@ const trimToLimit = async (keepKey: string): Promise<void> => {
 
 	const sorted = records
 		.map((record) => ({
-			key: cacheKey(record.league, record.marketFile),
+			key: recordKey(record),
 			touchedAt: touchedAtOf(record)
 		}))
 		.sort((a, b) => a.touchedAt - b.touchedAt);
@@ -453,8 +468,8 @@ const persistRecord = async (key: string, record: SeriesCacheRecord): Promise<vo
 	}
 };
 
-const readRecord = async (league: string, marketFile: string): Promise<SeriesCacheRecord | null> => {
-	const key = cacheKey(league, marketFile);
+const readRecord = async (realm: string, league: string, marketFile: string): Promise<SeriesCacheRecord | null> => {
+	const key = cacheKey(realm, league, marketFile);
 	const cached = memory.get(key);
 	if (cached) return cached;
 	if (!canUseIndexedDb()) return null;
@@ -480,6 +495,7 @@ const miss = (start: number, end: number): SeriesLookup => {
 };
 
 export const lookupSeries = (
+	realm: string,
 	league: string,
 	marketFile: string,
 	start: number,
@@ -488,10 +504,10 @@ export const lookupSeries = (
 ): Promise<SeriesLookup> => {
 	return enqueue(async () => {
 		try {
-			const record = await readRecord(league, marketFile);
+			const record = await readRecord(realm, league, marketFile);
 			if (!record) return miss(start, end);
 
-			const key = cacheKey(league, marketFile);
+			const key = cacheKey(realm, league, marketFile);
 			const previousTouch = lastPersistedTouch.get(key) ?? record.touchedAt;
 			record.touchedAt = now;
 			if (now - previousTouch > TOUCH_PERSIST_MS) await persistRecord(key, record);
@@ -530,11 +546,12 @@ export const storeSeriesRange = (input: StoredSeriesRange): Promise<void> => {
 
 			if (!coverage && ticks.length === 0) return;
 
-			const key = cacheKey(input.league, input.marketFile);
+			const key = cacheKey(input.realm, input.league, input.marketFile);
 			const record =
-				(await readRecord(input.league, input.marketFile)) ??
-				emptyRecord(input.league, input.marketFile, input.baseItem, input.quoteItem, now);
+				(await readRecord(input.realm, input.league, input.marketFile)) ??
+				emptyRecord(input.realm, input.league, input.marketFile, input.baseItem, input.quoteItem, now);
 
+			record.realm = input.realm;
 			record.baseItem = input.baseItem;
 			record.quoteItem = input.quoteItem;
 			record.ticks = mergeTicks(record.ticks, ticks);

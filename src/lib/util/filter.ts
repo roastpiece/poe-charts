@@ -1,10 +1,12 @@
 import type { MarketSeriesEntry } from '../common/interfaces.ts';
+import type { Realm } from '../common/realm.ts';
 import { getLatestEntries } from '../common/db/series.ts';
 
 export type { ItemDescription, ItemDescriptions } from '../items.ts';
 export { loadItemDescriptions as getItemDescriptions } from '../items.ts';
 
 export type FilterOptions = {
+    realm?: Realm;
     league: string;
     orderBy?: "volume" | "price" | "spread";
     reverseOrder?: boolean;
@@ -12,7 +14,7 @@ export type FilterOptions = {
 }
 
 export async function filterMarkets(options: FilterOptions): Promise<MarketSeriesEntry[]> {
-    const entries = await getLatestEntries(options.league);
+    const entries = await getLatestEntries(options.realm ?? 'pc', options.league);
     
     if (options.orderBy) {
         switch (options.orderBy) {

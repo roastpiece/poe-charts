@@ -1,67 +1,72 @@
 import type { ExchangeResponse } from '../interfaces.ts';
 import fs from 'node:fs';
+import type { Realm } from '../realm.ts';
 import { getNextChangeId, saveExchangePage } from '../db/markets.ts';
+import { downloadBatchedData } from './batch.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';
 
 export const CACHE_PATH = 'static/cache';
+const HOUR_SECONDS = 3600;
 
 function getNextIdFromCache(): number | null {
-    try {
-        const files = fs.readdirSync(CACHE_PATH, {
-            withFileTypes: false,
-            recursive: false
-        });
+	try {
+		const files = fs.readdirSync(CACHE_PATH, {
+			withFileTypes: false,
+			recursive: false
+		});
 
-        const ids = files
-            .filter((name) => name.indexOf('.json') !== -1)
-            .map((name) => name.slice(0, name.indexOf('.json')))
-            .map((name) => Number.parseInt(name.toString()))
-            .toSorted((a, b) => b - a);
+		const ids = files
+			.filter((name) => name.indexOf('.json') !== -1)
+			.map((name) => name.slice(0, name.indexOf('.json')))
+			.map((name) => Number.parseInt(name.toString()))
+			.toSorted((a, b) => b - a);
 
-        const lastId = ids[0];
-        if (lastId == null) return null;
+		const lastId = ids[0];
+		if (lastId == null) return null;
 
-        const lastData: ExchangeResponse = JSON.parse(
-            fs.readFileSync(`${CACHE_PATH}/${lastId}.json`, {
-                encoding: 'utf8'
-            })
-        );
+		const lastData: ExchangeResponse = JSON.parse(
+			fs.readFileSync(`${CACHE_PATH}/${lastId}.json`, {
+				encoding: 'utf8'
+			})
+		);
 
-        return lastData.next_change_id;
-    } catch {
-        return null;
-    }
+		return lastData.next_change_id;
+	} catch {
+		return null;
+	}
 }
 
-export async function downloadLatestData() {
-    const storedId = await getNextChangeId();
-    const lastId = storedId ?? getNextIdFromCache();
-    console.log(`Last Id: ${lastId}`);
+/** The no-id response is the first hour. Its timestamp is one hour before `next_change_id`. */
+async function bootstrapRealm(realm: Realm): Promise<number> {
+	const fetched = await fetchExchange(realm, null);
+	if (!fetched.ok) {
+		throw new Error(`Currency exchange request failed: ${fetched.status} ${fetched.statusText}`);
+	}
 
-    let nextId = 0;
-    if (lastId != null) nextId = lastId;
+	const timestamp = fetched.data.next_change_id - HOUR_SECONDS;
+	if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+		throw new Error(`Unexpected next_change_id ${fetched.data.next_change_id}`);
+	}
 
-    while (true) {
-        const fetched = await fetchExchange(nextId === 0 ? null : nextId);
+	await saveExchangePage(realm, fetched.data, timestamp);
+	if (fetched.wait > 0) {
+		console.log(`Rate limit: waiting ${fetched.wait} seconds`);
+		await sleep(fetched.wait);
+	}
+	return fetched.data.next_change_id;
+}
 
-        if (!fetched.ok) {
-            if (fetched.status === 404) {
-                console.log('No newer data exists. Done.');
-                break;
-            }
-            throw new Error(`Currency exchange request failed: ${fetched.status} ${fetched.statusText}`);
-        }
+export async function downloadLatestData(realm: Realm) {
+	const storedId = await getNextChangeId(realm);
+	const lastId = storedId ?? (realm === 'pc' ? getNextIdFromCache() : null);
+	console.log(`Realm ${realm} last id: ${lastId}`);
 
-        if (fetched.data.next_change_id === nextId) {
-            console.log('No newer data exists. Done.');
-            break;
-        }
-
-        await saveExchangePage(fetched.data, nextId);
-        nextId = fetched.data.next_change_id;
-        if (fetched.wait > 0) {
-            console.log(`Rate limit: waiting ${fetched.wait} seconds`);
-            await sleep(fetched.wait);
-        }
-    }
+	const startId = lastId ?? (await bootstrapRealm(realm));
+	await downloadBatchedData({
+		realm,
+		startId,
+		endId: null,
+		batchSize: null,
+		state: 'sync_state'
+	});
 }

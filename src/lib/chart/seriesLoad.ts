@@ -1,3 +1,4 @@
+import type { Realm } from '$lib/common/realm';
 import { lookupSeries, storeSeriesRange } from './seriesCache';
 import type { ApiResult, MarketSeriesEntry } from './types';
 
@@ -26,6 +27,7 @@ export class SeriesLoader {
 	}
 
 	async fetchRange(
+		realm: Realm,
 		league: string,
 		marketFile: string,
 		leagueLatest: number | null,
@@ -41,10 +43,11 @@ export class SeriesLoader {
 		if (start > end) return false;
 		if (options.currentRequestVersion !== this.requestVersion) return false;
 
+		const requestRealm = realm;
 		const requestLeague = league;
 		const requestMarketFile = marketFile;
 		const requestLeagueLatest = leagueLatest;
-		const rangeKey = `${requestLeague}:${requestMarketFile}:${start}:${end}`;
+		const rangeKey = `${requestRealm}:${requestLeague}:${requestMarketFile}:${start}:${end}`;
 		if (this.inFlightRanges.has(rangeKey)) return false;
 		this.inFlightRanges.add(rangeKey);
 
@@ -63,7 +66,7 @@ export class SeriesLoader {
 		};
 
 		try {
-			const hit = await lookupSeries(requestLeague, requestMarketFile, start, end).catch(() => null);
+			const hit = await lookupSeries(requestRealm, requestLeague, requestMarketFile, start, end).catch(() => null);
 			const gaps = hit?.gaps ?? [[start, end] as [number, number]];
 			baseItem = hit?.baseItem ?? '';
 			quoteItem = hit?.quoteItem ?? '';
@@ -74,6 +77,7 @@ export class SeriesLoader {
 
 			for (const [gapStart, gapEnd] of gaps) {
 				const query = new URLSearchParams({
+					realm: requestRealm,
 					league: requestLeague,
 					marketFile: requestMarketFile,
 					start: String(gapStart),
@@ -97,6 +101,7 @@ export class SeriesLoader {
 					baseItem = pairBase;
 					quoteItem = pairQuote;
 					await storeSeriesRange({
+						realm: requestRealm,
 						league: requestLeague,
 						marketFile: requestMarketFile,
 						baseItem: pairBase,

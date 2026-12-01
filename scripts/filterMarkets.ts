@@ -5,7 +5,7 @@ import { filterMarkets, getItemDescriptions, type FilterOptions } from "../src/l
 
 
 function printUsage() {
-    console.log("Usage: ts-node scripts/filterMarkets.ts [--league leagueName] [--orderBy volume|price|spread] [--reverseOrder]");
+    console.log("Usage: ts-node scripts/filterMarkets.ts [--realm pc|poe2] [--league leagueName] [--orderBy volume|price|spread] [--reverseOrder]");
     console.log("Example: ts-node scripts/filterMarkets.ts --orderBy volume --reverseOrder");
 }
 
@@ -24,6 +24,14 @@ if (process.argv.length > 2) {
         } else if (process.argv[i] === "--league" && i + 1 < process.argv.length) {
             options.league = process.argv[i + 1];
             i++;
+        } else if (process.argv[i] === "--realm" && i + 1 < process.argv.length) {
+            const realm = process.argv[i + 1];
+            if (realm !== "pc" && realm !== "poe2") {
+                printUsage();
+                process.exit(1);
+            }
+            options.realm = realm;
+            i++;
         } else {
             printUsage();
             process.exit(1);
@@ -36,7 +44,7 @@ if (options.reverseOrder) {
     markets.reverse();
 }
 
-const itemDescriptions = await getItemDescriptions();
+const itemDescriptions = await getItemDescriptions(options.realm ?? "pc");
 
 console.log(`Filtered Markets for league: ${options.league}`);
 console.log(`Order By: ${options.orderBy ?? "none"}`);

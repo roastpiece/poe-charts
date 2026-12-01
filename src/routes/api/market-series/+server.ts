@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getMarketSeries } from '$lib/common/db/series';
+import { parseRealm } from '$lib/common/realm';
 import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/common/seriesLimits';
 
 const DEFAULT_HOURS = 24;
@@ -15,6 +16,7 @@ const parseIntParam = (value: string | null, fallback: number): number => {
 const toMarketFileName = (marketPair: string): string => marketPair.replaceAll('/', '_').replaceAll('|', '-');
 
 export const GET: RequestHandler = async ({ url }) => {
+	const realm = parseRealm(url.searchParams.get('realm'));
 	const league = url.searchParams.get('league') ?? 'Standard';
 	const marketPair = url.searchParams.get('marketPair') ?? 'chaos|divine';
 	const marketFile = url.searchParams.get('marketFile');
@@ -34,7 +36,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const marketFileName = marketFile && marketFile.length > 0 ? marketFile : toMarketFileName(marketPair);
-	const read = await getMarketSeries(league, marketFileName, start, end);
+	const read = await getMarketSeries(realm, league, marketFileName, start, end);
 	if (!read.ok) {
 		if (read.reason === 'too_dense') {
 			return json({ error: `Range has more than ${MAX_SERIES_TICKS} ticks.` }, { status: 400 });
@@ -49,6 +51,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	const market = read.market;
 	return json({
+		realm,
 		league: market.league,
 		marketId: market.marketId,
 		marketFile: market.fileKey,

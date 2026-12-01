@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
 	import { readOverviewHref } from '$lib/overviewScroll';
 	import {
 		INDICATOR_SOURCES,
@@ -44,6 +45,7 @@
 	});
 
 	let {
+		realm = $bindable(),
 		league = $bindable(),
 		leagueInput = $bindable(),
 		showStaleLeagues = $bindable(),
@@ -71,6 +73,7 @@
 		optionError,
 		autoPairReversed,
 		timeZoneOptions,
+		onrealmchange,
 		onleaguechange,
 		onbasechange,
 		onquotechange,
@@ -86,6 +89,7 @@
 		onexportdrawings,
 		onimportdrawings
 	}: {
+		realm: Realm;
 		league: string;
 		leagueInput: string;
 		showStaleLeagues: boolean;
@@ -113,6 +117,7 @@
 		optionError: string;
 		autoPairReversed: boolean;
 		timeZoneOptions: string[];
+		onrealmchange: () => void | Promise<void>;
 		onleaguechange: () => void | Promise<void>;
 		onbasechange: () => void;
 		onquotechange: () => void | Promise<void>;
@@ -132,6 +137,12 @@
 	let showLeagueOptions = $state(false);
 	let showBaseOptions = $state(false);
 	let showQuoteOptions = $state(false);
+
+	const overviewLink = $derived.by(() => {
+		const url = new URL(overviewHref, 'http://local');
+		url.searchParams.set('realm', realm);
+		return `${url.pathname}${url.search}`;
+	});
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
 	const indicatorDisplayName = (type: IndicatorType): string => indicatorLabelByType.get(type) ?? type;
@@ -350,7 +361,7 @@
 	<header class="panel-header">
 		<div class="panel-header-top">
 			<h1>POE Currency Chart</h1>
-			<a class="panel-link" href={overviewHref}>Overview</a>
+			<a class="panel-link" href={overviewLink}>Overview</a>
 		</div>
 		<p>Local market files with live indicators and drawing tools.</p>
 	</header>
@@ -362,6 +373,15 @@
 			void onrefresh();
 		}}
 	>
+		<label>
+			Realm
+			<select bind:value={realm} disabled={loadingOptions} onchange={() => void onrealmchange()}>
+				{#each REALMS as value (value)}
+					<option {value}>{REALM_LABELS[value]}</option>
+				{/each}
+			</select>
+		</label>
+
 		<label>
 			League
 			<SearchCombobox

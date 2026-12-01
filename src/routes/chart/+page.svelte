@@ -20,6 +20,7 @@
 		writePairBookmarks
 	} from '$lib/chart/persistence';
 	import { defaultBarSizeHours, rangeHours, type RangeValue } from '$lib/chart/ranges';
+	import { parseRealm, type Realm } from '$lib/common/realm';
 	import { MAX_SERIES_SPAN_SECONDS } from '$lib/common/seriesLimits';
 	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '$lib/chart/seriesLoad';
 	import type {
@@ -37,6 +38,7 @@
 	let chartView: PriceChart | undefined = $state();
 	const loader = new SeriesLoader();
 
+	let realm = $state<Realm>('pc');
 	let league = $state('');
 	let marketFile = $state('Metadata_Items_Currency_CurrencyRerollRare-Metadata_Items_Currency_CurrencyModValues');
 	let range = $state<RangeValue>('1w');
@@ -77,6 +79,7 @@
 	let activeLeague = '';
 	let loadedPairBaseCurrency = '';
 	let loadedPairQuoteCurrency = '';
+	let loadedPairRealm: Realm | '' = '';
 	let loadedPairLeague = '';
 	let autoPairReversed = $state(false);
 	let loadedStart: number | null = null;
@@ -94,25 +97,27 @@
 	};
 
 	const getPersistedPairContext = () => {
+		const persistedRealm = loadedPairRealm || realm;
 		const persistedBase = loadedPairBaseCurrency || activeBaseCurrency || baseCurrencyKey;
 		const persistedQuote = loadedPairQuoteCurrency || activeQuoteCurrency || quoteCurrencyKey;
 		const persistedLeague = loadedPairLeague || activeLeague || league;
-		return { persistedBase, persistedQuote, persistedLeague };
+		return { persistedRealm, persistedBase, persistedQuote, persistedLeague };
 	};
 
 	const persistDrawings = (raw: string) => {
 		if (typeof window === 'undefined') return;
-		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
+		const { persistedRealm, persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
-		savePairDrawings(window.localStorage, persistedLeague, persistedBase, persistedQuote, raw);
+		savePairDrawings(window.localStorage, persistedRealm, persistedLeague, persistedBase, persistedQuote, raw);
 	};
 
 	const persistCurrentPairIndicators = () => {
 		if (typeof window === 'undefined') return;
-		const { persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
+		const { persistedRealm, persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 		savePairIndicators(
 			window.localStorage,
+			persistedRealm,
 			persistedLeague,
 			persistedBase,
 			persistedQuote,
@@ -123,7 +128,7 @@
 	const restoreDrawingsForSelectedPair = () => {
 		if (typeof window === 'undefined') return;
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
-		const drawings = loadPairDrawings(window.localStorage, league, baseCurrencyKey, quoteCurrencyKey);
+		const drawings = loadPairDrawings(window.localStorage, realm, league, baseCurrencyKey, quoteCurrencyKey);
 		chartView?.replaceDrawings(drawings);
 	};
 
@@ -135,7 +140,7 @@
 		if (typeof window === 'undefined') return;
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
 
-		const rawIndicators = loadPairIndicatorsRaw(window.localStorage, league, baseCurrencyKey, quoteCurrencyKey);
+		const rawIndicators = loadPairIndicatorsRaw(window.localStorage, realm, league, baseCurrencyKey, quoteCurrencyKey);
 		if (!rawIndicators) {
 			indicatorConfigs = [];
 			refreshIndicators();
@@ -178,6 +183,7 @@
 	const hydrateSelectionFromUrl = () => {
 		if (typeof window === 'undefined') return;
 		const url = new URL(window.location.href);
+		realm = parseRealm(url.searchParams.get('realm'));
 		const leagueParam = url.searchParams.get('league');
 		const baseParam = url.searchParams.get('base');
 		const quoteParam = url.searchParams.get('quote');
@@ -194,6 +200,7 @@
 	const syncSelectionToUrl = () => {
 		if (typeof window === 'undefined' || !urlSyncEnabled) return;
 		const url = new URL(window.location.href);
+		url.searchParams.set('realm', realm);
 		url.searchParams.set('league', league);
 		url.searchParams.set('base', baseCurrencyKey);
 		url.searchParams.set('quote', quoteCurrencyKey);
@@ -290,7 +297,7 @@
 		end: number,
 		options: { fitContent?: boolean; currentRequestVersion: number }
 	) =>
-		loader.fetchRange(league, marketFile, leagueLatest, start, end, options, {
+		loader.fetchRange(realm, league, marketFile, leagueLatest, start, end, options, {
 			onError: (message) => {
 				error = message;
 			},
@@ -369,6 +376,7 @@
 			persistCurrentPairIndicators();
 		}
 		await loadData();
+		loadedPairRealm = realm;
 		loadedPairLeague = league;
 		loadedPairBaseCurrency = baseCurrencyKey;
 		loadedPairQuoteCurrency = quoteCurrencyKey;
@@ -444,6 +452,7 @@
 		optionError = '';
 
 		const params = new URLSearchParams();
+		params.set('realm', realm);
 		if (nextLeague) params.set('league', nextLeague);
 
 		const response = await fetch(`/api/market-options?${params.toString()}`);
@@ -480,6 +489,24 @@
 		syncPairSelection();
 		loadingOptions = false;
 		return true;
+	};
+
+	const onRealmChange = async () => {
+		loading = true;
+		error = '';
+		loader.bump();
+		resetLoadedData();
+		const loaded = await loadOptions(league || undefined);
+		if (!loaded) {
+			loading = false;
+			return;
+		}
+		if (!marketFile) {
+			error = 'No market files available for selected realm.';
+			loading = false;
+			return;
+		}
+		void loadDataForSelectedPair();
 	};
 
 	const onLeagueChange = async () => {
@@ -533,6 +560,7 @@
 <main class="page">
 	<div class="app-shell">
 		<ChartControls
+			bind:realm
 			bind:league
 			bind:leagueInput
 			bind:showStaleLeagues
@@ -560,6 +588,7 @@
 			{optionError}
 			{autoPairReversed}
 			timeZoneOptions={TIMEZONE_OPTIONS}
+			onrealmchange={onRealmChange}
 			onleaguechange={onLeagueChange}
 			onbasechange={onBaseCurrencyChange}
 			onquotechange={onQuoteCurrencyChange}

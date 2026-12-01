@@ -1,3 +1,4 @@
+import type { Realm } from '$lib/common/realm';
 import type { IndicatorConfig, PairBookmark } from './types';
 import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants';
 import { indicatorNeedsLength } from './indicators';
@@ -6,11 +7,29 @@ export const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 export const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
 export const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
 
-export const getDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
+export const getDrawingsStorageKey = (
+	realm: Realm,
+	leagueKey: string,
+	baseKey: string,
+	quoteKey: string
+): string => {
+	return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
+};
+
+export const getIndicatorsStorageKey = (
+	realm: Realm,
+	leagueKey: string,
+	baseKey: string,
+	quoteKey: string
+): string => {
+	return `${PAIR_INDICATORS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
+};
+
+const legacyDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
 	return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
 };
 
-export const getIndicatorsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
+const legacyIndicatorsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
 	return `${PAIR_INDICATORS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
 };
 
@@ -54,12 +73,14 @@ export const togglePairBookmarkList = (
 
 export const savePairDrawings = (
 	storage: Storage,
+	realm: Realm,
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string,
 	drawingsJson: string
 ) => {
-	const storageKey = getDrawingsStorageKey(leagueKey, baseKey, quoteKey);
+	const storageKey = getDrawingsStorageKey(realm, leagueKey, baseKey, quoteKey);
+	if (realm === 'pc') storage.removeItem(legacyDrawingsStorageKey(leagueKey, baseKey, quoteKey));
 	let empty = true;
 	try {
 		const parsed = JSON.parse(drawingsJson) as unknown;
@@ -76,11 +97,14 @@ export const savePairDrawings = (
 
 export const loadPairDrawings = (
 	storage: Storage,
+	realm: Realm,
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string
 ): string | null => {
-	const stored = storage.getItem(getDrawingsStorageKey(leagueKey, baseKey, quoteKey));
+	const stored =
+		storage.getItem(getDrawingsStorageKey(realm, leagueKey, baseKey, quoteKey)) ??
+		(realm === 'pc' ? storage.getItem(legacyDrawingsStorageKey(leagueKey, baseKey, quoteKey)) : null);
 	if (!stored) return null;
 	try {
 		const parsed = JSON.parse(stored) as unknown;
@@ -93,12 +117,14 @@ export const loadPairDrawings = (
 
 export const savePairIndicators = (
 	storage: Storage,
+	realm: Realm,
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string,
 	indicators: IndicatorConfig[]
 ) => {
-	const storageKey = getIndicatorsStorageKey(leagueKey, baseKey, quoteKey);
+	const storageKey = getIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey);
+	if (realm === 'pc') storage.removeItem(legacyIndicatorsStorageKey(leagueKey, baseKey, quoteKey));
 	if (indicators.length === 0) {
 		storage.removeItem(storageKey);
 		return;
@@ -108,11 +134,14 @@ export const savePairIndicators = (
 
 export const loadPairIndicatorsRaw = (
 	storage: Storage,
+	realm: Realm,
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string
 ): unknown[] | null => {
-	const stored = storage.getItem(getIndicatorsStorageKey(leagueKey, baseKey, quoteKey));
+	const stored =
+		storage.getItem(getIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey)) ??
+		(realm === 'pc' ? storage.getItem(legacyIndicatorsStorageKey(leagueKey, baseKey, quoteKey)) : null);
 	if (!stored) return null;
 	try {
 		const parsed = JSON.parse(stored) as unknown;

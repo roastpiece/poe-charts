@@ -29,15 +29,21 @@ pnpm dev
 
 ## Data
 
-`pnpm db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `pnpm fetch` (`scripts/updateCache.ts`) pulls newer pages into Postgres.
+`pnpm db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `pnpm fetch` (`scripts/updateCache.ts`) pulls newer PoE1 PC pages into Postgres.
+
+```sh
+node scripts/updateCache.ts [pc|poe2|all]
+```
+
+`pc` is the default. `all` fetches PoE1 PC, then PoE2.
 
 Hour-aligned backfill:
 
 ```sh
-node scripts/downloadBatch.ts <start_id> <end_id> <batch_size>
+node scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]
 ```
 
-`start_id` and `end_id` are unix timestamps on the hour.
+`start_id` and `end_id` are unix timestamps on the hour. Realm is `pc` or `poe2`. When `batch_size` is omitted, hours older than 24 hours are fetched 20 at a time and newer hours one at a time.
 
 Other migration commands:
 

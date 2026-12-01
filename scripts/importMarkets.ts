@@ -3,6 +3,9 @@ import path from 'node:path';
 import type { MarketSeries } from '../src/lib/common/interfaces.ts';
 import { closePool, getPool } from '../src/lib/common/db/pool.ts';
 import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/common/db/markets.ts';
+import type { Realm } from '../src/lib/common/realm.ts';
+
+const REALM: Realm = 'pc';
 
 const MARKETS_PATH = 'static/markets';
 const CACHE_PATH = 'static/cache';
@@ -38,7 +41,7 @@ const importMarkets = async (): Promise<void> => {
 				}
 
 				const [base, quote] = series.market_pair;
-				const marketPk = await upsertMarket(client, series.league, series.market_id, base, quote);
+				const marketPk = await upsertMarket(client, REALM, series.league, series.market_id, base, quote);
 				const ticks = series.data.map((entry) =>
 					tickFromMarket(
 						{
@@ -79,7 +82,7 @@ const importMarkets = async (): Promise<void> => {
 	const snapshot = JSON.parse(
 		await fs.readFile(path.join(CACHE_PATH, `${lastId.lastId}.json`), { encoding: 'utf8' })
 	) as { next_change_id: number };
-	await setNextChangeId(snapshot.next_change_id);
+	await setNextChangeId(REALM, snapshot.next_change_id);
 
 	console.log(`Imported ${imported} markets. Skipped ${skipped}. Next change id: ${snapshot.next_change_id}.`);
 };

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
+	import { REALM_LABELS, REALMS } from '$lib/common/realm';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
@@ -56,12 +57,21 @@
 		<header class="panel-header">
 			<div class="panel-header-top">
 				<h1>Market overview</h1>
-				<a class="panel-link" href="/chart">Chart</a>
+				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
 			</div>
 			<p>Top 50 pairs over the last 24 hours. The selected category is shown as the base item.</p>
 		</header>
 
 		<form class="filters" method="GET">
+			<label>
+				Realm
+				<select name="realm" value={data.realm} disabled={loading} onchange={submitForm}>
+					{#each REALMS as realm (realm)}
+						<option value={realm} selected={realm === data.realm}>{REALM_LABELS[realm]}</option>
+					{/each}
+				</select>
+			</label>
+
 			<label>
 				League
 				<select name="league" value={data.league} disabled={loading} onchange={submitForm}>

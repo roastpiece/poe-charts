@@ -1,8 +1,11 @@
 import type { PoolClient } from 'pg';
 import type { ExchangeMarket, ExchangeResponse } from '../interfaces.ts';
+import type { Realm } from '../realm.ts';
 import { isPrivateLeague } from './leagues.ts';
 import { getPool } from './pool.ts';
 import { tickFromMarket, type TickRow } from './ticks.ts';
+
+export type SyncTable = 'sync_state' | 'batch_sync_state';
 
 type Queryable = Pick<PoolClient, 'query'>;
 
@@ -37,19 +40,20 @@ const withTransaction = async (work: (client: PoolClient) => Promise<void>): Pro
 
 export const upsertMarket = async (
 	client: Queryable,
+	realm: Realm,
 	league: string,
 	marketId: string,
 	baseItem: string,
 	quoteItem: string
 ): Promise<number> => {
 	const result = await client.query<{ id: number }>(
-		`INSERT INTO markets (league, market_id, base_item, quote_item)
-		 VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (league, market_id) DO UPDATE SET
+		`INSERT INTO markets (realm, league, market_id, base_item, quote_item)
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (realm, league, market_id) DO UPDATE SET
 		   base_item = EXCLUDED.base_item,
 		   quote_item = EXCLUDED.quote_item
 		 RETURNING id`,
-		[league, marketId, baseItem, quoteItem]
+		[realm, league, marketId, baseItem, quoteItem]
 	);
 	return result.rows[0].id;
 };
@@ -151,6 +155,7 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 
 const writeExchangePage = async (
 	client: Queryable,
+	realm: Realm,
 	data: ExchangeResponse,
 	timestamp: number
 ): Promise<void> => {
@@ -163,26 +168,31 @@ const writeExchangePage = async (
 
 	for (const market of markets.values()) {
 		const [base, quote] = market.market_pair;
-		const marketPk = await upsertMarket(client, market.league, market.market_id, base, quote);
+		const marketPk = await upsertMarket(client, realm, market.league, market.market_id, base, quote);
 		await insertTicks(client, marketPk, [tickFromMarket(market, timestamp)]);
 	}
 };
 
-const upsertNextChangeId = async (client: Queryable, table: 'sync_state' | 'batch_sync_state', nextChangeId: number): Promise<void> => {
+const upsertNextChangeId = async (
+	client: Queryable,
+	table: SyncTable,
+	realm: Realm,
+	nextChangeId: number
+): Promise<void> => {
 	await client.query(
-		`INSERT INTO ${table} (id, next_change_id)
-		 VALUES (true, $1)
-		 ON CONFLICT (id) DO UPDATE SET
+		`INSERT INTO ${table} (realm, next_change_id)
+		 VALUES ($1, $2)
+		 ON CONFLICT (realm) DO UPDATE SET
 		   next_change_id = EXCLUDED.next_change_id,
 		   updated_at = now()`,
-		[nextChangeId]
+		[realm, nextChangeId]
 	);
 };
 
-export const saveExchangePage = async (data: ExchangeResponse, timestamp: number): Promise<void> => {
+export const saveExchangePage = async (realm: Realm, data: ExchangeResponse, timestamp: number): Promise<void> => {
 	await withTransaction(async (client) => {
-		await writeExchangePage(client, data, timestamp);
-		await upsertNextChangeId(client, 'sync_state', data.next_change_id);
+		await writeExchangePage(client, realm, data, timestamp);
+		await upsertNextChangeId(client, 'sync_state', realm, data.next_change_id);
 	});
 };
 
@@ -191,33 +201,41 @@ export type ExchangePage = {
 	timestamp: number;
 };
 
-export const saveExchangeBatch = async (pages: ExchangePage[], nextChangeId: number): Promise<void> => {
+export const saveExchangeBatch = async (
+	realm: Realm,
+	pages: ExchangePage[],
+	nextChangeId: number,
+	table: SyncTable = 'batch_sync_state'
+): Promise<void> => {
 	await withTransaction(async (client) => {
 		for (const page of pages) {
-			await writeExchangePage(client, page.data, page.timestamp);
+			await writeExchangePage(client, realm, page.data, page.timestamp);
 		}
-		await upsertNextChangeId(client, 'batch_sync_state', nextChangeId);
+		await upsertNextChangeId(client, table, realm, nextChangeId);
 	});
 };
 
-const readNextChangeId = async (table: 'sync_state' | 'batch_sync_state'): Promise<number | null> => {
+const readNextChangeId = async (table: SyncTable, realm: Realm): Promise<number | null> => {
 	const result = await getPool().query<{ next_change_id: number }>(
-		`SELECT next_change_id FROM ${table} WHERE id = true`
+		`SELECT next_change_id FROM ${table} WHERE realm = $1`,
+		[realm]
 	);
 	return result.rows[0]?.next_change_id ?? null;
 };
 
-export const getBatchNextChangeId = async (): Promise<number | null> => readNextChangeId('batch_sync_state');
+export const getBatchNextChangeId = async (realm: Realm): Promise<number | null> =>
+	readNextChangeId('batch_sync_state', realm);
 
-export const getNextChangeId = async (): Promise<number | null> => readNextChangeId('sync_state');
+export const getNextChangeId = async (realm: Realm, table: SyncTable = 'sync_state'): Promise<number | null> =>
+	readNextChangeId(table, realm);
 
-export const setNextChangeId = async (nextChangeId: number): Promise<void> => {
+export const setNextChangeId = async (realm: Realm, nextChangeId: number): Promise<void> => {
 	await getPool().query(
-		`INSERT INTO sync_state (id, next_change_id)
-		 VALUES (true, $1)
-		 ON CONFLICT (id) DO UPDATE SET
+		`INSERT INTO sync_state (realm, next_change_id)
+		 VALUES ($1, $2)
+		 ON CONFLICT (realm) DO UPDATE SET
 		   next_change_id = GREATEST(sync_state.next_change_id, EXCLUDED.next_change_id),
 		   updated_at = now()`,
-		[nextChangeId]
+		[realm, nextChangeId]
 	);
 };

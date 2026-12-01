@@ -19,6 +19,7 @@ export type OverviewPairRow = {
 };
 
 export type OverviewPageData = {
+	realm: 'pc' | 'poe2';
 	leagues: string[];
 	league: string;
 	categories: string[];
