@@ -80,7 +80,7 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
 
 	const requestedSort = url.searchParams.get('sort');
-	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'divine' ? requestedSort : 'quote';
+	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'quote' ? requestedSort : 'divine';
 	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
 	const pairs =
