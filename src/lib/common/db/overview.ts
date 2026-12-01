@@ -129,34 +129,6 @@ const latestCounterMarket = async (
 	return latest;
 };
 
-const latestPairTicks = async (
-	realm: Realm,
-	league: string,
-	fileKeys: string[]
-): Promise<Map<string, RatioTick>> => {
-	const latest = new Map<string, RatioTick>();
-	if (fileKeys.length === 0) return latest;
-
-	const result = await getPool().query<RatioTick & { file_key: string }>(
-		`SELECT file_key,
-		        base_item,
-		        quote_item,
-		        high_ratio_base,
-		        high_ratio_quote,
-		        low_ratio_base,
-		        low_ratio_quote,
-		        priced_ts AS ts
-		 FROM markets
-		 WHERE realm = $1
-		   AND league = $2
-		   AND priced_ts IS NOT NULL
-		   AND file_key = ANY($3::text[])`,
-		[realm, league, fileKeys]
-	);
-	for (const row of result.rows) latest.set(row.file_key, row);
-	return latest;
-};
-
 const divinesPerItem = (
 	item: string,
 	divinesPerChaos: number | null,
@@ -194,6 +166,59 @@ const divineVolumeForBase = (
 	return baseVolume * quotePerBaseItem * divinePerQuote;
 };
 
+type StoredPair = {
+	fileKey: string;
+	storedBaseItem: string;
+	storedQuoteItem: string;
+	baseItem: string;
+	quoteItem: string;
+	baseCategory: string | null;
+	quoteCategory: string | null;
+	baseVolume: number;
+	quoteVolume: number;
+	tick: RatioTick | undefined;
+};
+
+/**
+ * Display orientation, in priority order:
+ * 1. Chaos is the quote when it is in the pair.
+ * 2. Divine is the quote when it is in the pair.
+ * 3. Otherwise the quote is the more valuable item (one base buys less than one quote).
+ * Returns true when the stored base and quote should be swapped.
+ */
+const shouldSwapStoredPair = (baseItem: string, quoteItem: string, tick: RatioTick | undefined): boolean => {
+	if (baseItem === CHAOS_ORB || quoteItem === CHAOS_ORB) return baseItem === CHAOS_ORB;
+	if (baseItem === DIVINE_ORB || quoteItem === DIVINE_ORB) return baseItem === DIVINE_ORB;
+	const rate = tick ? quotePerBase(tick) : null;
+	return rate != null && rate > 1;
+};
+
+const orientStoredPair = (pair: StoredPair): StoredPair => {
+	if (!shouldSwapStoredPair(pair.baseItem, pair.quoteItem, pair.tick)) return pair;
+	return {
+		...pair,
+		baseItem: pair.quoteItem,
+		quoteItem: pair.baseItem,
+		baseCategory: pair.quoteCategory,
+		quoteCategory: pair.baseCategory,
+		baseVolume: pair.quoteVolume,
+		quoteVolume: pair.baseVolume
+	};
+};
+
+/** Keep pairs whose displayed base and quote categories match the filters. */
+const matchesDisplayedCategories = (
+	pair: StoredPair,
+	category: string,
+	quoteCategory: string | null
+): boolean => {
+	if (pair.baseCategory !== category) return false;
+	if (quoteCategory && pair.quoteCategory !== quoteCategory) return false;
+	return true;
+};
+
+const byFileKey = (a: { fileKey: string }, b: { fileKey: string }): number => a.fileKey.localeCompare(b.fileKey);
+
 export const listTopPairsByCategory = async (
 	realm: Realm,
 	league: string,
@@ -203,27 +228,34 @@ export const listTopPairsByCategory = async (
 	const quoteCategory = options.quoteCategory || null;
 	const result = await getPool().query<{
 		file_key: string;
-		stored_base_item: string;
-		stored_quote_item: string;
 		base_item: string;
 		quote_item: string;
+		base_category: string | null;
+		quote_category: string | null;
 		base_volume: string | number;
 		quote_volume: string | number;
+		high_ratio_base: number | null;
+		high_ratio_quote: number | null;
+		low_ratio_base: number | null;
+		low_ratio_quote: number | null;
+		priced_ts: number | null;
 	}>(
 		`WITH selected AS (
-		   SELECT id, file_key, base_item, quote_item, base_category
+		   SELECT id, file_key, base_item, quote_item, base_category, quote_category,
+		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts
 		   FROM markets
 		   WHERE realm = $1
 		     AND league = $2
 		     AND base_category = $3
-		     AND ($6::text IS NULL OR quote_category = $6)
+		     AND ($4::text IS NULL OR quote_category = $4)
 		   UNION ALL
-		   SELECT id, file_key, base_item, quote_item, base_category
+		   SELECT id, file_key, base_item, quote_item, base_category, quote_category,
+		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts
 		   FROM markets
 		   WHERE realm = $1
 		     AND league = $2
 		     AND quote_category = $3
-		     AND ($6::text IS NULL OR base_category = $6)
+		     AND ($4::text IS NULL OR base_category = $4)
 		     AND base_category IS DISTINCT FROM $3
 		 ),
 		 aggregated AS (
@@ -231,6 +263,12 @@ export const listTopPairsByCategory = async (
 		          m.base_item,
 		          m.quote_item,
 		          m.base_category,
+		          m.quote_category,
+		          m.high_ratio_base,
+		          m.high_ratio_quote,
+		          m.low_ratio_base,
+		          m.low_ratio_quote,
+		          m.priced_ts,
 		          COALESCE(vol.volume_base, 0) AS volume_base,
 		          COALESCE(vol.volume_quote, 0) AS volume_quote
 		   FROM selected m
@@ -239,42 +277,56 @@ export const listTopPairsByCategory = async (
 		            SUM(t.volume_quote) AS volume_quote
 		     FROM market_ticks t
 		     WHERE t.market_id = m.id
-		       AND t.ts >= $4::int - $5::int
-		       AND t.ts <= $4::int
+		       AND t.ts >= $5::int - $6::int
+		       AND t.ts <= $5::int
 		   ) vol ON true
-		 ),
-		 oriented AS (
-		   SELECT file_key,
-		          base_item AS stored_base_item,
-		          quote_item AS stored_quote_item,
-		          CASE WHEN base_category = $3 THEN base_item ELSE quote_item END AS base_item,
-		          CASE WHEN base_category = $3 THEN quote_item ELSE base_item END AS quote_item,
-		          CASE WHEN base_category = $3 THEN volume_base ELSE volume_quote END AS base_volume,
-		          CASE WHEN base_category = $3 THEN volume_quote ELSE volume_base END AS quote_volume
-		   FROM aggregated
 		 )
-		 SELECT file_key, stored_base_item, stored_quote_item, base_item, quote_item, base_volume, quote_volume
-		 FROM oriented
-		 ORDER BY CASE WHEN $7 = 'quote' THEN quote_volume ELSE base_volume END DESC, file_key
-		 LIMIT CASE WHEN $7 = 'divine' THEN NULL::int ELSE $8::int END`,
-		[realm, league, category, options.endTs, VOLUME_WINDOW_SECONDS, quoteCategory, options.sort, OVERVIEW_PAIR_LIMIT]
+		 SELECT file_key, base_item, quote_item, base_category, quote_category,
+		        volume_base AS base_volume, volume_quote AS quote_volume,
+		        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts
+		 FROM aggregated`,
+		[realm, league, category, quoteCategory, options.endTs, VOLUME_WINDOW_SECONDS]
 	);
 
-	const rows = result.rows.map((row) => ({
-		fileKey: row.file_key,
-		storedBaseItem: row.stored_base_item,
-		storedQuoteItem: row.stored_quote_item,
-		baseItem: row.base_item,
-		quoteItem: row.quote_item,
-		baseVolume: Number(row.base_volume),
-		quoteVolume: Number(row.quote_volume)
-	}));
+	const oriented = result.rows.map((row) => {
+		const tick: RatioTick | undefined =
+			row.priced_ts == null
+				? undefined
+				: {
+						base_item: row.base_item,
+						quote_item: row.quote_item,
+						high_ratio_base: Number(row.high_ratio_base ?? 0),
+						high_ratio_quote: Number(row.high_ratio_quote ?? 0),
+						low_ratio_base: Number(row.low_ratio_base ?? 0),
+						low_ratio_quote: Number(row.low_ratio_quote ?? 0),
+						ts: Number(row.priced_ts)
+					};
+		return orientStoredPair({
+			fileKey: row.file_key,
+			storedBaseItem: row.base_item,
+			storedQuoteItem: row.quote_item,
+			baseItem: row.base_item,
+			quoteItem: row.quote_item,
+			baseCategory: row.base_category,
+			quoteCategory: row.quote_category,
+			baseVolume: Number(row.base_volume),
+			quoteVolume: Number(row.quote_volume),
+			tick
+		});
+	}).filter((pair) => matchesDisplayedCategories(pair, category, quoteCategory));
+
+	const volumeOf = (pair: StoredPair): number => (options.sort === 'quote' ? pair.quoteVolume : pair.baseVolume);
+	const candidates =
+		options.sort === 'divine'
+			? oriented
+			: oriented
+					.toSorted((a, b) => volumeOf(b) - volumeOf(a) || byFileKey(a, b))
+					.slice(0, OVERVIEW_PAIR_LIMIT);
 
 	const quoteItems = [
-		...new Set(rows.map((row) => row.quoteItem).filter((item) => item !== CHAOS_ORB && item !== DIVINE_ORB))
+		...new Set(candidates.map((pair) => pair.quoteItem).filter((item) => item !== CHAOS_ORB && item !== DIVINE_ORB))
 	];
-	const [pairTicks, chaosDivineMarkets, chaosMarkets, divineMarkets] = await Promise.all([
-		latestPairTicks(realm, league, rows.map((row) => row.fileKey)),
+	const [chaosDivineMarkets, chaosMarkets, divineMarkets] = await Promise.all([
 		latestCounterMarket(realm, league, [CHAOS_ORB], DIVINE_ORB),
 		latestCounterMarket(realm, league, quoteItems, CHAOS_ORB),
 		latestCounterMarket(realm, league, quoteItems, DIVINE_ORB)
@@ -282,20 +334,20 @@ export const listTopPairsByCategory = async (
 	const chaosDivine = chaosDivineMarkets.get(CHAOS_ORB) ?? null;
 	const divinesPerChaos = chaosDivine ? priceInCounter(chaosDivine, CHAOS_ORB, DIVINE_ORB) : null;
 
-	const ranked = rows.map((row) => ({
-		fileKey: row.fileKey,
-		storedBaseItem: row.storedBaseItem,
-		storedQuoteItem: row.storedQuoteItem,
-		baseItem: row.baseItem,
-		quoteItem: row.quoteItem,
-		baseVolume: row.baseVolume,
-		quoteVolume: row.quoteVolume,
+	const ranked = candidates.map((pair) => ({
+		fileKey: pair.fileKey,
+		storedBaseItem: pair.storedBaseItem,
+		storedQuoteItem: pair.storedQuoteItem,
+		baseItem: pair.baseItem,
+		quoteItem: pair.quoteItem,
+		baseVolume: pair.baseVolume,
+		quoteVolume: pair.quoteVolume,
 		divineVolume: divineVolumeForBase(
-			row.baseItem,
-			row.baseVolume,
-			row.quoteItem,
-			row.quoteVolume,
-			pairTicks.get(row.fileKey),
+			pair.baseItem,
+			pair.baseVolume,
+			pair.quoteItem,
+			pair.quoteVolume,
+			pair.tick,
 			divinesPerChaos,
 			chaosMarkets,
 			divineMarkets
@@ -306,11 +358,11 @@ export const listTopPairsByCategory = async (
 
 	return ranked
 		.toSorted((a, b) => {
-			if (a.divineVolume == null && b.divineVolume == null) return a.fileKey.localeCompare(b.fileKey);
+			if (a.divineVolume == null && b.divineVolume == null) return byFileKey(a, b);
 			if (a.divineVolume == null) return 1;
 			if (b.divineVolume == null) return -1;
 			if (a.divineVolume !== b.divineVolume) return b.divineVolume - a.divineVolume;
-			return a.fileKey.localeCompare(b.fileKey);
+			return byFileKey(a, b);
 		})
 		.slice(0, OVERVIEW_PAIR_LIMIT);
 };

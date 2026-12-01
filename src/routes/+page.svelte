@@ -76,7 +76,7 @@
 				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
 			</div>
 			<div class="panel-header-split">
-				<p>Top 50 pairs over the last 24 hours. The selected category is shown as the base item.</p>
+				<p>Top 50 pairs over the last 24 hours. Quoted in chaos, then divine, otherwise in the more valuable item.</p>
 				<DataAsOf ts={data.latestTs} align="end" />
 			</div>
 		</header>
