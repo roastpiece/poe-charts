@@ -1,13 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const BASE_ITEMS_PATH = path.resolve('static/base_items.json');
+const ITEMS_PATH = path.resolve('static/items.json');
 
 export type ItemDescription = {
 	name?: string;
-	visual_identity?: {
-		dds_file?: string;
-	};
+	dds?: string;
 };
 
 export type ItemDescriptions = Record<string, ItemDescription>;
@@ -18,7 +16,7 @@ let namesByPathLower: Map<string, string> | null = null;
 export const loadItemDescriptions = async (): Promise<ItemDescriptions> => {
 	if (descriptions) return descriptions;
 
-	const content = await fs.readFile(BASE_ITEMS_PATH, { encoding: 'utf8' });
+	const content = await fs.readFile(ITEMS_PATH, { encoding: 'utf8' });
 	descriptions = JSON.parse(content) as ItemDescriptions;
 	return descriptions;
 };
@@ -28,9 +26,7 @@ export const loadItemNames = async (): Promise<Map<string, string>> => {
 
 	const items = await loadItemDescriptions();
 	const mapped = new Map<string, string>();
-	for (const [itemPath, item] of Object.entries(items)) {
-		if (item?.name) mapped.set(itemPath.toLowerCase(), item.name);
-	}
+	for (const [itemPath, item] of Object.entries(items)) mapped.set(itemPath.toLowerCase(), item?.name ?? '');
 
 	namesByPathLower = mapped;
 	return mapped;
@@ -38,8 +34,20 @@ export const loadItemNames = async (): Promise<Map<string, string>> => {
 
 export const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_');
 
+const warnedMissing = new Set<string>();
+
+const warnMissingItem = (itemPath: string) => {
+	const key = itemPath.toLowerCase();
+	if (warnedMissing.has(key)) return;
+	warnedMissing.add(key);
+	console.warn(`Item not found in items.json: ${itemPath}`);
+};
+
 export const itemLabel = (names: Map<string, string>, itemPath: string): string => {
-	const name = names.get(itemPath.toLowerCase());
+	const key = itemPath.toLowerCase();
+	if (!names.has(key)) warnMissingItem(itemPath);
+
+	const name = names.get(key);
 	if (name) return name;
 
 	const slash = itemPath.lastIndexOf('/');
@@ -65,7 +73,12 @@ export const loadItemsByPath = async (): Promise<Map<string, ItemDescription>> =
 /** PoE CDN render of an item's inventory icon, using its grid size. */
 export const itemIconUrl = (items: Map<string, ItemDescription>, itemPath: string): string | null => {
 	const item = items.get(itemPath.toLowerCase());
-	const ddsFile = item?.visual_identity?.dds_file;
+	if (!item) {
+		warnMissingItem(itemPath);
+		return null;
+	}
+
+	const ddsFile = item.dds;
 	if (!ddsFile) return null;
 
 	const file = ddsFile.replace(/\.dds$/i, '.png');
