@@ -253,8 +253,7 @@
 	}
 
 	.filters {
-		display: grid;
-		grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
+		display: flex;
 		gap: 0.55rem;
 		margin: 0.75rem 0;
 	}
