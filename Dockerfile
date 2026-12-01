@@ -22,7 +22,6 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --prod
 
 COPY --from=build /app/build ./build
-COPY --from=build /app/static/base_items.json ./static/base_items.json
 
 # Node runs this script with type stripping, so the source it imports has to be present.
 COPY scripts/updateCache.ts ./scripts/updateCache.ts
