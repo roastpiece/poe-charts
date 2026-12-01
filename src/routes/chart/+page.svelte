@@ -583,6 +583,14 @@
 	});
 </script>
 
+<svelte:head>
+	<title
+		>{baseCurrencyInput && quoteCurrencyInput
+			? `${baseCurrencyInput} / ${quoteCurrencyInput}${league ? ` — ${league}` : ''}`
+			: 'Currency Chart'} | PoE Charts</title
+	>
+</svelte:head>
+
 <main class="page">
 	<div class="app-shell">
 		<ChartControls

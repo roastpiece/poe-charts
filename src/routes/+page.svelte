@@ -63,6 +63,10 @@
 	});
 </script>
 
+<svelte:head>
+	<title>{data.league ? `${data.league} Market Overview` : 'Market Overview'} | PoE Charts</title>
+</svelte:head>
+
 <main class="page">
 	<section class="panel">
 		<header class="panel-header">
