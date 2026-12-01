@@ -5,8 +5,6 @@ const BASE_ITEMS_PATH = path.resolve('static/base_items.json');
 
 export type ItemDescription = {
 	name?: string;
-	inventory_width?: number;
-	inventory_height?: number;
 	visual_identity?: {
 		dds_file?: string;
 	};
@@ -71,7 +69,5 @@ export const itemIconUrl = (items: Map<string, ItemDescription>, itemPath: strin
 	if (!ddsFile) return null;
 
 	const file = ddsFile.replace(/\.dds$/i, '.png');
-	const width = item.inventory_width && item.inventory_width > 0 ? item.inventory_width : 1;
-	const height = item.inventory_height && item.inventory_height > 0 ? item.inventory_height : 1;
-	return `${ICON_CDN}${file}?scale=1&w=${width}&h=${height}`;
+	return `${ICON_CDN}${file}?scale=1`;
 };
