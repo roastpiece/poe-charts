@@ -1,26 +1,45 @@
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/common/db/leagues';
-import { listCategories, listPairSparklines, listTopPairsByCategory, type OverviewSort } from '$lib/common/db/overview';
+import {
+	OVERVIEW_PAGE_SIZE,
+	listCategories,
+	listLeagueItems,
+	listPairSparklines,
+	listTopPairsByCategory,
+	type OverviewSort
+} from '$lib/common/db/overview';
 import { parseRealm, type Realm } from '$lib/common/realm';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '$lib/items';
-import type { OverviewPageData, OverviewPairRow } from '$lib/overviewPage';
+import type { OverviewItemOption, OverviewPageData, OverviewPairRow } from '$lib/overviewPage';
 import { remember } from '$lib/responseCache';
 
-const pairCache = new Map<string, Promise<OverviewPairRow[]>>();
+const pairCache = new Map<string, Promise<{ pairs: OverviewPairRow[]; total: number; page: number }>>();
+const itemCache = new Map<string, Promise<OverviewItemOption[]>>();
 const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
+
+const overviewPage = (value: string | null): number => {
+	const parsed = Number(value);
+	return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
+};
 
 const buildPairs = async (
 	realm: Realm,
 	league: string,
 	category: string,
-	quoteCategory: string,
 	sort: OverviewSort,
+	item: string,
+	page: number,
 	endTs: number
-): Promise<OverviewPairRow[]> => {
-	const topPairs = await listTopPairsByCategory(realm, league, category, {
-		quoteCategory: quoteCategory || null,
+): Promise<{ pairs: OverviewPairRow[]; total: number; page: number }> => {
+	const top = await listTopPairsByCategory(realm, league, category, {
 		sort,
-		endTs
+		endTs,
+		item: item || null,
+		page,
+		pageSize: OVERVIEW_PAGE_SIZE
 	});
+	const lastPage = top.total === 0 ? 1 : Math.ceil(top.total / OVERVIEW_PAGE_SIZE);
+	const resolvedPage = Math.min(page, lastPage);
+	const topPairs = top.pairs;
 	const [names, items, sparklines] = await Promise.all([
 		loadItemNames(realm),
 		loadItemsByPath(realm),
@@ -32,31 +51,35 @@ const buildPairs = async (
 		)
 	]);
 
-	return topPairs.map((pair, index) => {
-		const params = new URLSearchParams({
-			realm,
-			league,
-			base: itemKey(pair.storedBaseItem),
-			quote: itemKey(pair.storedQuoteItem)
-		});
-		const sparkline = sparklines.get(pair.fileKey);
-		const baseLabel = itemLabel(names, pair.baseItem, realm);
-		const quoteLabel = itemLabel(names, pair.quoteItem, realm);
-		return {
-			rank: index + 1,
-			label: `${baseLabel} / ${quoteLabel}`,
-			baseLabel,
-			baseIcon: itemIconUrl(items, pair.baseItem, realm),
-			quoteLabel,
-			quoteIcon: itemIconUrl(items, pair.quoteItem, realm),
-			baseVolume: pair.baseVolume,
-			quoteVolume: pair.quoteVolume,
-			divineVolume: pair.divineVolume,
-			points: sparkline?.points ?? [],
-			changePercent: sparkline?.changePercent ?? null,
-			href: `/chart?${params.toString()}`
-		};
-	});
+	return {
+		total: top.total,
+		page: resolvedPage,
+		pairs: topPairs.map((pair, index) => {
+			const params = new URLSearchParams({
+				realm,
+				league,
+				base: itemKey(pair.storedBaseItem),
+				quote: itemKey(pair.storedQuoteItem)
+			});
+			const sparkline = sparklines.get(pair.fileKey);
+			const baseLabel = itemLabel(names, pair.baseItem, realm);
+			const quoteLabel = itemLabel(names, pair.quoteItem, realm);
+			return {
+				rank: (resolvedPage - 1) * OVERVIEW_PAGE_SIZE + index + 1,
+				label: `${baseLabel} / ${quoteLabel}`,
+				baseLabel,
+				baseIcon: itemIconUrl(items, pair.baseItem, realm),
+				quoteLabel,
+				quoteIcon: itemIconUrl(items, pair.quoteItem, realm),
+				baseVolume: pair.baseVolume,
+				quoteVolume: pair.quoteVolume,
+				divineVolume: pair.divineVolume,
+				points: sparkline?.points ?? [],
+				changePercent: sparkline?.changePercent ?? null,
+				href: `/chart?${params.toString()}`
+			};
+		})
+	};
 };
 
 export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
@@ -70,30 +93,41 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 	const categories = league ? await listCategories(realm, league) : [];
 	const requestedCategory = url.searchParams.get('category');
 	const category =
-		requestedCategory && categories.includes(requestedCategory)
-			? requestedCategory
-			: categories.includes('Currency')
+		requestedCategory == null
+			? categories.includes('Currency')
 				? 'Currency'
-				: (categories[0] ?? '');
-
-	const requestedQuoteCategory = url.searchParams.get('quoteCategory');
-	const quoteCategory =
-		requestedQuoteCategory && categories.includes(requestedQuoteCategory) ? requestedQuoteCategory : '';
+				: (categories[0] ?? '')
+			: categories.includes(requestedCategory)
+				? requestedCategory
+				: '';
 
 	const requestedSort = url.searchParams.get('sort');
 	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'quote' ? requestedSort : 'divine';
 	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
-	const [pairs, items] = await Promise.all([
-		league && category && endTs != null
-			? remember(
-					pairCache,
-					`${realm}\0${league}\0${category}\0${quoteCategory}\0${sort}\0${endTs}`,
-					() => buildPairs(realm, league, category, quoteCategory, sort, endTs)
-				)
+	const [items, icons] = await Promise.all([
+		league && endTs != null
+			? remember(itemCache, `${realm}\0${league}\0${endTs}`, async () => {
+					const [paths, names] = await Promise.all([listLeagueItems(realm, league), loadItemNames(realm)]);
+					return paths
+						.map((id) => ({ id, label: itemLabel(names, id, realm) }))
+						.toSorted((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+				})
 			: Promise.resolve([]),
 		loadItemsByPath(realm)
 	]);
+
+	const requestedItem = url.searchParams.get('item') ?? '';
+	const item = items.some((entry) => entry.id === requestedItem) ? requestedItem : '';
+	const requestedPage = overviewPage(url.searchParams.get('page'));
+	const built =
+		league && endTs != null
+			? await remember(
+					pairCache,
+					`${realm}\0${league}\0${category}\0${sort}\0${item}\0${requestedPage}\0${endTs}`,
+					() => buildPairs(realm, league, category, sort, item, requestedPage, endTs)
+				)
+			: { pairs: [], total: 0, page: 1 };
 
 	return {
 		realm,
@@ -101,10 +135,14 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 		league,
 		categories,
 		category,
-		quoteCategory,
 		sort,
+		item,
+		items,
+		page: built.page,
+		pageSize: OVERVIEW_PAGE_SIZE,
+		total: built.total,
 		latestTs: endTs,
-		divineIcon: itemIconUrl(items, DIVINE_ORB, realm),
-		pairs
+		divineIcon: itemIconUrl(icons, DIVINE_ORB, realm),
+		pairs: built.pairs
 	};
 };

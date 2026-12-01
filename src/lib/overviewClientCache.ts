@@ -11,7 +11,9 @@ type Entry = {
 const cacheKeyPart = (url: URL, name: string): string => url.searchParams.get(name) ?? '';
 
 export const overviewCacheKey = (url: URL): string =>
-	['realm', 'league', 'category', 'quoteCategory', 'sort'].map((name) => cacheKeyPart(url, name)).join('\0');
+	['realm', 'league', 'category', 'sort', 'item', 'page']
+		.map((name) => cacheKeyPart(url, name))
+		.join('\0');
 
 const readStore = (): Record<string, Entry> => {
 	try {

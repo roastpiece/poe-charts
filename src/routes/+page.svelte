@@ -3,16 +3,40 @@
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
 	import DataAsOf from '$lib/DataAsOf.svelte';
+	import Hint from '$lib/Hint.svelte';
 	import SiteHeading from '$lib/SiteHeading.svelte';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
+	import SearchCombobox, { type ComboboxOption } from '$lib/chart/SearchCombobox.svelte';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import type { OverviewPoint } from '$lib/overviewPage';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 
 	let { data } = $props();
 
 	let rows = $state<HTMLTableSectionElement | undefined>();
+	let filtersForm = $state<HTMLFormElement | undefined>();
+	let itemInput = $state('');
+	let selectedItem = $state('');
+
+	$effect(() => {
+		selectedItem = data.item;
+		itemInput = data.items.find((item) => item.id === data.item)?.label ?? '';
+	});
+
+	const selectedItemLabel = $derived(data.items.find((item) => item.id === data.item)?.label ?? '');
+	const itemChoices = $derived<ComboboxOption[]>(
+		(() => {
+			const query = itemInput.trim().toLowerCase();
+			const matches = query
+				? data.items.filter((item) => item.label.toLowerCase().includes(query))
+				: data.items;
+			return matches.slice(0, 120).map((item) => ({ id: item.id, primary: item.label }));
+		})()
+	);
+	const pageCount = $derived(Math.max(1, Math.ceil(data.total / data.pageSize)));
+	const rangeStart = $derived(data.total === 0 ? 0 : (data.page - 1) * data.pageSize + 1);
+	const rangeEnd = $derived(Math.min(data.page * data.pageSize, data.total));
 
 	onMount(() => {
 		const key = overviewCacheKey(page.url);
@@ -28,6 +52,21 @@
 	const submitForm = (event: Event) => {
 		const form = (event.currentTarget as HTMLSelectElement).form;
 		form?.requestSubmit();
+	};
+
+	const onItemChange = async (id: string | null) => {
+		selectedItem = id ?? '';
+		if (id) itemInput = data.items.find((item) => item.id === id)?.label ?? itemInput;
+		await tick();
+		filtersForm?.requestSubmit();
+	};
+
+	const hrefWithPage = (pageNumber: number): string => {
+		const params = new URLSearchParams(page.url.searchParams);
+		if (pageNumber <= 1) params.delete('page');
+		else params.set('page', String(pageNumber));
+		const query = params.toString();
+		return query ? `/?${query}` : '/';
 	};
 
 	const formatChange = (value: number): string => {
@@ -76,12 +115,23 @@
 				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
 			</div>
 			<div class="panel-header-split">
-				<p>Top 50 pairs over the last 24 hours. Quoted in chaos, then divine, otherwise in the more valuable item.</p>
+				<p>
+					{#if data.item}
+						Every pair that includes {selectedItemLabel} over the last 24 hours.
+					{:else}
+						Top pairs over the last 24 hours, {data.pageSize} per page.
+					{/if}
+					Quoted in chaos, then divine, otherwise in the more valuable item.
+				</p>
 				<DataAsOf ts={data.latestTs} align="end" />
 			</div>
 		</header>
 
-		<form class="filters" method="GET">
+		<form class="filters" method="GET" bind:this={filtersForm}>
+			{#if selectedItem}
+				<input type="hidden" name="item" value={selectedItem} />
+				<input type="hidden" name="category" value={data.category} />
+			{/if}
 			<label>
 				Realm
 				<select name="realm" value={data.realm} disabled={loading} onchange={submitForm}>
@@ -100,21 +150,22 @@
 				</select>
 			</label>
 
-			<label>
-				Base category
-				<select name="category" value={data.category} disabled={loading} onchange={submitForm}>
-					{#each data.categories as category (category)}
-						<option value={category} selected={category === data.category}>{category}</option>
-					{/each}
-				</select>
+			<label class="item-filter">
+				Search
+				<SearchCombobox
+					bind:value={itemInput}
+					disabled={loading || data.items.length === 0}
+					options={itemChoices}
+					onchange={(id) => void onItemChange(id)}
+				/>
 			</label>
 
 			<label>
-				Quote category
-				<select name="quoteCategory" value={data.quoteCategory} disabled={loading} onchange={submitForm}>
-					<option value="" selected={data.quoteCategory === ''}>Any</option>
+				Base category
+				<select name="category" value={data.category} disabled={loading || selectedItem !== ''} onchange={submitForm}>
+					<option value="" selected={data.category === ''}>Any</option>
 					{#each data.categories as category (category)}
-						<option value={category} selected={category === data.quoteCategory}>{category}</option>
+						<option value={category} selected={category === data.category}>{category}</option>
 					{/each}
 				</select>
 			</label>
@@ -137,7 +188,7 @@
 				</p>
 			{/if}
 		{#if data.pairs.length === 0}
-			<p class="empty">No pairs in this category.</p>
+			<p class="empty">{data.item ? 'No pairs for this item.' : data.category ? 'No pairs in this category.' : 'No pairs.'}</p>
 		{:else}
 			<table>
 				<thead>
@@ -147,7 +198,15 @@
 						<th class="change">24h</th>
 						<th class="volume">Base volume (24h)</th>
 						<th class="volume">Quote volume (24h)</th>
-						<th class="volume">Divine volume (24h)</th>
+						<th class="volume volume-divine">
+							<span class="volume-label">
+								Divine volume (24h)
+								<Hint
+									label="How divine volume is calculated"
+									text="Calculated from the base volume and the exchange rate."
+								/>
+							</span>
+						</th>
 					</tr>
 				</thead>
 				<tbody bind:this={rows}>
@@ -206,7 +265,7 @@
 									</span>
 								</span>
 							</td>
-							<td class="volume">
+							<td class="volume volume-divine">
 								<span class="volume-value">
 									<span>{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}</span>
 									<span class="volume-icon-slot">
@@ -220,6 +279,24 @@
 					{/each}
 				</tbody>
 			</table>
+		{/if}
+		{#if data.total > 0}
+			<nav class="pager" aria-label="Pages">
+				<p>{rangeStart}–{rangeEnd} of {data.total}</p>
+				{#if pageCount > 1}
+					{#if data.page > 1}
+						<a href={hrefWithPage(data.page - 1)}>Previous</a>
+					{:else}
+						<span class="pager-disabled">Previous</span>
+					{/if}
+					<span>Page {data.page} of {pageCount}</span>
+					{#if data.page < pageCount}
+						<a href={hrefWithPage(data.page + 1)}>Next</a>
+					{:else}
+						<span class="pager-disabled">Next</span>
+					{/if}
+				{/if}
+			</nav>
 		{/if}
 		</div>
 	</section>
@@ -256,7 +333,7 @@
 		flex-direction: column;
 		border-radius: 0.72rem;
 		border: 1px solid #21304e;
-		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
+		background: #0a1426;
 	}
 
 	.panel-header,
@@ -303,8 +380,42 @@
 
 	.filters {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.55rem;
 		margin: 0.75rem 0;
+	}
+
+	.item-filter {
+		flex: 1 1 16rem;
+		min-width: 12rem;
+	}
+
+	.pager {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.9rem;
+		margin-top: 0.55rem;
+		color: #89a7d2;
+		font-size: 0.78rem;
+	}
+
+	.pager p {
+		margin: 0 auto 0 0;
+	}
+
+	.pager a {
+		color: #7dd3fc;
+		font-weight: 600;
+	}
+
+	.pager a:hover {
+		text-decoration: underline;
+	}
+
+	.pager-disabled {
+		color: #475569;
 	}
 
 	@media (max-width: 720px) {
@@ -404,7 +515,7 @@
 		flex: none;
 		display: block;
 		position: sticky;
-		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
+		background: #0a1426;
 		top: -0.6rem;
 		z-index: 10;
 	}
@@ -524,8 +635,19 @@
 	}
 
 	.volume {
-		width: 13rem;
+		width: 9rem;
 		white-space: nowrap;
+	}
+
+	.volume-divine {
+		width: 10.5rem;
+	}
+
+	.volume-label {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.25rem;
 	}
 
 	.volume-value {

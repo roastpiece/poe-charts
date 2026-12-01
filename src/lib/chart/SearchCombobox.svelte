@@ -117,6 +117,9 @@
 			showOptions();
 			rememberValue();
 		}}
+		onblur={() => {
+			open = false;
+		}}
 		oninput={() => {
 			showOptions();
 			ignoreChange = false;
