@@ -10,7 +10,7 @@ export const load: PageLoad = async ({ url, fetch, setHeaders }) => {
 	const key = overviewCacheKey(url);
 	if (browser) {
 		const cached = readOverviewCache(key);
-		if (cached && 'latestTs' in cached) return cached;
+		if (cached && 'latestTs' in cached && 'divineIcon' in cached) return cached;
 	}
 
 	const response = await fetch(`/api/overview${url.search}`);

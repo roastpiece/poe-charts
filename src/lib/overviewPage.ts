@@ -28,5 +28,6 @@ export type OverviewPageData = {
 	sort: 'base' | 'quote' | 'divine';
 	/** Unix seconds of the newest tick for the selected league. */
 	latestTs: number | null;
+	divineIcon: string | null;
 	pairs: OverviewPairRow[];
 };

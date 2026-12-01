@@ -6,6 +6,7 @@ import type { OverviewPageData, OverviewPairRow } from '$lib/overviewPage';
 import { remember } from '$lib/responseCache';
 
 const pairCache = new Map<string, Promise<OverviewPairRow[]>>();
+const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
 
 const buildPairs = async (
 	realm: Realm,
@@ -83,14 +84,27 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'quote' ? requestedSort : 'divine';
 	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
-	const pairs =
+	const [pairs, items] = await Promise.all([
 		league && category && endTs != null
-			? await remember(
+			? remember(
 					pairCache,
 					`${realm}\0${league}\0${category}\0${quoteCategory}\0${sort}\0${endTs}`,
 					() => buildPairs(realm, league, category, quoteCategory, sort, endTs)
 				)
-			: [];
+			: Promise.resolve([]),
+		loadItemsByPath(realm)
+	]);
 
-	return { realm, leagues, league, categories, category, quoteCategory, sort, latestTs: endTs, pairs };
+	return {
+		realm,
+		leagues,
+		league,
+		categories,
+		category,
+		quoteCategory,
+		sort,
+		latestTs: endTs,
+		divineIcon: itemIconUrl(items, DIVINE_ORB, realm),
+		pairs
+	};
 };

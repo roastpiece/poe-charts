@@ -21,7 +21,7 @@
 	const overviewHref = () => `${location.pathname}${location.search}`;
 
 	const volumeFormat = new Intl.NumberFormat('en-US');
-	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 	const submitForm = (event: Event) => {
 		const form = (event.currentTarget as HTMLSelectElement).form;
@@ -171,10 +171,35 @@
 									</span>
 								</span>
 							</td>
-							<td class="volume">{volumeFormat.format(pair.baseVolume)}</td>
-							<td class="volume">{volumeFormat.format(pair.quoteVolume)}</td>
 							<td class="volume">
-								{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}
+								<span class="volume-value">
+									<span>{volumeFormat.format(pair.baseVolume)}</span>
+									<span class="volume-icon-slot">
+										{#if pair.baseIcon}
+											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} />
+										{/if}
+									</span>
+								</span>
+							</td>
+							<td class="volume">
+								<span class="volume-value">
+									<span>{volumeFormat.format(pair.quoteVolume)}</span>
+									<span class="volume-icon-slot">
+										{#if pair.quoteIcon}
+											<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} />
+										{/if}
+									</span>
+								</span>
+							</td>
+							<td class="volume">
+								<span class="volume-value">
+									<span>{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}</span>
+									<span class="volume-icon-slot">
+										{#if data.divineIcon}
+											<img class="item-icon" src={data.divineIcon} alt="" title="Divine Orb" />
+										{/if}
+									</span>
+								</span>
 							</td>
 						</tr>
 					{/each}
@@ -497,7 +522,30 @@
 	}
 
 	.volume {
-		width: 11.5rem;
+		width: 13rem;
+		white-space: nowrap;
+	}
+
+	.volume-value {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 0.35rem;
+		width: 100%;
+	}
+
+	.volume-icon-slot {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.75rem;
+		height: 1.65rem;
+	}
+
+	.volume-icon-slot .item-icon {
+		max-width: 100%;
+		max-height: 100%;
 	}
 
 	.pct {
