@@ -1,11 +1,6 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import pcCatalog from '../../static/items.json' with { type: 'json' };
+import poe2Catalog from '../../static/items-poe2.json' with { type: 'json' };
 import type { Realm } from './common/realm.ts';
-
-const ITEM_FILES: Record<Realm, string> = {
-	pc: path.resolve('static/items.json'),
-	poe2: path.resolve('static/items-poe2.json')
-};
 
 export type ItemDescription = {
 	name?: string;
@@ -14,19 +9,15 @@ export type ItemDescription = {
 
 export type ItemDescriptions = Record<string, ItemDescription>;
 
-const descriptionsByRealm = new Map<Realm, ItemDescriptions>();
+const catalogs: Record<Realm, ItemDescriptions> = {
+	pc: pcCatalog as ItemDescriptions,
+	poe2: poe2Catalog as ItemDescriptions
+};
+
 const namesByRealm = new Map<Realm, Map<string, string>>();
 const itemsByRealm = new Map<Realm, Map<string, ItemDescription>>();
 
-export const loadItemDescriptions = async (realm: Realm): Promise<ItemDescriptions> => {
-	const cached = descriptionsByRealm.get(realm);
-	if (cached) return cached;
-
-	const content = await fs.readFile(ITEM_FILES[realm], { encoding: 'utf8' });
-	const parsed = JSON.parse(content) as ItemDescriptions;
-	descriptionsByRealm.set(realm, parsed);
-	return parsed;
-};
+export const loadItemDescriptions = async (realm: Realm): Promise<ItemDescriptions> => catalogs[realm];
 
 export const loadItemNames = async (realm: Realm): Promise<Map<string, string>> => {
 	const cached = namesByRealm.get(realm);
