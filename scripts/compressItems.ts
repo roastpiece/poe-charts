@@ -65,6 +65,7 @@ const BLACKLISTED_CLASSES = new Set([
 ]);
 
 const WHITE_LISTED_CLASSES = new Set([
+	'AtlasCurrency',
 	'MapFragment',
 	'VaultKey',
 	'CursedDucat',
