@@ -5,6 +5,7 @@
 	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
+	import type { OverviewPoint } from '$lib/overviewPage';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
 	import { onMount } from 'svelte';
 
@@ -31,6 +32,15 @@
 	const formatChange = (value: number): string => {
 		const rounded = Math.round(value * 10) / 10;
 		return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
+	};
+
+	const firstPricedPoint = (points: OverviewPoint[]) => points.find((point) => point.value != null);
+
+	const lastPricedPoint = (points: OverviewPoint[]) => {
+		for (let index = points.length - 1; index >= 0; index -= 1) {
+			if (points[index].value != null) return points[index];
+		}
+		return undefined;
 	};
 
 	const formatQuotePrice = (value: number): string => {
@@ -151,11 +161,11 @@
 								<span class="change-row">
 									{#if pair.changePercent != null}
 										<span class="spark-slot">
-											{#key `${pair.href}:${pair.points[0]?.time}:${pair.points.at(-1)?.time}:${pair.changePercent}`}
+											{#key `${pair.href}:${firstPricedPoint(pair.points)?.time}:${lastPricedPoint(pair.points)?.time}:${pair.points.filter((point) => point.value == null).length}:${pair.changePercent}`}
 												<Sparkline points={pair.points} up={pair.changePercent >= 0} />
 											{/key}
 										</span>
-										<span class="quote-price">{formatQuotePrice(pair.points.at(-1)?.value ?? 0)}</span>
+										<span class="quote-price">{formatQuotePrice(lastPricedPoint(pair.points)?.value ?? 0)}</span>
 										<span class="quote-icon-slot">
 											{#if pair.quoteIcon}
 												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} />

@@ -1,6 +1,7 @@
 export type OverviewPoint = {
 	time: number;
-	value: number;
+	/** Missing when this bucket has no price. The chart treats that as a gap. */
+	value?: number;
 };
 
 export type OverviewPairRow = {

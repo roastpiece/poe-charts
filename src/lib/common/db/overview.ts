@@ -22,6 +22,8 @@ export const listCategories = async (realm: Realm, league: string): Promise<stri
 const VOLUME_WINDOW_SECONDS = 24 * 60 * 60;
 const OVERVIEW_PAIR_LIMIT = 50;
 const SPARKLINE_BUCKET_SECONDS = 30 * 60;
+/** Overview ticks are hourly. A jump longer than this is a missing sample. */
+const SPARKLINE_GAP_SECONDS = 60 * 60;
 
 const CHAOS_ORB = 'Metadata/Items/Currency/CurrencyRerollRare';
 const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
@@ -41,7 +43,8 @@ export type TopPair = {
 
 export type SparklinePoint = {
 	time: number;
-	value: number;
+	/** Missing when this bucket has no price. The chart treats that as a gap. */
+	value?: number;
 };
 
 export type PairSparkline = {
@@ -339,6 +342,31 @@ const sparklinePrice = (row: SparklineTickRow): number | null => {
 	);
 };
 
+/** Whitespace where an hourly sample is missing, including an empty start or end of the 24h window. */
+const fillSparklineGaps = (points: SparklinePoint[], endTs: number): SparklinePoint[] => {
+	const windowStart = endTs - VOLUME_WINDOW_SECONDS;
+	const series: SparklinePoint[] = [];
+
+	const pushBetween = (left: number, right: number) => {
+		for (let time = left + SPARKLINE_GAP_SECONDS; time < right; time += SPARKLINE_GAP_SECONDS) {
+			series.push({ time });
+		}
+	};
+
+	if (points[0].time - windowStart >= SPARKLINE_GAP_SECONDS) series.push({ time: windowStart });
+	pushBetween(windowStart, points[0].time);
+	series.push(points[0]);
+	for (let index = 1; index < points.length; index += 1) {
+		pushBetween(points[index - 1].time, points[index].time);
+		series.push(points[index]);
+	}
+	const lastTime = points[points.length - 1].time;
+	pushBetween(lastTime, endTs);
+	if (endTs - lastTime >= SPARKLINE_GAP_SECONDS) series.push({ time: endTs });
+
+	return series;
+};
+
 /** 30-minute closes for the same 24h window as overview volume, plus the window's first tick. */
 export const listPairSparklines = async (
 	realm: Realm,
@@ -439,8 +467,13 @@ export const listPairSparklines = async (
 
 		const open = points[0].value;
 		const close = points[points.length - 1].value;
+		if (open == null || close == null) {
+			sparklines.set(fileKey, { points: [], changePercent: null });
+			continue;
+		}
+
 		sparklines.set(fileKey, {
-			points,
+			points: fillSparklineGaps(points, endTs),
 			changePercent: ((close - open) / open) * 100
 		});
 	}
