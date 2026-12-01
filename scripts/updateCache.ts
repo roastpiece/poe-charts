@@ -15,10 +15,11 @@ else throw new Error(usage);
 if (process.argv.length > 3) throw new Error(usage);
 
 try {
-	for (const realm of realms) {
-		console.log(`Realm: ${realm}`);
+	await Promise.all(realms.map(async (realm) => {
+		console.log(`${realm}: Starting...`);
 		await downloadLatestData(realm);
-	}
+		console.log(`${realm}: Done.`);
+	}));
 	console.log('Done.');
 } finally {
 	await closePool();
