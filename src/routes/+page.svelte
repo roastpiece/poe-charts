@@ -157,7 +157,7 @@
 							<td class="pair">
 								<a href={pair.href}>
 									{#if pair.baseIcon}
-										<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} />
+										<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
 									{/if}
 									<span class="pair-name">{pair.label}</span>
 								</a>
@@ -173,7 +173,7 @@
 										<span class="quote-price">{formatQuotePrice(lastPricedPoint(pair.points)?.value ?? 0)}</span>
 										<span class="quote-icon-slot">
 											{#if pair.quoteIcon}
-												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} />
+												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
 											{/if}
 										</span>
 									{/if}
@@ -191,7 +191,7 @@
 									<span>{volumeFormat.format(pair.baseVolume)}</span>
 									<span class="volume-icon-slot">
 										{#if pair.baseIcon}
-											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} />
+											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
 										{/if}
 									</span>
 								</span>
@@ -201,7 +201,7 @@
 									<span>{volumeFormat.format(pair.quoteVolume)}</span>
 									<span class="volume-icon-slot">
 										{#if pair.quoteIcon}
-											<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} />
+											<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
 										{/if}
 									</span>
 								</span>
@@ -211,7 +211,7 @@
 									<span>{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}</span>
 									<span class="volume-icon-slot">
 										{#if data.divineIcon}
-											<img class="item-icon" src={data.divineIcon} alt="" title="Divine Orb" />
+											<img class="item-icon" src={data.divineIcon} alt="" title="Divine Orb" width={26} height={26} />
 										{/if}
 									</span>
 								</span>
