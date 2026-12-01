@@ -39,7 +39,7 @@
 	let hiddenDrawings = $state<Drawing[]>([]);
 	let selection = $state<Drawing[]>([]);
 	let drawingCount = $state(0);
-	let hint = $state('Pick a tool in the left toolbar, then click on the chart. Click a drawing to select it.');
+	let hint = $state<string | null>(null);
 	let magnetMode = $state<Exclude<MagnetMode, 'off'>>('weak');
 	let magnetOn = $state(false);
 	let keep = $state(false);
@@ -84,7 +84,7 @@
 			hint = 'Drag the points or the body to edit. Ctrl + drag clones, Del removes, Esc deselects.';
 			return;
 		}
-		hint = 'Pick a tool in the left toolbar, then click on the chart. Click a drawing to select it.';
+		hint = null;
 	};
 
 	const refreshTool = () => {
@@ -608,7 +608,7 @@
 		style:top="{editorTop}px"
 		style:width="{editorWidth}px"
 	></textarea>
-	{#if selection.length === 0}
+	{#if selection.length === 0 && hint}
 		<p class="draw-status">{hint}</p>
 	{/if}
 	<input bind:this={imageFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onchange={() => void onImageFile()} />

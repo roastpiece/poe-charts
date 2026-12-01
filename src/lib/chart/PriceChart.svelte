@@ -534,7 +534,7 @@
 		priceChart = createChart(priceChartContainer, {
 			height: getChartHeight(),
 			crosshair: {
-				mode: CrosshairMode.MagnetOHLC
+				mode: CrosshairMode.Normal,
 			},
 			layout: {
 				background: { type: ColorType.Solid, color: '#0f172a' },
@@ -706,6 +706,7 @@
 		min-height: 0;
 		background: transparent;
 		overflow: hidden;
+		cursor: crosshair;
 	}
 
 	.chart-main {
