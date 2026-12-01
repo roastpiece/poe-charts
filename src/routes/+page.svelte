@@ -14,7 +14,7 @@
 
 	let { data } = $props();
 
-	let rows = $state<HTMLTableSectionElement | undefined>();
+	let scrollBody: HTMLElement;
 	let filtersForm = $state<HTMLFormElement | undefined>();
 	let itemInput = $state('');
 	let selectedItem = $state('');
@@ -91,15 +91,18 @@
 	};
 
 	beforeNavigate((navigation) => {
-		if (!rows || navigation.to?.url.pathname !== '/chart') return;
-		saveOverviewScroll(overviewHref(), rows.scrollTop);
+		if (navigation.to?.url.pathname !== '/chart') return;
+		saveOverviewScroll(overviewHref(), scrollBody.scrollTop);
 	});
 
 	afterNavigate((navigation) => {
-		if (!rows || navigation.from?.url.pathname !== '/chart') return;
+		if (navigation.from?.url.pathname !== '/chart') {
+			scrollBody.scrollTop = 0;
+			return;
+		};
 		const top = readOverviewScroll(overviewHref());
 		if (top == null) return;
-		rows.scrollTop = top;
+		scrollBody.scrollTop = top;
 	});
 </script>
 
@@ -107,7 +110,7 @@
 	<title>{data.league ? `${data.league} Market Overview` : 'Market Overview'} | PoE Charts</title>
 </svelte:head>
 
-<main class="page">
+<main class="page" bind:this={scrollBody}>
 	<section class="panel">
 		<header class="panel-header">
 			<div class="panel-header-top">
@@ -209,7 +212,7 @@
 						</th>
 					</tr>
 				</thead>
-				<tbody bind:this={rows}>
+				<tbody>
 					{#each data.pairs as pair (pair.href)}
 						<tr>
 							<td class="rank">{pair.rank}</td>
