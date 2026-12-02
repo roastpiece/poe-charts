@@ -23,6 +23,10 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgres://poe:poe@postgres:5432/poe_charts
+      MATOMO_URL: ${MATOMO_URL:-}
+      MATOMO_SITE_ID: ${MATOMO_SITE_ID:-1}
+      ANALYTICS_SERVER_COUNTS: ${ANALYTICS_SERVER_COUNTS:-false}
+      ORIGIN:
       OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
     depends_on:
       postgres:

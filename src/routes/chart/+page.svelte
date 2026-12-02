@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { trackPageView } from '$lib/analytics/siteViews';
+	import { browserAnalyticsOptedOut, randomHex } from '$lib/analytics/preferences';
 	import { onMount } from 'svelte';
 	import ChartControls from '$lib/chart/ChartControls.svelte';
 	import DrawingDataModal from '$lib/chart/DrawingDataModal.svelte';
@@ -40,6 +43,8 @@
 
 	let chartView: PriceChart | undefined = $state();
 	const loader = new SeriesLoader();
+	type ChartSelection = { base: string; quote: string; loaded: boolean; retryKey?: string };
+	let selection: ChartSelection | undefined;
 
 	let realm = $state<Realm>('pc');
 	let league = $state('');
@@ -313,24 +318,44 @@
 		chartView?.clear();
 	};
 
-	const fetchRange = (
+	const fetchRange = async (
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number }
-	) =>
-		loader.fetchRange(realm, league, marketFile, leagueLatest, start, end, options, {
-			onError: (message) => {
-				error = message;
-			},
-			onPublish: ({ baseItem, quoteItem, league: requestLeague, fitContent }) => {
-				if (baseItem) activeBaseCurrency = baseItem;
-				if (quoteItem) activeQuoteCurrency = quoteItem;
-				activeLeague = requestLeague;
-				rebuildSeriesFromLoadedEntries(fitContent);
-			}
-		});
+		options: { fitContent?: boolean; currentRequestVersion: number },
+		currentSelection?: ChartSelection
+	) => {
+		let initialRetryKey: string | undefined;
+		if (currentSelection && !currentSelection.loaded && page.data.serverAnalyticsEnabled && browserAnalyticsOptedOut()) {
+			initialRetryKey = currentSelection.retryKey ??= randomHex(16);
+		}
 
-	const loadData = async () => {
+		const success = await loader.fetchRange(
+			realm, league, marketFile, leagueLatest, start, end,
+			{ ...options, initialRetryKey },
+			{
+				onError: (message) => {
+					error = message;
+				},
+				onPublish: ({ baseItem, quoteItem, league: requestLeague, fitContent }) => {
+					if (baseItem) activeBaseCurrency = baseItem;
+					if (quoteItem) activeQuoteCurrency = quoteItem;
+					activeLeague = requestLeague;
+					rebuildSeriesFromLoadedEntries(fitContent);
+				}
+			}
+		);
+
+		if (
+			success && loader.entries.size > 0 && options.currentRequestVersion === loader.requestVersion &&
+			currentSelection && currentSelection === selection && !currentSelection.loaded
+		) {
+			currentSelection.loaded = true;
+			trackPageView(page.data.browserAnalyticsEnabled, '/chart', currentSelection);
+		}
+		return success;
+	};
+
+	const loadData = async (initialSelection?: ChartSelection) => {
 		if (!marketFile) {
 			error = 'No market file selected.';
 			loading = false;
@@ -356,7 +381,7 @@
 					const loaded = await fetchRange(chunkStart, chunkEnd, {
 						fitContent: false,
 						currentRequestVersion
-					});
+					}, initialSelection);
 					if (currentRequestVersion !== loader.requestVersion) return;
 					if (!loaded) return;
 					if (loader.entries.size === before) break;
@@ -375,7 +400,7 @@
 				const loaded = await fetchRange(start, end, {
 					fitContent: true,
 					currentRequestVersion
-				});
+				}, initialSelection);
 
 				if (currentRequestVersion !== loader.requestVersion) return;
 
@@ -389,14 +414,21 @@
 		}
 	};
 
-	const loadDataForSelectedPair = async () => {
+	const loadDataForSelectedPair = async (selectingPair = true) => {
+		let initialSelection: ChartSelection | undefined;
+		if (selectingPair && marketFile && (selection?.base !== baseCurrencyKey || selection.quote !== quoteCurrencyKey)) {
+			initialSelection = selection = { base: baseCurrencyKey, quote: quoteCurrencyKey, loaded: false };
+		}
 		const hasLoadedPairContext = Boolean(loadedPairLeague && loadedPairBaseCurrency && loadedPairQuoteCurrency);
 		if (hasLoadedPairContext) {
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);
 			persistCurrentPairIndicators();
 		}
-		await loadData();
+		const load = loadData(initialSelection);
+		const version = loader.requestVersion;
+		await load;
+		if (version !== loader.requestVersion) return;
 		loadedPairRealm = realm;
 		loadedPairLeague = league;
 		loadedPairBaseCurrency = baseCurrencyKey;
@@ -410,6 +442,9 @@
 		quoteCurrencyKey = '';
 		quoteCurrencyInput = '';
 		marketFile = '';
+		selection = undefined;
+		loader.bump();
+		loading = false;
 		syncSelectionToUrl();
 	};
 
@@ -432,7 +467,7 @@
 		range = next;
 		if (!marketFile) return;
 		barSizeHours = defaultBarSizeHours(next);
-		void loadDataForSelectedPair();
+		void loadDataForSelectedPair(false);
 	};
 
 	const onBarSizeChange = (hours: number) => {
@@ -576,6 +611,7 @@
 		})();
 
 		return () => {
+			loader.bump();
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);
 			persistCurrentPairIndicators();
@@ -637,7 +673,7 @@
 				chartMode = mode;
 				chartView?.onModeChange(mode, barSizeHours);
 			}}
-			onrefresh={loadDataForSelectedPair}
+			onrefresh={() => loadDataForSelectedPair(false)}
 			ontogglebookmark={togglePairBookmark}
 			onselectbookmark={selectBookmarkedPair}
 			onvisualizationchange={(next) => {

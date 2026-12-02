@@ -1,66 +1,8 @@
+import { readSeries } from '$lib/chart/seriesApi.server';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getMarketSeries } from '$lib/common/db/series';
-import { parseRealm } from '$lib/common/realm';
-import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/common/seriesLimits';
-
-const DEFAULT_HOURS = 24;
-const MAX_HOURS = 24 * 30;
-
-const parseIntParam = (value: string | null, fallback: number): number => {
-	if (!value) return fallback;
-	const parsed = Number.parseInt(value, 10);
-	return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const toMarketFileName = (marketPair: string): string => marketPair.replaceAll('/', '_').replaceAll('|', '-');
 
 export const GET: RequestHandler = async ({ url }) => {
-	const realm = parseRealm(url.searchParams.get('realm'));
-	const league = url.searchParams.get('league') ?? 'Standard';
-	const marketPair = url.searchParams.get('marketPair') ?? 'chaos|divine';
-	const marketFile = url.searchParams.get('marketFile');
-
-	const now = Math.floor(Date.now() / 1000);
-	const end = parseIntParam(url.searchParams.get('end') ?? url.searchParams.get('to'), now);
-
-	const hours = Math.max(1, Math.min(parseIntParam(url.searchParams.get('hours'), DEFAULT_HOURS), MAX_HOURS));
-	const startByHours = end - hours * 3600;
-	const start = parseIntParam(url.searchParams.get('start') ?? url.searchParams.get('from'), startByHours);
-
-	if (start > end) {
-		return json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });
-	}
-	if (end - start > MAX_SERIES_SPAN_SECONDS) {
-		return json({ error: 'Range cannot be longer than 90 days.' }, { status: 400 });
-	}
-
-	const marketFileName = marketFile && marketFile.length > 0 ? marketFile : toMarketFileName(marketPair);
-	const read = await getMarketSeries(realm, league, marketFileName, start, end);
-	if (!read.ok) {
-		if (read.reason === 'too_dense') {
-			return json({ error: `Range has more than ${MAX_SERIES_TICKS} ticks.` }, { status: 400 });
-		}
-		return json(
-			{
-				error: 'Market data file not found for the provided league and market pair.'
-			},
-			{ status: 404 }
-		);
-	}
-
-	const market = read.market;
-	return json({
-		realm,
-		league: market.league,
-		marketId: market.marketId,
-		marketFile: market.fileKey,
-		marketPair: [market.baseItem, market.quoteItem],
-		start,
-		end,
-		from: start,
-		to: end,
-		hours,
-		data: market.data
-	});
+	const result = await readSeries(url);
+	return result instanceof Response ? result : json(result);
 };

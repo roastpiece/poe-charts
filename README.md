@@ -64,6 +64,32 @@ Migrations inside the image:
 docker compose --profile app run --rm app node scripts/migrateDb.ts
 ```
 
+## Analytics
+
+Set `MATOMO_URL` in the server environment to a Matomo installation URL
+such as `https://analytics.example.com/matomo/`, or to its full `matomo.php`
+URL. Set `MATOMO_SITE_ID` to a positive integer. It defaults to `1`. An
+unset or invalid URL or an invalid site ID disables browser analytics.
+Docker Compose passes both settings to the app container. Behind a reverse
+proxy, set the Node adapter's
+`ORIGIN` to the public app origin so it can validate same-origin POSTs.
+
+The browser loads the bundled Matomo 6.0.0 tracker when it has a view to
+record. The tracker runs with cookies and browser feature detection disabled.
+The app proxies the canonical overview or ordered chart pair URL, a fixed
+title, and a random ID that lasts for the current document. Visitors can
+change their browser analytics preference in the overview footer. The app
+stores the opt-out in a first-party cookie for up to one year. The tracker is distributed
+under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
+
+Set `ANALYTICS_SERVER_COUNTS=true` after running `pnpm db:migrate` to enable
+server counts for opted-out browsers. This is off by default. The app stores
+daily UTC totals in `analytics_daily_counts` for overview HTML requests that
+reach the server and for the first successful load of each chart pair
+selection, including loads from the browser's chart cache. Retry keys expire
+after 24 hours and are removed during later aggregate writes. Docker Compose
+passes the flag through to the app container.
+
 ## Server tracing
 
 Set `OTEL_ENDPOINT` in the built app's environment to enable OpenTelemetry tracing. Use the full

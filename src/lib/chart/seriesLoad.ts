@@ -12,6 +12,16 @@ export type SeriesPublish = {
 	fitContent: boolean;
 };
 
+async function requestInitialSeries(query: URLSearchParams, retryKey: string): Promise<Response> {
+	const url = `/api/market-series/initial?${query}`;
+	const options = { method: 'POST', headers: { 'x-chart-retry-key': retryKey } };
+	try {
+		return await fetch(url, options);
+	} catch {
+		return fetch(url, options);
+	}
+}
+
 export class SeriesLoader {
 	readonly entries = new Map<number, MarketSeriesEntry>();
 	requestVersion = 0;
@@ -33,7 +43,7 @@ export class SeriesLoader {
 		leagueLatest: number | null,
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number },
+		options: { fitContent?: boolean; currentRequestVersion: number; initialRetryKey?: string },
 		hooks: {
 			onError: (message: string) => void;
 			onPublish: (publish: SeriesPublish) => void;
@@ -47,7 +57,7 @@ export class SeriesLoader {
 		const requestLeague = league;
 		const requestMarketFile = marketFile;
 		const requestLeagueLatest = leagueLatest;
-		const rangeKey = `${requestRealm}:${requestLeague}:${requestMarketFile}:${start}:${end}`;
+		const rangeKey = `${requestRealm}:${requestLeague}:${requestMarketFile}:${start}:${end}:${options.currentRequestVersion}`;
 		if (this.inFlightRanges.has(rangeKey)) return false;
 		this.inFlightRanges.add(rangeKey);
 
@@ -75,16 +85,18 @@ export class SeriesLoader {
 				for (const entry of hit.entries) this.entries.set(entry.timestamp, entry);
 			}
 
-			for (const [gapStart, gapEnd] of gaps) {
-				const query = new URLSearchParams({
-					realm: requestRealm,
-					league: requestLeague,
-					marketFile: requestMarketFile,
-					start: String(gapStart),
-					end: String(gapEnd)
-				});
+			const market = { realm: requestRealm, league: requestLeague, marketFile: requestMarketFile };
+			let initialRetryKey = options.initialRetryKey;
+			let initialRangeHadData = false;
 
-				const response = await fetch(`/api/market-series?${query.toString()}`);
+			for (const [gapStart, gapEnd] of gaps) {
+				if (!stillCurrent()) return false;
+				const query = new URLSearchParams({ ...market, start: String(gapStart), end: String(gapEnd) });
+				const initial = initialRetryKey
+					? await requestInitialSeries(query, initialRetryKey).catch(() => null)
+					: null;
+				initialRetryKey = undefined;
+				const response = initial ?? await fetch(`/api/market-series?${query}`);
 				const payload = (await response.json()) as ApiResult;
 
 				if (!response.ok) {
@@ -95,6 +107,7 @@ export class SeriesLoader {
 					return false;
 				}
 
+				if (initial) initialRangeHadData = Boolean(payload.data?.length);
 				const pairBase = payload.marketPair?.[0] ?? '';
 				const pairQuote = payload.marketPair?.[1] ?? '';
 				if (pairBase && pairQuote) {
@@ -119,8 +132,15 @@ export class SeriesLoader {
 			}
 
 			if (!stillCurrent()) return false;
+			if (options.initialRetryKey && !initialRangeHadData && this.entries.size > 0) {
+				const query = new URLSearchParams({ ...market, cached: '1' });
+				void requestInitialSeries(query, options.initialRetryKey).catch(() => {});
+			}
 			publish();
 			return true;
+		} catch {
+			if (stillCurrent()) hooks.onError('Request failed.');
+			return false;
 		} finally {
 			this.inFlightRanges.delete(rangeKey);
 		}

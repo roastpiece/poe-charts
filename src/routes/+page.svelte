@@ -2,6 +2,8 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
+	import AnalyticsFooter from '$lib/analytics/AnalyticsFooter.svelte';
+	import { trackPageView } from '$lib/analytics/siteViews';
 	import AppVersion from '$lib/AppVersion.svelte';
 	import DataAsOf from '$lib/DataAsOf.svelte';
 	import Hint from '$lib/Hint.svelte';
@@ -97,6 +99,9 @@
 	});
 
 	afterNavigate((navigation) => {
+		if (!navigation.from || navigation.from.url.pathname === '/chart') {
+			trackPageView(data.browserAnalyticsEnabled, '/');
+		}
 		if (navigation.from?.url.pathname !== '/chart') {
 			scrollBody.scrollTop = 0;
 			return;
@@ -305,6 +310,9 @@
 					{/if}
 				{/if}
 			</nav>
+		{/if}
+		{#if data.browserAnalyticsEnabled || data.serverAnalyticsEnabled}
+			<AnalyticsFooter browserEnabled={data.browserAnalyticsEnabled} serverEnabled={data.serverAnalyticsEnabled} />
 		{/if}
 		<AppVersion />
 		</div>

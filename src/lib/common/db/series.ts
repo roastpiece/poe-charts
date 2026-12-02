@@ -38,13 +38,7 @@ export type MarketSeriesRead =
 	| { ok: true; market: StoredMarket }
 	| { ok: false; reason: 'missing' | 'too_dense' };
 
-export const getMarketSeries = async (
-	realm: Realm,
-	league: string,
-	fileKey: string,
-	start: number,
-	end: number
-): Promise<MarketSeriesRead> => {
+export const findMarket = async (realm: Realm, league: string, fileKey: string) => {
 	const market = await getPool().query<{
 		league: string;
 		market_id: string;
@@ -58,7 +52,17 @@ export const getMarketSeries = async (
 		 WHERE realm = $1 AND league = $2 AND file_key = $3`,
 		[realm, league, fileKey]
 	);
-	const row = market.rows[0];
+	return market.rows[0];
+};
+
+export const getMarketSeries = async (
+	realm: Realm,
+	league: string,
+	fileKey: string,
+	start: number,
+	end: number
+): Promise<MarketSeriesRead> => {
+	const row = await findMarket(realm, league, fileKey);
 	if (!row) return { ok: false, reason: 'missing' };
 
 	const ticks = await getPool().query<TickRowRecord>(
