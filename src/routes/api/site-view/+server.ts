@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { getMatomoConfig } from '$lib/analytics/config.server';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
-import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { RequestHandler } from './$types';
 
 const tracer = trace.getTracer('poe-charts');
@@ -47,9 +47,12 @@ function upstreamErrorType(error: unknown): string {
 
 function upstreamHeaders(request: Request, getClientAddress: () => string): Headers {
 	const userAgent = request.headers.get('user-agent')?.trim();
+	const acceptLanguage = request.headers.get('accept-language');
 	const headers = new Headers({
 		'user-agent': userAgent && userAgent.length <= 1024 ? userAgent : 'PoE Charts'
 	});
+
+	if (acceptLanguage !== null) headers.set('accept-language', acceptLanguage);
 
 	// Enable forwarding only when the adapter is configured to resolve a trusted proxy header.
 	if (!process.env.ADDRESS_HEADER?.trim()) return headers;
@@ -72,6 +75,9 @@ async function forwardView(endpoint: URL, body: URLSearchParams, headers: Header
 		}
 	}, async (span) => {
 		try {
+			propagation.inject(context.active(), headers, {
+				set: (carrier, key, value) => carrier.set(key, value)
+			});
 			const upstream = await globalThis.fetch(endpoint, {
 				method: 'POST',
 				headers,
