@@ -3,11 +3,15 @@ import { countChart } from '$lib/analytics/counts.server';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
 import { parseMarketQuery, readSeries } from '$lib/chart/seriesApi.server';
 import { findMarket } from '$lib/common/db/series';
+import { metrics } from '@opentelemetry/api';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
 const headers = { 'cache-control': 'no-store' };
 const retryKeyFormat = /^[0-9a-f]{32}$/;
+const chartViews = metrics.getMeter('poe-charts').createCounter('poe_charts.chart.views', {
+	description: 'Initial chart API loads returning market data'
+});
 
 export const POST: RequestHandler = async ({ request, url, cookies }) => {
 	if (request.headers.get('origin') !== url.origin) return new Response(null, { status: 403, headers });
@@ -31,8 +35,10 @@ export const POST: RequestHandler = async ({ request, url, cookies }) => {
 		result.headers.set('cache-control', 'no-store');
 		return result;
 	}
-	if (shouldCount && result.data.length > 0) {
-		await countChart(result.marketPair[0], result.marketPair[1], retryKey);
+	if (result.data.length > 0) {
+		const [base, quote] = result.marketPair;
+		chartViews.add(1, { realm: result.realm, league: result.league, base, quote });
+		if (shouldCount) await countChart(base, quote, retryKey);
 	}
 	return json(result, { headers });
 };

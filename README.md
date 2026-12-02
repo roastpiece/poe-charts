@@ -137,6 +137,23 @@ incoming sampling flag.
 Spans are exported under the service name `poe-charts` unless `OTEL_SERVICE_NAME` is set in the app's
 environment. An unset or empty `OTEL_ENDPOINT` disables tracing export.
 
+## View metrics
+
+The app exports two OpenTelemetry counters over OTLP/HTTP protobuf.
+
+- `poe_charts.chart.views` counts requests to `/api/market-series/initial`
+  that return market data, with `realm`, `league`, `base`, and `quote` attributes.
+- `poe_charts.overview.views` counts successful requests to `/api/overview`
+  with `realm` and `league` attributes.
+
+Views served entirely from the browser cache produce no OTel view count.
+
+If `OTEL_ENDPOINT` ends with `/v1/traces`, the app uses the matching
+`/v1/metrics` URL. Set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to override
+that URL or enable metrics on their own. Docker Compose passes this setting
+to the app container. View metrics apply regardless of the Matomo opt-out
+and include no visitor ID.
+
 ## Build
 
 ```sh

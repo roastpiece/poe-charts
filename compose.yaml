@@ -32,6 +32,7 @@ services:
       ADDRESS_HEADER:
       XFF_DEPTH:
       OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}
     depends_on:
       postgres:
         condition: service_healthy

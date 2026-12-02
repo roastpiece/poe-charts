@@ -12,8 +12,9 @@ export type SeriesPublish = {
 	fitContent: boolean;
 };
 
-async function requestInitialSeries(query: URLSearchParams, retryKey: string): Promise<Response> {
+async function requestInitialSeries(query: URLSearchParams, retryKey?: string): Promise<Response> {
 	const url = `/api/market-series/initial?${query}`;
+	if (!retryKey) return fetch(url, { method: 'POST' });
 	const options = { method: 'POST', headers: { 'x-chart-retry-key': retryKey } };
 	try {
 		return await fetch(url, options);
@@ -26,6 +27,7 @@ export class SeriesLoader {
 	readonly entries = new Map<number, MarketSeriesEntry>();
 	requestVersion = 0;
 	private readonly inFlightRanges = new Set<string>();
+	private initialRequestVersion: number | undefined;
 
 	bump(): number {
 		this.requestVersion += 1;
@@ -43,7 +45,7 @@ export class SeriesLoader {
 		leagueLatest: number | null,
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number; initialRetryKey?: string },
+		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; initialRetryKey?: string },
 		hooks: {
 			onError: (message: string) => void;
 			onPublish: (publish: SeriesPublish) => void;
@@ -86,16 +88,18 @@ export class SeriesLoader {
 			}
 
 			const market = { realm: requestRealm, league: requestLeague, marketFile: requestMarketFile };
-			let initialRetryKey = options.initialRetryKey;
+			let useInitialRoute = Boolean(options.initialRetryKey) ||
+				(Boolean(options.initial) && this.initialRequestVersion !== options.currentRequestVersion);
 			let initialRangeHadData = false;
 
 			for (const [gapStart, gapEnd] of gaps) {
 				if (!stillCurrent()) return false;
 				const query = new URLSearchParams({ ...market, start: String(gapStart), end: String(gapEnd) });
-				const initial = initialRetryKey
-					? await requestInitialSeries(query, initialRetryKey).catch(() => null)
+				if (useInitialRoute) this.initialRequestVersion = options.currentRequestVersion;
+				const initial = useInitialRoute
+					? await requestInitialSeries(query, options.initialRetryKey).catch(() => null)
 					: null;
-				initialRetryKey = undefined;
+				useInitialRoute = false;
 				const response = initial ?? await fetch(`/api/market-series?${query}`);
 				const payload = (await response.json()) as ApiResult;
 

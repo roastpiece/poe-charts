@@ -328,7 +328,7 @@
 	const fetchRange = async (
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number },
+		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean },
 		currentSelection?: ChartSelection
 	) => {
 		let initialRetryKey: string | undefined;
@@ -362,7 +362,7 @@
 		return success;
 	};
 
-	const loadData = async (initialSelection?: ChartSelection) => {
+	const loadData = async (initial: boolean, initialSelection?: ChartSelection) => {
 		if (!marketFile) {
 			error = 'No market file selected.';
 			loading = false;
@@ -387,7 +387,8 @@
 					const before = loader.entries.size;
 					const loaded = await fetchRange(chunkStart, chunkEnd, {
 						fitContent: false,
-						currentRequestVersion
+						currentRequestVersion,
+						initial
 					}, initialSelection);
 					if (currentRequestVersion !== loader.requestVersion) return;
 					if (!loaded) return;
@@ -406,7 +407,8 @@
 				const start = end - windowHours * 3600;
 				const loaded = await fetchRange(start, end, {
 					fitContent: true,
-					currentRequestVersion
+					currentRequestVersion,
+					initial
 				}, initialSelection);
 
 				if (currentRequestVersion !== loader.requestVersion) return;
@@ -432,7 +434,11 @@
 			if (raw != null) persistDrawings(raw);
 			persistCurrentPairIndicators();
 		}
-		const load = loadData(initialSelection);
+		const initial = selectingPair && (
+			loadedPairRealm !== realm || loadedPairLeague !== league ||
+			loadedPairBaseCurrency !== baseCurrencyKey || loadedPairQuoteCurrency !== quoteCurrencyKey
+		);
+		const load = loadData(initial, initialSelection);
 		const version = loader.requestVersion;
 		await load;
 		if (version !== loader.requestVersion) return;
