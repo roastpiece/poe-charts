@@ -23,6 +23,7 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgres://poe:poe@postgres:5432/poe_charts
+      OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
     depends_on:
       postgres:
         condition: service_healthy

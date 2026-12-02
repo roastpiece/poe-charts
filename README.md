@@ -12,7 +12,7 @@ Series are stored in Postgres. The downloader reads the public currency-exchange
 - pnpm
 - Docker, for Postgres
 
-The only environment variable is `DATABASE_URL`. Copy [`.env.example`](.env.example).
+Set `DATABASE_URL` for Postgres. Copy [`.env.example`](.env.example) for local setup.
 
 ## Local setup
 
@@ -63,6 +63,19 @@ Migrations inside the image:
 ```sh
 docker compose --profile app run --rm app node scripts/migrateDb.ts
 ```
+
+## Server tracing
+
+Set `OTEL_ENDPOINT` in the built app's environment to enable OpenTelemetry tracing. Use the full
+OTLP/HTTP protobuf traces URL, for example `http://collector:4318/v1/traces`. The collector must be
+reachable from the app. Docker Compose passes `OTEL_ENDPOINT` through to the app container.
+
+The Node HTTP instrumentation continues the W3C trace context from Traefik, and SvelteKit adds spans
+for server-side request handling and loads. PostgreSQL queries and pool operations appear in the
+same trace. Query parameter values and result data are excluded. The default sampler honors the
+incoming sampling flag.
+Spans are exported under the service name `poe-charts` unless `OTEL_SERVICE_NAME` is set in the app's
+environment. An unset or empty `OTEL_ENDPOINT` disables tracing export.
 
 ## Build
 
