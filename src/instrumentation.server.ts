@@ -4,7 +4,9 @@ import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
+import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { appVersion } from '$lib/version';
 
 class ServerTraceContextPropagator extends W3CTraceContextPropagator {
 	extract(context: Context, carrier: unknown, getter: TextMapGetter): Context {
@@ -25,6 +27,7 @@ const endpoint = process.env.OTEL_ENDPOINT?.trim();
 if (endpoint && process.env.OTEL_SDK_DISABLED?.toLowerCase() !== 'true') {
 	const sdk = new NodeSDK({
 		serviceName: process.env.OTEL_SERVICE_NAME?.trim() || 'poe-charts',
+		resource: defaultResource().merge(resourceFromAttributes({ 'service.version': appVersion })),
 		textMapPropagator: new ServerTraceContextPropagator(),
 		traceExporter: new OTLPTraceExporter({ url: endpoint }),
 		instrumentations: [
