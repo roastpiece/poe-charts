@@ -77,7 +77,8 @@ proxy, set the Node adapter's
 The browser loads the bundled Matomo 6.0.0 tracker when it has a view to
 record. The tracker runs with cookies and browser feature detection disabled.
 The app proxies the canonical overview or ordered chart pair URL, a fixed
-title, and a random ID that lasts for the current document. Visitors can
+title, and a random ID that lasts for the current document. The proxy forwards
+the browser's User-Agent for browser and OS reports. Visitors can
 change their browser analytics preference in the overview footer. The app
 stores the opt-out in a first-party cookie for up to one year. The tracker is distributed
 under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
@@ -90,6 +91,23 @@ selection, including loads from the browser's chart cache. Retry keys expire
 after 24 hours and are removed during later aggregate writes. Docker Compose
 passes the flag through to the app container.
 
+### Visitor IP forwarding
+
+If every request to the app comes through trusted proxies, set
+`ADDRESS_HEADER=X-Forwarded-For` and set `XFF_DEPTH` to the number of trusted
+proxies in front of SvelteKit. Docker Compose passes both variables to the app.
+For example, use `XFF_DEPTH=1` when a single trusted proxy appends the visitor's
+address to the forwarding chain. Keep the app behind that trusted path so
+clients cannot supply the trusted header directly. The app forwards the one
+validated address resolved by SvelteKit. When `ADDRESS_HEADER` is unset or
+the address cannot be resolved, the app omits the outgoing IP header.
+
+Set `proxy_client_headers[] = HTTP_X_FORWARDED_FOR` under `[General]` in
+Matomo's `config/config.ini.php`. Allow only trusted proxies to supply this
+header to Matomo. To use IPs for location reports while avoiding storage of
+full addresses, enable IP masking in Matomo under **Administration →
+Privacy → Anonymize data**.
+
 ## Server tracing
 
 Set `OTEL_ENDPOINT` in the built app's environment to enable OpenTelemetry tracing. Use the full
@@ -98,7 +116,8 @@ reachable from the app. Docker Compose passes `OTEL_ENDPOINT` through to the app
 
 The Node HTTP instrumentation continues the W3C trace context from Traefik, and SvelteKit adds spans
 for server-side request handling and loads. PostgreSQL queries and pool operations appear in the
-same trace. Query parameter values and result data are excluded. The default sampler honors the
+same trace. Requests forwarded to Matomo have a client span with the upstream
+status or a connection error code. Query parameter values and result data are excluded. The default sampler honors the
 incoming sampling flag.
 Spans are exported under the service name `poe-charts` unless `OTEL_SERVICE_NAME` is set in the app's
 environment. An unset or empty `OTEL_ENDPOINT` disables tracing export.

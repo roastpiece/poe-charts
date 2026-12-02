@@ -1,7 +1,10 @@
+import { isIP } from 'node:net';
 import { getMatomoConfig } from '$lib/analytics/config.server';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { RequestHandler } from './$types';
 
+const tracer = trace.getTracer('poe-charts');
 const MAX_BODY_BYTES = 4096;
 const PAIR_KEY = /^[\p{L}\p{N}_ .()'&+-]{1,256}$/u;
 
@@ -32,10 +35,79 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
 	}
 }
 
-export const POST: RequestHandler = async ({ request, url, cookies }) => {
+function upstreamErrorType(error: unknown): string {
+	if (!(error instanceof Error)) return 'network_error';
+	if (error.name === 'TimeoutError') return 'timeout';
+	const cause = error.cause;
+	if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') {
+		if (/^(?:E[A-Z_0-9]+|UND_ERR_[A-Z_0-9]+)$/.test(cause.code) && cause.code.length <= 40) return cause.code;
+	}
+	return 'network_error';
+}
+
+function upstreamHeaders(request: Request, getClientAddress: () => string): Headers {
+	const userAgent = request.headers.get('user-agent')?.trim();
+	const headers = new Headers({
+		'user-agent': userAgent && userAgent.length <= 1024 ? userAgent : 'PoE Charts'
+	});
+
+	// Enable forwarding only when the adapter is configured to resolve a trusted proxy header.
+	if (!process.env.ADDRESS_HEADER?.trim()) return headers;
+	try {
+		const address = getClientAddress();
+		if (isIP(address)) headers.set('x-forwarded-for', address);
+	} catch {
+		// A missing header or insufficient proxy hops leaves the client IP unknown.
+	}
+	return headers;
+}
+
+async function forwardView(endpoint: URL, body: URLSearchParams, headers: Headers): Promise<void> {
+	await tracer.startActiveSpan('POST matomo.php', {
+		kind: SpanKind.CLIENT,
+		attributes: {
+			'http.request.method': 'POST',
+			'server.address': endpoint.hostname,
+			'matomo.client_ip_forwarded': headers.has('x-forwarded-for')
+		}
+	}, async (span) => {
+		try {
+			const upstream = await globalThis.fetch(endpoint, {
+				method: 'POST',
+				headers,
+				body,
+				redirect: 'manual',
+				signal: AbortSignal.timeout(2000)
+			});
+			span.setAttribute('http.response.status_code', upstream.status);
+			void upstream.body?.cancel().catch(() => {});
+			if (upstream.status !== 204) {
+				span.setAttribute('error.type', String(upstream.status));
+				span.setStatus({ code: SpanStatusCode.ERROR });
+				console.warn('Unexpected Matomo tracking response', upstream.status);
+			}
+		} catch (error) {
+			const errorType = upstreamErrorType(error);
+			span.setAttribute('error.type', errorType);
+			span.setStatus({ code: SpanStatusCode.ERROR });
+			console.warn('Matomo tracking request failed', errorType);
+		} finally {
+			span.end();
+		}
+	});
+}
+
+export const POST: RequestHandler = async ({ request, url, cookies, getClientAddress }) => {
 	if (request.headers.get('origin') !== url.origin) return reply(403);
+	if (cookies.get(OPT_OUT_COOKIE) === '1') {
+		trace.getActiveSpan()?.addEvent('matomo.skipped', { reason: 'opt_out' });
+		return reply();
+	}
 	const config = getMatomoConfig();
-	if (!config || cookies.get(OPT_OUT_COOKIE) === '1') return reply();
+	if (!config) {
+		trace.getActiveSpan()?.addEvent('matomo.skipped', { reason: 'disabled' });
+		return reply();
+	}
 
 	const contentType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
 	if (contentType !== 'application/x-www-form-urlencoded') return reply(415);
@@ -70,22 +142,12 @@ export const POST: RequestHandler = async ({ request, url, cookies }) => {
 		idsite: config.siteId,
 		rec: '1',
 		apiv: '1',
+		send_image: '0',
 		url: canonical.href,
 		action_name: title,
 		_id: visitorId
 	});
 
-	try {
-		const upstream = await globalThis.fetch(config.endpoint, {
-			method: 'POST',
-			body,
-			redirect: 'error',
-			signal: AbortSignal.timeout(2000)
-		});
-		void upstream.body?.cancel().catch(() => {});
-		if (!upstream.ok) console.warn('Matomo tracking request rejected', upstream.status);
-	} catch {
-		console.warn('Matomo tracking request failed');
-	}
+	await forwardView(config.endpoint, body, upstreamHeaders(request, getClientAddress));
 	return reply();
 };

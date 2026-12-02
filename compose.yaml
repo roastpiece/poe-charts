@@ -27,6 +27,8 @@ services:
       MATOMO_SITE_ID: ${MATOMO_SITE_ID:-1}
       ANALYTICS_SERVER_COUNTS: ${ANALYTICS_SERVER_COUNTS:-false}
       ORIGIN:
+      ADDRESS_HEADER:
+      XFF_DEPTH:
       OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
     depends_on:
       postgres:
