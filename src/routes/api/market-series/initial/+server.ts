@@ -3,6 +3,7 @@ import { countChart } from '$lib/analytics/counts.server';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
 import { parseMarketQuery, readSeries } from '$lib/chart/seriesApi.server';
 import { findMarket } from '$lib/common/db/series';
+import { itemLabel, loadItemNames } from '$lib/items';
 import { metrics } from '@opentelemetry/api';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -37,7 +38,13 @@ export const POST: RequestHandler = async ({ request, url, cookies }) => {
 	}
 	if (result.data.length > 0) {
 		const [base, quote] = result.marketPair;
-		chartViews.add(1, { realm: result.realm, league: result.league, base, quote });
+		const names = await loadItemNames(result.realm);
+		chartViews.add(1, {
+			realm: result.realm,
+			league: result.league,
+			base: itemLabel(names, base, result.realm),
+			quote: itemLabel(names, quote, result.realm)
+		});
 		if (shouldCount) await countChart(base, quote, retryKey);
 	}
 	return json(result, { headers });

@@ -143,6 +143,7 @@ The app exports two OpenTelemetry counters over OTLP/HTTP protobuf.
 
 - `poe_charts.chart.views` counts requests to `/api/market-series/initial`
   that return market data, with `realm`, `league`, `base`, and `quote` attributes.
+  The pair attributes use the display names from the selected realm's item catalog.
 - `poe_charts.overview.views` counts successful requests to `/api/overview`
   with `realm` and `league` attributes.
 
