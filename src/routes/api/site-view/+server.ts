@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { getMatomoConfig } from '$lib/analytics/config.server';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
+import { clearVisitorId, readOrCreateVisitorId } from '$lib/analytics/visitorCookie.server';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { RequestHandler } from './$types';
 
@@ -105,7 +106,9 @@ async function forwardView(endpoint: URL, body: URLSearchParams, headers: Header
 
 export const POST: RequestHandler = async ({ request, url, cookies, getClientAddress }) => {
 	if (request.headers.get('origin') !== url.origin) return reply(403);
+	const secure = url.protocol === 'https:';
 	if (cookies.get(OPT_OUT_COOKIE) === '1') {
+		clearVisitorId(cookies, secure);
 		trace.getActiveSpan()?.addEvent('matomo.skipped', { reason: 'opt_out' });
 		return reply();
 	}
@@ -119,9 +122,8 @@ export const POST: RequestHandler = async ({ request, url, cookies, getClientAdd
 	if (contentType !== 'application/x-www-form-urlencoded') return reply(415);
 
 	const form = await readForm(request);
-	const visitorId = form?.get('_id');
 	const reportedUrl = form?.get('url');
-	if (!visitorId || !/^[a-f0-9]{16}$/.test(visitorId) || !reportedUrl) return reply(400);
+	if (!reportedUrl) return reply(400);
 
 	let reported: URL;
 	try {
@@ -151,7 +153,7 @@ export const POST: RequestHandler = async ({ request, url, cookies, getClientAdd
 		send_image: '0',
 		url: canonical.href,
 		action_name: title,
-		_id: visitorId
+		_id: readOrCreateVisitorId(cookies, secure)
 	});
 
 	await forwardView(config.endpoint, body, upstreamHeaders(request, getClientAddress));

@@ -1,5 +1,5 @@
 import trackerUrl from '../../../vendor/matomo/site-view-6.0.0.js?url';
-import { browserAnalyticsOptedOut, SITE_VIEW_ENDPOINT, randomHex } from './preferences';
+import { browserAnalyticsOptedOut, SITE_VIEW_ENDPOINT } from './preferences';
 
 type TrackerCommand = [string, ...(string | ((request: string) => string))[]];
 type Queue = { push: (command: TrackerCommand) => void };
@@ -9,7 +9,6 @@ let tracker: Promise<Queue> | undefined;
 function loadTracker(): Promise<Queue> {
 	return (tracker ??= new Promise((resolve, reject) => {
 		const analyticsWindow = window as Window & { _paq?: Queue };
-		const visitorId = randomHex(8);
 		const commands: TrackerCommand[] = [
 			['disableCookies'],
 			['disableBrowserFeatureDetection'],
@@ -21,7 +20,7 @@ function loadTracker(): Promise<Queue> {
 			['setCustomRequestProcessing', (request: string) => {
 				if (browserAnalyticsOptedOut()) return '';
 				const url = new URLSearchParams(request).get('url');
-				return url ? new URLSearchParams({ url, _id: visitorId }).toString() : '';
+				return url ? new URLSearchParams({ url }).toString() : '';
 			}]
 		];
 

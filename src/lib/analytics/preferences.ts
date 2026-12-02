@@ -4,9 +4,11 @@ export const SITE_VIEW_ENDPOINT = '/api/site-view';
 export const browserAnalyticsOptedOut = (): boolean =>
 	document.cookie.split(';').some((cookie) => cookie.trim() === `${OPT_OUT_COOKIE}=1`);
 
-export const setBrowserAnalyticsOptOut = (optOut: boolean): void => {
-	const secure = location.protocol === 'https:' ? '; Secure' : '';
-	document.cookie = `${OPT_OUT_COOKIE}=1; Path=/; SameSite=Lax; Max-Age=${optOut ? 31_536_000 : 0}${secure}`;
+export const setBrowserAnalyticsOptOut = async (optOut: boolean): Promise<void> => {
+	const response = await fetch(`${SITE_VIEW_ENDPOINT}/preferences?optOut=${optOut ? '1' : '0'}`, {
+		method: 'POST'
+	});
+	if (!response.ok) throw new Error('Could not save analytics preference');
 };
 
 export const randomHex = (bytes: number): string =>

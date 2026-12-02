@@ -75,13 +75,15 @@ proxy, set the Node adapter's
 `ORIGIN` to the public app origin so it can validate same-origin POSTs.
 
 The browser loads the bundled Matomo 6.0.0 tracker when it has a view to
-record. The tracker runs with cookies and browser feature detection disabled.
-The app proxies the canonical overview or ordered chart pair URL, a fixed
-title, and a random ID that lasts for the current document. The proxy forwards
-the browser's User-Agent for browser and OS reports. Visitors can
-change their browser analytics preference in the overview footer. The app
-stores the opt-out in a first-party cookie for up to one year. The tracker is distributed
-under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
+record. The tracker runs with its own cookies and browser feature detection
+disabled. The app sets a first-party HttpOnly visitor ID cookie on the first
+eligible tracking request. It expires after 90 days and is scoped to the
+tracking endpoint. The proxy sends that ID, the canonical overview or ordered
+chart pair URL, a fixed title, and the browser's User-Agent. Turning off browser
+analytics in the overview footer clears the visitor ID cookie and saves the
+opt-out in a separate first-party cookie for up to one year. Turning browser
+analytics back on creates a new visitor ID on the next eligible view.
+The tracker is distributed under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
 
 Set `ANALYTICS_SERVER_COUNTS=true` after running `pnpm db:migrate` to enable
 server counts for opted-out browsers. This is off by default. The app stores
