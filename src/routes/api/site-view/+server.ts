@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { getMatomoConfig } from '$lib/analytics/config.server';
+import { isRealm } from '$lib/common/realm';
 import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
 import { clearVisitorId, readOrCreateVisitorId } from '$lib/analytics/visitorCookie.server';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
@@ -155,6 +156,13 @@ export const POST: RequestHandler = async ({ request, url, cookies, getClientAdd
 		action_name: title,
 		_id: readOrCreateVisitorId(cookies, secure)
 	});
+
+	const realm = form?.get('realm');
+	const league = form?.get('league')?.trim();
+	if (config.realmDimension && realm && isRealm(realm)) body.set(config.realmDimension, realm);
+	if (config.leagueDimension && league && league.length <= 255 && !/\p{Cc}/u.test(league)) {
+		body.set(config.leagueDimension, league);
+	}
 
 	await forwardView(config.endpoint, body, upstreamHeaders(request, getClientAddress));
 	return reply();

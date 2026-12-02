@@ -1,7 +1,10 @@
 import trackerUrl from '../../../vendor/matomo/site-view-6.0.0.js?url';
+import type { Realm } from '$lib/common/realm';
 import { browserAnalyticsOptedOut, SITE_VIEW_ENDPOINT } from './preferences';
 
-type TrackerCommand = [string, ...(string | ((request: string) => string))[]];
+// These IDs are local to the browser tracker. The proxy maps the two values to its configured IDs.
+type ViewDimensions = { dimension1: Realm; dimension2: string };
+type TrackerCommand = [string, ...(string | ViewDimensions | ((request: string) => string))[]];
 type Queue = { push: (command: TrackerCommand) => void };
 
 let tracker: Promise<Queue> | undefined;
@@ -19,8 +22,14 @@ function loadTracker(): Promise<Queue> {
 			['disableQueueRequest'],
 			['setCustomRequestProcessing', (request: string) => {
 				if (browserAnalyticsOptedOut()) return '';
-				const url = new URLSearchParams(request).get('url');
-				return url ? new URLSearchParams({ url }).toString() : '';
+				const params = new URLSearchParams(request);
+				const url = params.get('url');
+				if (!url) return '';
+				return new URLSearchParams({
+					url,
+					realm: params.get('dimension1') ?? '',
+					league: params.get('dimension2') ?? ''
+				}).toString();
 			}]
 		];
 
@@ -37,15 +46,21 @@ function loadTracker(): Promise<Queue> {
 	}));
 }
 
-export function trackPageView(enabled: boolean, path: '/' | '/chart', pair?: { base: string; quote: string }): void {
+type ViewContext = { realm: Realm; league: string };
+type PageView = ViewContext & ({ path: '/' } | { path: '/chart'; base: string; quote: string });
+
+export function trackPageView(enabled: boolean, view: PageView): void {
 	if (!enabled || browserAnalyticsOptedOut()) return;
 
-	const url = new URL(path, location.origin);
-	if (pair) url.search = new URLSearchParams({ base: pair.base, quote: pair.quote }).toString();
+	const url = new URL(view.path, location.origin);
+	if (view.path === '/chart') {
+		url.search = new URLSearchParams({ base: view.base, quote: view.quote }).toString();
+	}
+	const dimensions = { dimension1: view.realm, dimension2: view.league };
 
 	void loadTracker().then((queue) => {
 		if (browserAnalyticsOptedOut()) return;
 		queue.push(['setCustomUrl', url.href]);
-		queue.push(['trackPageView']);
+		queue.push(['trackPageView', '', dimensions]);
 	}).catch(() => {});
 }

@@ -1,6 +1,18 @@
 import { env } from '$env/dynamic/private';
 
-export const getMatomoConfig = (): { endpoint: URL; siteId: string } | null => {
+type MatomoConfig = {
+	endpoint: URL;
+	siteId: string;
+	realmDimension?: string;
+	leagueDimension?: string;
+};
+
+const dimensionKey = (rawId: string | undefined): string | undefined => {
+	const id = rawId?.trim();
+	return id && /^[1-9]\d{0,2}$/.test(id) ? `dimension${id}` : undefined;
+};
+
+export const getMatomoConfig = (): MatomoConfig | null => {
 	const value = env.MATOMO_URL?.trim();
 	if (!value || !/^https?:\/\//i.test(value)) return null;
 
@@ -12,7 +24,10 @@ export const getMatomoConfig = (): { endpoint: URL; siteId: string } | null => {
 		}
 		const siteId = env.MATOMO_SITE_ID?.trim() || '1';
 		if (!/^[1-9]\d*$/.test(siteId) || !Number.isSafeInteger(Number(siteId))) return null;
-		return { endpoint, siteId };
+		const realmDimension = dimensionKey(env.MATOMO_REALM_DIMENSION_ID);
+		const leagueDimension = dimensionKey(env.MATOMO_LEAGUE_DIMENSION_ID);
+		if (realmDimension === leagueDimension) return { endpoint, siteId };
+		return { endpoint, siteId, realmDimension, leagueDimension };
 	} catch {
 		return null;
 	}

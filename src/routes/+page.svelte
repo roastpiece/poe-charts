@@ -100,7 +100,7 @@
 
 	afterNavigate((navigation) => {
 		if (!navigation.from || navigation.from.url.pathname === '/chart') {
-			trackPageView(data.browserAnalyticsEnabled, '/');
+			trackPageView(data.browserAnalyticsEnabled, { path: '/', realm: data.realm, league: data.league });
 		}
 		if (navigation.from?.url.pathname !== '/chart') {
 			scrollBody.scrollTop = 0;

@@ -43,7 +43,14 @@
 
 	let chartView: PriceChart | undefined = $state();
 	const loader = new SeriesLoader();
-	type ChartSelection = { base: string; quote: string; loaded: boolean; retryKey?: string };
+	type ChartSelection = {
+		base: string;
+		quote: string;
+		realm: Realm;
+		league: string;
+		loaded: boolean;
+		retryKey?: string;
+	};
 	let selection: ChartSelection | undefined;
 
 	let realm = $state<Realm>('pc');
@@ -350,7 +357,7 @@
 			currentSelection && currentSelection === selection && !currentSelection.loaded
 		) {
 			currentSelection.loaded = true;
-			trackPageView(page.data.browserAnalyticsEnabled, '/chart', currentSelection);
+			trackPageView(page.data.browserAnalyticsEnabled, { path: '/chart', ...currentSelection });
 		}
 		return success;
 	};
@@ -417,7 +424,7 @@
 	const loadDataForSelectedPair = async (selectingPair = true) => {
 		let initialSelection: ChartSelection | undefined;
 		if (selectingPair && marketFile && (selection?.base !== baseCurrencyKey || selection.quote !== quoteCurrencyKey)) {
-			initialSelection = selection = { base: baseCurrencyKey, quote: quoteCurrencyKey, loaded: false };
+			initialSelection = selection = { base: baseCurrencyKey, quote: quoteCurrencyKey, realm, league, loaded: false };
 		}
 		const hasLoadedPairContext = Boolean(loadedPairLeague && loadedPairBaseCurrency && loadedPairQuoteCurrency);
 		if (hasLoadedPairContext) {

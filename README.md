@@ -93,6 +93,19 @@ selection, including loads from the browser's chart cache. Retry keys expire
 after 24 hours and are removed during later aggregate writes. Docker Compose
 passes the flag through to the app container.
 
+### Realm and league reports
+
+For the Matomo site configured above, create two Custom Dimensions named
+**Realm** and **League** with **Action** scope. Set
+`MATOMO_REALM_DIMENSION_ID` and `MATOMO_LEAGUE_DIMENSION_ID` to the distinct
+IDs assigned by Matomo. Docker Compose passes both settings to the app. An
+unset or invalid ID omits that dimension. If both IDs are equal, both
+dimensions are omitted.
+
+Overview and chart page views include the selected realm (`pc` or `poe2`)
+and the league name once the corresponding dimension is configured. The
+settings leave the tracked URLs and page-view counts unchanged.
+
 ### Visitor IP forwarding
 
 If every request to the app comes through trusted proxies, set
