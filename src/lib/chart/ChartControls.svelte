@@ -402,15 +402,16 @@
 				</select>
 			</label>
 
-			<label>
-				League
+			<div class="search-field">
+				<label for="chart-league-input">League</label>
 				<SearchCombobox
+					id="chart-league-input"
 					bind:value={leagueInput}
 					disabled={loadingOptions}
 					options={leagueChoices}
 					onchange={(id) => void onLeagueInputChange(id)}
 				/>
-			</label>
+			</div>
 		</div>
 
 		<label class="checkbox-label">
@@ -450,9 +451,9 @@
 			</label>
 		</div>
 
-		<label for="base-currency-input">
+		<div class="search-field">
 			<span class="field-label-row">
-				<span>Base Currency</span>
+				<label for="base-currency-input">Base Currency</label>
 				<button
 					type="button"
 					class="bookmark-toggle"
@@ -466,17 +467,18 @@
 			</span>
 			<SearchCombobox
 				id="base-currency-input"
+				clearable
 				bind:value={baseCurrencyInput}
 				bind:this={baseCurrencyInputRef}
 				disabled={loadingOptions || baseCurrencyOptions.length === 0}
 				options={baseChoices}
 				onchange={onBaseCurrencyInputChange}
 			/>
-		</label>
+		</div>
 
-		<label for="quote-currency-input">
+		<div class="search-field">
 			<span class="field-label-row">
-				<span>Quote Currency</span>
+				<label for="quote-currency-input">Quote Currency</label>
 				<button
 					type="button"
 					class="bookmark-toggle"
@@ -490,13 +492,14 @@
 			</span>
 			<SearchCombobox
 				id="quote-currency-input"
+				clearable
 				bind:value={quoteCurrencyInput}
 				bind:this={quoteCurrencyInputRef}
 				disabled={quoteMenuDisabled}
 				options={quoteChoices}
 				onchange={onQuoteCurrencyInputChange}
 			/>
-		</label>
+		</div>
 
 		<label>
 			Timezone
@@ -931,7 +934,8 @@
 		background: rgba(8, 22, 42, 0.75);
 	}
 
-	label {
+	label,
+	.search-field {
 		display: flex;
 		flex-direction: column;
 		gap: 0.24rem;

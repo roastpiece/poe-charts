@@ -159,15 +159,18 @@
 				</select>
 			</label>
 
-			<label class="item-filter">
-				Search
+			<div class="item-filter">
+				<label for="overview-search">Search</label>
 				<SearchCombobox
+					id="overview-search"
+					clearable
+					onclear={() => void onItemChange(null)}
 					bind:value={itemInput}
 					disabled={loading || data.items.length === 0}
 					options={itemChoices}
 					onchange={(id) => void onItemChange(id)}
 				/>
-			</label>
+			</div>
 
 			<label>
 				Base category
@@ -403,6 +406,8 @@
 	}
 
 	.item-filter {
+		display: grid;
+		gap: 0.28rem;
 		flex: 1 1 16rem;
 		min-width: 12rem;
 	}

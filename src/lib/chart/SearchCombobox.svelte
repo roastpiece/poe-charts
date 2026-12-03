@@ -14,12 +14,16 @@
 		id,
 		value = $bindable(),
 		disabled = false,
+		clearable = false,
+		onclear,
 		options,
 		onchange,
 	}: {
 		id?: string;
 		value: string;
 		disabled?: boolean;
+		clearable?: boolean;
+		onclear?: () => void;
 		options: ComboboxOption[];
 		onchange: (id: string | null) => void;
 	} = $props();
@@ -30,6 +34,8 @@
 	// A pick, Enter, or Escape writes the field itself. Ignore the change event blur would emit for that write.
 	let ignoreChange = false;
 	let inputRef: HTMLInputElement;
+	let clearButton = $state<HTMLButtonElement>();
+	const showClear = $derived(clearable && value.length > 0);
 
 	const rememberValue = () => {
 		valueOnOpen = value;
@@ -59,7 +65,21 @@
 			ignoreChange = false;
 			return;
 		}
+		if (clearable) return;
 		commitText();
+	};
+
+	const clear = () => {
+		inputRef.focus();
+		value = '';
+		focusedOptionId = undefined;
+		if (onclear) {
+			open = false;
+			rememberValue();
+			onclear();
+			return;
+		}
+		showOptions();
 	};
 
 	const onKeyDown = (event: KeyboardEvent) => {
@@ -90,9 +110,9 @@
 		
 		if ((
 			 event.key === 'ArrowDown'
-			 || event.key === 'Tab'
+			 || (event.key === 'Tab' && !showClear)
 			 || (event.ctrlKey && event.key === 'n')
-			) && open
+			) && open && options.length > 0
 		) {
 			event.preventDefault();
 			if (focusedOptionId == null) {
@@ -105,9 +125,9 @@
 		
 		if ((
 			 event.key === 'ArrowUp'
-			 || (event.key === 'Tab' && event.shiftKey)
+			 || (event.key === 'Tab' && event.shiftKey && !showClear)
 			 || (event.ctrlKey && event.key === 'p')
-			) && open
+			) && open && options.length > 0
 		) {
 			event.preventDefault();
 			if (focusedOptionId == null) {
@@ -124,6 +144,7 @@
 	<input
 		{id}
 		type="search"
+		class:clearable
 		bind:this={inputRef}
 		bind:value
 		{disabled}
@@ -131,8 +152,11 @@
 			showOptions();
 			rememberValue();
 		}}
-		onblur={() => {
+		onblur={(event) => {
 			open = false;
+			if (clearable && event.relatedTarget !== clearButton && value !== valueOnOpen) {
+				commitText();
+			}
 		}}
 		oninput={() => {
 			showOptions();
@@ -141,6 +165,20 @@
 		onkeydown={onKeyDown}
 		onchange={onInputChange}
 	/>
+	{#if showClear}
+		<button
+			type="button"
+			class="search-clear"
+			aria-label="Clear search"
+			bind:this={clearButton}
+			{disabled}
+			onmousedown={(event) => event.preventDefault()}
+			onclick={clear}
+			onblur={() => {
+				if (value && value !== valueOnOpen) commitText();
+			}}
+		>×</button>
+	{/if}
 	{#if open && options.length > 0}
 		<div class="search-menu">
 			{#each options as option (option.id)}
@@ -193,6 +231,29 @@
 		font-size: 0.8rem;
 		font-weight: 600;
 		cursor: pointer;
+	}
+
+	input.clearable {
+		padding-inline-end: 2rem;
+	}
+
+	input.clearable::-webkit-search-cancel-button {
+		display: none;
+	}
+
+	.search-clear {
+		position: absolute;
+		inset-block: 0.2rem;
+		inset-inline-end: 0.2rem;
+		width: 1.6rem;
+		padding: 0;
+		background: transparent;
+		color: #e2e8f0;
+		font-size: 1.1rem;
+	}
+
+	.search-clear:hover:not(:disabled) {
+		background: #172036;
 	}
 	
 	.search-item.focused {
