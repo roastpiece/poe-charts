@@ -18,10 +18,18 @@ const dimensionKey = (rawId: string | undefined): string | undefined => {
 	return id && (/^[1-9]\d{0,2}$/).test(id) ? `dimension${id}` : undefined;
 };
 
-export const getMatomoConfig = (): MatomoConfig | null => {
+const validSiteId = (rawId: string | null | undefined): string | undefined => {
+	const id = rawId?.trim();
+	return id && (/^[1-9]\d*$/).test(id) && Number.isSafeInteger(Number(id)) ? id : undefined;
+};
+
+export const getMatomoConfig = (headers: Headers): MatomoConfig | null => {
 	const value = MATOMO_URL?.trim();
 
 	if (!value || !(/^https?:\/\//i).test(value)) return null;
+
+	const siteId = validSiteId(headers.get('X-Matomo-Site-Id')) ?? validSiteId(MATOMO_SITE_ID);
+	if (!siteId) return null;
 
 	try {
 		const endpoint = new URL(value);
@@ -29,8 +37,6 @@ export const getMatomoConfig = (): MatomoConfig | null => {
 		if (!endpoint.pathname.endsWith('/matomo.php')) {
 			endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/matomo.php`;
 		}
-		const siteId = MATOMO_SITE_ID?.trim() || '1';
-		if (!(/^[1-9]\d*$/).test(siteId) || !Number.isSafeInteger(Number(siteId))) return null;
 		const realmDimension = dimensionKey(MATOMO_REALM_DIMENSION_ID);
 		const leagueDimension = dimensionKey(MATOMO_LEAGUE_DIMENSION_ID);
 		if (realmDimension === leagueDimension) return { endpoint, siteId };

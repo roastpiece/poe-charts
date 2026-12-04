@@ -75,9 +75,12 @@ docker compose --profile app run --rm app node scripts/migrateDb.ts
 
 Set `MATOMO_URL` in the server environment to a Matomo installation URL
 such as `https://analytics.example.com/matomo/`, or to its full `matomo.php`
-URL. Set `MATOMO_SITE_ID` to a positive integer. It defaults to `1`. An
-unset or invalid URL or an invalid site ID disables browser analytics.
-Docker Compose passes both settings to the app container.
+URL. Configure your reverse proxy to set `X-Matomo-Site-Id` to a positive
+integer on page requests and on `POST /api/site-view`, overwriting any
+client-supplied value. If the
+header is missing or invalid, the app falls back to the deprecated
+`MATOMO_SITE_ID` environment variable. Browser analytics requires a valid URL
+and site ID. Docker Compose passes both environment variables to the app.
 
 The browser loads the bundled Matomo 6.0.0 tracker when it has a view to
 record. The tracker runs with its own cookies and browser feature detection

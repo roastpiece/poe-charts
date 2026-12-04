@@ -113,7 +113,7 @@ export const POST: RequestHandler = async ({ request, url, cookies, getClientAdd
 		trace.getActiveSpan()?.addEvent('matomo.skipped', { reason: 'opt_out' });
 		return reply();
 	}
-	const config = getMatomoConfig();
+	const config = getMatomoConfig(request.headers);
 	if (!config) {
 		trace.getActiveSpan()?.addEvent('matomo.skipped', { reason: 'disabled' });
 		return reply();
