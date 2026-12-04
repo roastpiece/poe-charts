@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { getMarketOptions } from '#lib/chart/market.remote.ts';
+	import { replaceState } from '$app/navigation';
+	import { isStandardLeague } from '#lib/common/leagueNames.ts';
+	import { isPermanentLeague } from '#lib/common/leagueSummaries.ts';
+	import ComparisonLeague from '#lib/chart/ComparisonLeague.svelte';
+	import { getMarketOptions, getPairHistory } from '#lib/chart/market.remote.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
@@ -39,6 +43,7 @@
 		LeagueOption,
 		MarketIndicatorConfig,
 		MarketPairOption,
+		PairHistory,
 		PairBookmark
 	} from '#lib/chart/types.ts';
 
@@ -88,6 +93,52 @@
 	let chartMode = $state<ChartMode>('raw-range-candles');
 	let barSizeHours = $state(1);
 	let pairBookmarks = $state<PairBookmark[]>([]);
+
+	let histories = $state.raw<PairHistory[] | null>(null);
+	let historyError = $state('');
+	let comparisons = $state<string[]>([]);
+	const hues = new Map<string, number>();
+	const colorFor = (name: string) => {
+		if (!hues.has(name)) hues.set(name, (275 + hues.size * 137.508) % 360);
+		return hues.get(name)!;
+	};
+	let comparisonWindow = $state.raw<[number, number] | null>(null);
+	const mainHistory = $derived(histories?.find(h => h.league === league));
+	const comparisonCandidates = $derived(isStandardLeague(league) ? [] :
+		(histories ?? []).filter(h => h.league !== league && !isPermanentLeague(h.league)).map(h => h.league));
+	const selectedPair = $derived(marketPairs.find(pair => pair.value === marketFile));
+
+	const comparisonOptions = $derived(comparisonCandidates.filter(name => !comparisons.includes(name)));
+	const comparisonHint = $derived.by(() => {
+		if (isStandardLeague(league)) return 'Choose a non-standard league for comparisons.';
+		if (loadingOptions) return 'Loading league options…';
+		if (!selectedPair) return 'Select a currency pair to compare leagues.';
+		if (historyError) return historyError;
+		if (!histories) return 'Loading leagues with data for this pair…';
+		if (comparisonOptions.length) return '';
+		return comparisonCandidates.length ? 'All available leagues have been added.' : 'No other temporary league has data for this pair.';
+	});
+
+	const changeComparisons = (names: string[]) => {
+		comparisons = [...new Set(names)].filter(name => comparisonCandidates.includes(name));
+		syncSelectionToUrl();
+	};
+
+	const loadHistories = async (version: number) => {
+		const pair = selectedPair;
+		if (!pair) return;
+		try {
+			const query = getPairHistory({ realm, base: pair.base.path, quote: pair.quote.path });
+			if (query.ready || query.error) await query.refresh();
+			const rows = await query;
+			if (version !== loader.requestVersion) return;
+			histories = rows;
+			historyError = '';
+			changeComparisons(comparisons);
+		} catch {
+			if (version === loader.requestVersion) historyError = 'Could not load comparison leagues.';
+		}
+	};
 
 	const TIMEZONE_OPTIONS = createTimeZoneOptions(browserTimeZone);
 
@@ -216,6 +267,7 @@
 		if (typeof window === 'undefined') return;
 		const url = new URL(window.location.href);
 		realm = parseRealm(url.searchParams.get('realm'));
+		comparisons = [...new Set(url.searchParams.getAll('compare'))];
 		const leagueParam = url.searchParams.get('league');
 		const baseParam = url.searchParams.get('base');
 		const quoteParam = url.searchParams.get('quote');
@@ -232,11 +284,13 @@
 	const syncSelectionToUrl = () => {
 		if (typeof window === 'undefined' || !urlSyncEnabled) return;
 		const url = new URL(window.location.href);
+		url.searchParams.delete('compare');
+		for (const name of comparisons) url.searchParams.append('compare', name);
 		url.searchParams.set('realm', realm);
 		url.searchParams.set('league', league);
 		url.searchParams.set('base', baseCurrencyKey);
 		url.searchParams.set('quote', quoteCurrencyKey);
-		window.history.replaceState(window.history.state, '', url);
+		if (url.href !== window.location.href) replaceState(url, page.state);
 	};
 
 	const syncCurrencyInputs = () => {
@@ -317,6 +371,9 @@
 	};
 
 	const resetLoadedData = () => {
+		histories = null;
+		historyError = '';
+		comparisonWindow = null;
 		loader.resetEntries();
 		loadedStart = null;
 		loadedEnd = null;
@@ -353,6 +410,12 @@
 			}
 		);
 
+		if (success && range !== 'all' && options.currentRequestVersion === loader.requestVersion && (options.fitContent || loader.entries.size > 0)) {
+			const from = comparisonWindow ? Math.min(comparisonWindow[0], start) : start;
+			const to = comparisonWindow ? Math.max(comparisonWindow[1], Math.min(end, leagueLatest ?? end)) : end;
+			if (comparisonWindow?.[0] !== from || comparisonWindow?.[1] !== to) comparisonWindow = [from, to];
+		}
+
 		if (
 			success && loader.entries.size > 0 && options.currentRequestVersion === loader.requestVersion &&
 			currentSelection && currentSelection === selection && !currentSelection.loaded
@@ -378,13 +441,17 @@
 		chartView?.clearDrawings();
 
 		try {
+			const metadata = loadHistories(currentRequestVersion);
 			const end = leagueLatest ?? Math.floor(Date.now() / 1000);
 			const windowHours = rangeHours(range);
 			if (windowHours == null) {
-				let chunkEnd = end;
+				await metadata;
+				if (currentRequestVersion !== loader.requestVersion) return;
+				const first = mainHistory?.first ?? 0;
+				let chunkEnd = mainHistory?.last ?? end;
 				let sawTicks = false;
-				while (chunkEnd > 0) {
-					const chunkStart = Math.max(0, chunkEnd - MAX_SERIES_SPAN_SECONDS);
+				while (chunkEnd >= first) {
+					const chunkStart = Math.max(first, chunkEnd - MAX_SERIES_SPAN_SECONDS);
 					const before = loader.entries.size;
 					const loaded = await fetchRange(chunkStart, chunkEnd, {
 						fitContent: false,
@@ -393,8 +460,8 @@
 					}, initialSelection);
 					if (currentRequestVersion !== loader.requestVersion) return;
 					if (!loaded) return;
-					if (loader.entries.size === before) break;
-					sawTicks = true;
+					if (!mainHistory && loader.entries.size === before) break;
+					sawTicks ||= loader.entries.size > 0;
 					if (chunkStart === 0) break;
 					chunkEnd = chunkStart - 1;
 				}
@@ -499,7 +566,7 @@
 		const currentRequestVersion = loader.requestVersion;
 		const chunkSeconds = Math.max((rangeHours(range) ?? 24 * 30) * 3600, MIN_AUTO_LOAD_CHUNK_SECONDS);
 
-		if (visibleStart <= loadedStart + AUTO_LOAD_MARGIN_SECONDS) {
+		if ((!mainHistory || loadedStart > mainHistory.first) && visibleStart <= loadedStart + AUTO_LOAD_MARGIN_SECONDS) {
 			const extraEnd = loadedStart - 3600;
 			const extraStart = extraEnd - chunkSeconds;
 			if (extraStart <= extraEnd) {
@@ -510,7 +577,7 @@
 			}
 		}
 
-		if (visibleEnd >= loadedEnd - AUTO_LOAD_MARGIN_SECONDS) {
+		if ((!mainHistory || loadedEnd < mainHistory.last) && visibleEnd >= loadedEnd - AUTO_LOAD_MARGIN_SECONDS) {
 			const extraStart = loadedEnd + 3600;
 			const extraEnd = extraStart + chunkSeconds;
 			await fetchRange(extraStart, extraEnd, {
@@ -558,6 +625,8 @@
 		if (version !== loader.requestVersion || payload.league !== league) return;
 
 		leagueOptions = payload.leagues;
+		await loadHistories(version);
+		if (version !== loader.requestVersion) return;
 		const latest = payload.latest;
 		if (latest === leagueLatest && loader.entries.size > 0) return;
 
@@ -578,6 +647,7 @@
 	};
 
 	const onRealmChange = async () => {
+		comparisons = [];
 		loading = true;
 		error = '';
 		loader.bump();
@@ -674,7 +744,24 @@
 
 <main class="page">
 	<div class="app-shell">
+		{#snippet comparisonControls()}
+			{#if chartView && selectedPair && mainHistory && (comparisonWindow || range === 'all')}
+				{#each comparisons as name (name)}
+					{@const history = histories?.find(h => h.league === name)}
+					{#if history}
+						<ComparisonLeague {realm} {history} mainFirst={mainHistory.first} base={selectedPair.base.path}
+							quote={selectedPair.quote.path} reverse={forcePairReverse || autoPairReversed} hours={barSizeHours}
+							mode={chartMode} window={comparisonWindow} hue={colorFor(name)} chart={chartView}
+							onremove={() => changeComparisons(comparisons.filter(other => other !== name))} />
+					{/if}
+				{/each}
+			{/if}
+		{/snippet}
 		<ChartControls
+			{comparisonControls}
+			{comparisonOptions}
+			{comparisonHint}
+			onaddcomparison={name => changeComparisons([...comparisons, name])}
 			bind:realm
 			bind:league
 			bind:leagueInput

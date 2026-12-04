@@ -54,6 +54,7 @@
 	});
 
 	let {
+		comparisonControls, comparisonOptions, comparisonHint, onaddcomparison,
 		realm = $bindable(),
 		league = $bindable(),
 		leagueInput = $bindable(),
@@ -100,6 +101,10 @@
 		onexportdrawings,
 		onimportdrawings
 	}: {
+		comparisonOptions: string[];
+		comparisonHint: string;
+		onaddcomparison: (name: string) => void;
+		comparisonControls: import('svelte').Snippet;
 		realm: Realm;
 		league: string;
 		leagueInput: string;
@@ -170,6 +175,7 @@
 		'Stock Imbalance: price-normalized difference between the two currencies’ stock. It is experimental, not a directional signal.\n\n' +
 		'All values are historical hourly aggregates and should be read as market-state context, not predictions.';
 
+	const comparisonDisabled = $derived(loadingOptions || !comparisonOptions.length || !quoteCurrencyKey);
 	const filteredLeagues = $derived(filterLeagueOptions(leagueOptions, leagueInput, league, showStaleLeagues));
 	const leagueChoices = $derived<ComboboxOption[]>(
 		filteredLeagues.map((option) => {
@@ -500,6 +506,23 @@
 				onchange={onQuoteCurrencyInputChange}
 			/>
 		</div>
+
+		<label>Compare leagues
+			<select class="comparison-picker" aria-describedby={comparisonHint ? 'comparison-hint' : undefined} disabled={comparisonDisabled} value="" onchange={(event) => {
+				const name = event.currentTarget.value;
+				if (name) onaddcomparison(name);
+				event.currentTarget.value = '';
+			}}>
+				<option value="">{comparisonDisabled ? 'Unavailable' : 'Add a league…'}</option>
+				{#each comparisonOptions as name}
+					<option value={name}>{name}</option>
+				{/each}
+			</select>
+		</label>
+		{#if comparisonHint}
+			<p id="comparison-hint">{comparisonHint}</p>
+		{/if}
+		<div class="comparison-list">{@render comparisonControls()}</div>
 
 		<label>
 			Timezone
@@ -837,6 +860,23 @@
 </aside>
 
 <style>
+	.comparison-picker:disabled {
+		background: #202733;
+		color: #b8c1cf;
+		border: 1px dashed #738095;
+		cursor: not-allowed;
+		opacity: 1;
+	}
+
+	#comparison-hint {
+		margin: -0.2rem 0 0;
+		color: #b8c7dc;
+		font-size: 0.78rem;
+		line-height: 1.4;
+	}
+
+	.comparison-list { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+	.comparison-list:empty { display: none; }
 	.flex {
 		display: flex;
 		gap: 0.55rem;

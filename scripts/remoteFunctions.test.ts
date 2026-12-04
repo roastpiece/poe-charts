@@ -1,3 +1,4 @@
+import { comparisonRanges, dayOffset } from "../src/lib/chart/comparisonRange.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cookies } from '@sveltejs/kit';
@@ -57,4 +58,19 @@ test('visitor deletion targets the tracker path when the command receives no vis
 	clearVisitorId(cookies as Cookies, true);
 
 	assert.deepEqual(calls, [['poe_view_id', { path: '/api/site-view', secure: true }]]);
+});
+
+test('comparison ranges align first UTC dates and preserve hours in a later preset', () => {
+	const day = 86400;
+	const mainFirst = 100 * day + 9 * 3600;
+	const history = { league: 'Old', file: 'pair', first: day + 17 * 3600, last: 95 * day };
+	const shift = dayOffset(mainFirst, history.first);
+	assert.equal(history.first + shift, 100 * day + 17 * 3600);
+	assert.deepEqual([...comparisonRanges(history, shift, [108 * day, 110 * day])], [[9 * day, 11 * day]]);
+	assert.deepEqual([...comparisonRanges(history, shift, [0, day])], []);
+	const chunks = [...comparisonRanges(history, shift, null)];
+	assert.deepEqual(chunks, [
+		[history.first, history.first + MAX_SERIES_SPAN_SECONDS],
+		[history.first + MAX_SERIES_SPAN_SECONDS + 1, history.last]
+	]);
 });

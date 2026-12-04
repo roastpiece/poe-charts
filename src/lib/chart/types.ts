@@ -143,3 +143,10 @@ export type QuoteSearchOption = {
 	option: CurrencyOption;
 	reverseMatch?: boolean;
 };
+
+export type PairHistory = {
+	league: string;
+	file: string;
+	first: number;
+	last: number;
+};

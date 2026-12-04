@@ -19,3 +19,5 @@ export function rangeError(start: number, end: number): string | undefined {
 	if (start > end) return 'Invalid timeframe: `start` must be less than or equal to `end`.';
 	if (end - start > MAX_SERIES_SPAN_SECONDS) return 'Range cannot be longer than 90 days.';
 }
+
+export const pairHistoryInput = v.object({ realm, base: v.pipe(v.string(), v.nonEmpty()), quote: v.pipe(v.string(), v.nonEmpty()) });

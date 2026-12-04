@@ -2,7 +2,7 @@ import { isHardcoreLeague, isStandardLeague } from './leagueNames.ts';
 
 const PERMANENT_LEAGUES = new Set(['standard', 'hardcore', 'ruthless', 'hardcore ruthless']);
 
-const isPermanentLeague = (league: string): boolean => PERMANENT_LEAGUES.has(league.toLowerCase());
+export const isPermanentLeague = (league: string): boolean => PERMANENT_LEAGUES.has(league.toLowerCase());
 
 export type LeagueSummary = {
 	league: string;

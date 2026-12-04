@@ -374,10 +374,15 @@
 		priceChart.timeScale().fitContent();
 	};
 
-	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[]) => {
-		if (!priceChartContainer) return;
-		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
+	type PriceLines = {
+		priceSeries: ISeriesApi<'Candlestick'>;
+		midpointSeries: ISeriesApi<'Line'>;
+		highSeries: ISeriesApi<'Line'>;
+		lowSeries: ISeriesApi<'Line'>;
+	};
 
+	const drawPrices = ({ priceSeries, midpointSeries, highSeries, lowSeries }: PriceLines,
+		candles: CandlePoint[], up?: string, down?: string) => {
 		if (showsFullOhlc() || activeChartMode === 'synthetic-candles') {
 			priceSeries.applyOptions({ visible: true });
 			midpointSeries.applyOptions({ visible: false });
@@ -392,7 +397,7 @@
 			midpointSeries.applyOptions({ visible: false });
 			highSeries.applyOptions({ visible: false });
 			lowSeries.applyOptions({ visible: false });
-			priceSeries.setData(toRawRangeCandles(candles));
+			priceSeries.setData(toRawRangeCandles(candles, up, down));
 			midpointSeries.setData([]);
 			highSeries.setData([]);
 			lowSeries.setData([]);
@@ -407,6 +412,50 @@
 			highSeries.setData(highData);
 			lowSeries.setData(lowData);
 		}
+	};
+
+	const comparisons = new Map<string, PriceLines & { volume: ISeriesApi<'Histogram'> }>();
+
+	export function removeComparison(name: string, fit: boolean) {
+		const group = comparisons.get(name);
+		if (!group) return;
+		for (const series of Object.values(group)) priceChart?.removeSeries(series);
+		comparisons.delete(name);
+		if (fit) rescaleAxes();
+	}
+
+	export function drawComparison(name: string, hue: number, candles: CandlePoint[], volumes: VolumePoint[], fit: boolean) {
+		if (!priceChart) return;
+		const up = `hsl(${hue}, 85%, 72%)`;
+		const down = `hsl(${hue}, 70%, 45%)`;
+		let group = comparisons.get(name);
+		if (!group && !candles.length && !volumes.length) return;
+		if (!group) {
+			const line = (middle: boolean) => priceChart!.addSeries(LineSeries, {
+				color: middle ? up : down, lineWidth: middle ? 2 : 1, title: middle ? name : '',
+				priceLineVisible: false, lastValueVisible: middle
+			});
+			group = {
+				priceSeries: priceChart.addSeries(CandlestickSeries, { title: name, upColor: up, downColor: down,
+					wickUpColor: up, wickDownColor: down, borderVisible: false, priceLineVisible: false }),
+				midpointSeries: line(true), highSeries: line(false), lowSeries: line(false),
+				volume: priceChart.addSeries(HistogramSeries, { title: name, priceFormat: { type: 'volume' },
+					priceLineVisible: false, color: `hsla(${hue}, 80%, 65%, 0.48)` }, 1)
+			};
+			comparisons.set(name, group);
+			priceChart.priceScale('right').applyOptions({ autoScale: true });
+			priceChart.priceScale('right', 1).applyOptions({ autoScale: true });
+		}
+		drawPrices(group, candles, up, down);
+		group.volume.setData(volumes.map(({ time, value }) => ({ time, value })));
+		if (fit) rescaleAxes();
+	}
+
+	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[]) => {
+		if (!priceChartContainer) return;
+		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
+
+		drawPrices({ priceSeries, midpointSeries, highSeries, lowSeries }, candles);
 
 		volumeSeries.setData(volumes);
 		syncDrawingManagerAttachment();

@@ -1,3 +1,4 @@
+import type { PairHistory } from '../../chart/types.ts';
 import type { MarketSeriesEntry } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
 import { MAX_SERIES_TICKS } from '../seriesLimits.ts';
@@ -125,3 +126,17 @@ export const getLatestEntries = async (realm: Realm, league: string): Promise<Ma
 
 	return result.rows.map((row) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(row)));
 };
+
+export async function listPairHistory({ realm, base, quote }: { realm: Realm; base: string; quote: string }) {
+	const result = await getPool().query<PairHistory>(
+		`SELECT DISTINCT ON (m.league) m.league, m.file_key AS file,
+		        (SELECT ts FROM market_ticks WHERE market_id = m.id ORDER BY ts LIMIT 1) AS first,
+		        m.latest_ts AS last
+		 FROM markets m
+		 WHERE m.realm = $1 AND m.latest_ts IS NOT NULL
+		   AND ((m.base_item = $2 AND m.quote_item = $3) OR (m.quote_item = $2 AND m.base_item = $3))
+		 ORDER BY m.league, (m.base_item = $2) DESC, m.file_key`,
+		[realm, base, quote]
+	);
+	return result.rows;
+}

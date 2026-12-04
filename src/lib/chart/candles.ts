@@ -123,14 +123,14 @@ export type RawRangeCandle = {
 	wickColor: string;
 };
 
-export const toRawRangeCandles = (candles: CandlePoint[]): RawRangeCandle[] => {
+export const toRawRangeCandles = (candles: CandlePoint[], up = '#22c55e', down = '#ef4444'): RawRangeCandle[] => {
 	let previousMidpoint: number | null = null;
 	return candles.map((candle) => {
 		const midpoint = (candle.high + candle.low) / 2;
 		const isUp = previousMidpoint == null ? candle.close >= candle.open : midpoint >= previousMidpoint;
 		previousMidpoint = midpoint;
 
-		const bodyColor = isUp ? '#22c55e' : '#ef4444';
+		const bodyColor = isUp ? up : down;
 		return {
 			time: candle.time,
 			open: candle.low,

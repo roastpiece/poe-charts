@@ -2,11 +2,11 @@ import { command, getRequestEvent, query } from '$app/server';
 import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
 import { countChart } from '#lib/analytics/counts.server.ts';
 import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
-import { findMarket } from '#lib/common/db/series.ts';
+import { findMarket, listPairHistory } from '#lib/common/db/series.ts';
 import { itemLabel, loadItemNames } from '#lib/items.ts';
 import { metrics } from '@opentelemetry/api';
 import { error } from '@sveltejs/kit';
-import { cachedChartViewInput, initialMarketSeriesInput, marketOptionsInput, marketSeriesInput } from './marketInput';
+import { pairHistoryInput, cachedChartViewInput, initialMarketSeriesInput, marketOptionsInput, marketSeriesInput } from './marketInput';
 import { loadMarketOptions } from './marketOptions.server';
 import { readSeries } from './seriesApi.server';
 
@@ -18,6 +18,7 @@ function canCountChart(): boolean {
 	return serverCountsEnabled() && getRequestEvent().cookies.get(OPT_OUT_COOKIE) === '1';
 }
 
+export const getPairHistory = query(pairHistoryInput, listPairHistory);
 export const getMarketOptions = query(marketOptionsInput, loadMarketOptions);
 export const getMarketSeries = query(marketSeriesInput, readSeries);
 
