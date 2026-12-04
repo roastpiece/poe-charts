@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { trackPageView } from '$lib/analytics/siteViews';
 	import { browserAnalyticsOptedOut, randomHex } from '$lib/analytics/preferences';
+	import { startHourlyRefresh } from '$lib/hourlyRefresh';
 	import { onMount } from 'svelte';
 	import ChartControls from '$lib/chart/ChartControls.svelte';
 	import DrawingDataModal from '$lib/chart/DrawingDataModal.svelte';
@@ -516,15 +517,17 @@
 		}
 	};
 
+	const requestOptions = (nextLeague?: string, cache?: RequestCache) => {
+		const params = new URLSearchParams({ realm });
+		if (nextLeague) params.set('league', nextLeague);
+		return fetch(`/api/market-options?${params}`, { cache });
+	};
+
 	const loadOptions = async (nextLeague?: string) => {
 		loadingOptions = true;
 		optionError = '';
 
-		const params = new URLSearchParams();
-		params.set('realm', realm);
-		if (nextLeague) params.set('league', nextLeague);
-
-		const response = await fetch(`/api/market-options?${params.toString()}`);
+		const response = await requestOptions(nextLeague);
 		const payload = (await response.json()) as OptionsResult;
 
 		if (!response.ok) {
@@ -558,6 +561,35 @@
 		syncPairSelection();
 		loadingOptions = false;
 		return true;
+	};
+
+	const refreshMarketData = async () => {
+		if (loadingOptions || !league) return;
+		const version = loader.requestVersion;
+		const response = await requestOptions(league, 'no-cache');
+		if (!response.ok) return;
+
+		const payload = (await response.json()) as OptionsResult;
+		if (version !== loader.requestVersion || payload.league !== league) return;
+
+		leagueOptions = payload.leagues;
+		const latest = typeof payload.latest === 'number' ? payload.latest : null;
+		if (latest === leagueLatest && loader.entries.size > 0) return;
+
+		const previousLatest = leagueLatest;
+		leagueLatest = latest;
+		if (!marketFile) return;
+
+		if (
+			!loading && loader.entries.size > 0 && previousLatest !== null && latest !== null &&
+			latest > previousLatest && latest - previousLatest <= MAX_SERIES_SPAN_SECONDS
+		) {
+			const loaded = await fetchRange(previousLatest + 1, latest, { currentRequestVersion: version });
+			if (!loaded && version === loader.requestVersion) leagueLatest = previousLatest;
+			return;
+		}
+
+		await loadDataForSelectedPair(false);
 	};
 
 	const onRealmChange = async () => {
@@ -623,7 +655,12 @@
 			await loadDataForSelectedPair();
 		})();
 
+		const stopHourlyRefresh = startHourlyRefresh(() => {
+			void refreshMarketData().catch(() => {});
+		});
+
 		return () => {
+			stopHourlyRefresh();
 			loader.bump();
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);

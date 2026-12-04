@@ -49,3 +49,9 @@ export const writeOverviewCache = (key: string, data: OverviewPageData, now = Da
 	store[key] = { storedAt: now, data };
 	writeStore(store);
 };
+
+export const deleteOverviewCache = (key: string): void => {
+	const store = readStore();
+	delete store[key];
+	writeStore(store);
+};

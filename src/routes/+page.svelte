@@ -1,16 +1,17 @@
 <script lang="ts">
-	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '$lib/common/realm';
 	import AnalyticsFooter from '$lib/analytics/AnalyticsFooter.svelte';
 	import { trackPageView } from '$lib/analytics/siteViews';
 	import AppVersion from '$lib/AppVersion.svelte';
 	import DataAsOf from '$lib/DataAsOf.svelte';
+	import { startHourlyRefresh } from '$lib/hourlyRefresh';
 	import Hint from '$lib/Hint.svelte';
 	import SiteHeading from '$lib/SiteHeading.svelte';
 	import Sparkline from '$lib/chart/Sparkline.svelte';
 	import SearchCombobox, { type ComboboxOption } from '$lib/chart/SearchCombobox.svelte';
-	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
+	import { deleteOverviewCache, overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
 	import type { OverviewPoint } from '$lib/overviewPage';
 	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
 	import { onMount, tick } from 'svelte';
@@ -44,6 +45,10 @@
 	onMount(() => {
 		const key = overviewCacheKey(page.url);
 		if (!readOverviewCache(key)) writeOverviewCache(key, data);
+		return startHourlyRefresh(() => {
+			deleteOverviewCache(overviewCacheKey(page.url));
+			void invalidate('market:overview');
+		});
 	});
 
 	const loading = $derived(navigating.to != null);
