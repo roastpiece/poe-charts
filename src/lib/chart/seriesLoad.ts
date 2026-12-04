@@ -67,7 +67,7 @@ export class SeriesLoader {
 			onError: (message: string) => void;
 			onPublish: (publish: SeriesPublish) => void;
 		}
-	): Promise<boolean> {
+	): Promise<'data' | 'empty' | false> {
 		if (!marketFile) return false;
 		if (start > end) return false;
 		if (options.currentRequestVersion !== this.requestVersion) return false;
@@ -99,6 +99,7 @@ export class SeriesLoader {
 			const gaps = hit?.gaps ?? [[start, end] as [number, number]];
 			baseItem = hit?.baseItem ?? '';
 			quoteItem = hit?.quoteItem ?? '';
+			let hasData = Boolean(hit?.entries.length);
 
 			if (stillCurrent() && hit) {
 				for (const entry of hit.entries) this.entries.set(entry.timestamp, entry);
@@ -118,6 +119,7 @@ export class SeriesLoader {
 				const payload = initial ?? await readGap(range);
 
 				if (initial) initialRangeHadData = initial.data.length > 0;
+				hasData ||= payload.data.length > 0;
 				const [pairBase, pairQuote] = payload.marketPair;
 				if (pairBase && pairQuote) {
 					baseItem = pairBase;
@@ -146,7 +148,7 @@ export class SeriesLoader {
 				void withTransportRetry(() => recordCachedChartView({ ...market, retryKey }), true).catch(() => {});
 			}
 			publish();
-			return true;
+			return hasData ? 'data' : 'empty';
 		} catch (error) {
 			if (stillCurrent()) {
 				const expected = isHttpError(error, 400) || isHttpError(error, 404);

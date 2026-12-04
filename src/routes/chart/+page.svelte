@@ -4,11 +4,13 @@
 	import { isStandardLeague } from '#lib/common/leagueNames.ts';
 	import { isPermanentLeague } from '#lib/common/leagueSummaries.ts';
 	import ComparisonLeague from '#lib/chart/ComparisonLeague.svelte';
+	import { comparisonLookaheadSeconds, dayOffset } from '#lib/chart/comparisonRange.ts';
 	import { getMarketOptions, getPairHistory } from '#lib/chart/market.remote.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 	import { onMount } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import ChartControls from '#lib/chart/ChartControls.svelte';
 	import DrawingDataModal from '#lib/chart/DrawingDataModal.svelte';
 	import PriceChart from '#lib/chart/PriceChart.svelte';
@@ -102,6 +104,8 @@
 		if (!hues.has(name)) hues.set(name, (275 + hues.size * 137.508) % 360);
 		return hues.get(name)!;
 	};
+	const loadingComparisons = new Set<string>();
+	const comparisonForwardStops = new SvelteMap<string, { end: number; latest: number }>();
 	let comparisonWindow = $state.raw<[number, number] | null>(null);
 	const mainHistory = $derived(histories?.find(h => h.league === league));
 	const comparisonCandidates = $derived(isStandardLeague(league) ? [] :
@@ -118,6 +122,17 @@
 		if (comparisonOptions.length) return '';
 		return comparisonCandidates.length ? 'All available leagues have been added.' : 'No other temporary league has data for this pair.';
 	});
+
+	const comparisonStop = (history: PairHistory) => {
+		const stop = comparisonForwardStops.get(history.league);
+		return stop && history.last <= stop.latest ? stop : undefined;
+	};
+
+	const windowForComparison = (history: PairHistory): [number, number] | null => {
+		const stop = comparisonStop(history);
+		if (!comparisonWindow || !stop || comparisonWindow[1] <= stop.end) return comparisonWindow;
+		return [comparisonWindow[0], stop.end];
+	};
 
 	const changeComparisons = (names: string[]) => {
 		comparisons = [...new Set(names)].filter(name => comparisonCandidates.includes(name));
@@ -152,6 +167,8 @@
 	let autoPairReversed = $state(false);
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
+	let mainForwardStop: { latest: number | null } | undefined;
+	let mainForwardRequest: number | undefined;
 
 	const persistPairBookmarks = () => {
 		if (typeof window === 'undefined') return;
@@ -374,6 +391,9 @@
 		histories = null;
 		historyError = '';
 		comparisonWindow = null;
+		comparisonForwardStops.clear();
+		mainForwardStop = undefined;
+		mainForwardRequest = undefined;
 		loader.resetEntries();
 		loadedStart = null;
 		loadedEnd = null;
@@ -386,7 +406,7 @@
 	const fetchRange = async (
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean },
+		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; forward?: boolean },
 		currentSelection?: ChartSelection
 	) => {
 		let initialRetryKey: string | undefined;
@@ -394,7 +414,7 @@
 			initialRetryKey = currentSelection.retryKey ??= randomHex(16);
 		}
 
-		const success = await loader.fetchRange(
+		const result = await loader.fetchRange(
 			realm, league, marketFile, leagueLatest, start, end,
 			{ ...options, initialRetryKey },
 			{
@@ -410,20 +430,25 @@
 			}
 		);
 
-		if (success && range !== 'all' && options.currentRequestVersion === loader.requestVersion && (options.fitContent || loader.entries.size > 0)) {
+		if (
+			result && (result !== 'empty' || !options.forward) &&
+			range !== 'all' && options.currentRequestVersion === loader.requestVersion && (options.fitContent || loader.entries.size > 0)
+		) {
 			const from = comparisonWindow ? Math.min(comparisonWindow[0], start) : start;
-			const to = comparisonWindow ? Math.max(comparisonWindow[1], Math.min(end, leagueLatest ?? end)) : end;
+			const mainEnd = Math.min(end, leagueLatest ?? end);
+			const paddedEnd = mainEnd + comparisonLookaheadSeconds(range);
+			const to = Math.max(comparisonWindow?.[1] ?? paddedEnd, paddedEnd);
 			if (comparisonWindow?.[0] !== from || comparisonWindow?.[1] !== to) comparisonWindow = [from, to];
 		}
 
 		if (
-			success && loader.entries.size > 0 && options.currentRequestVersion === loader.requestVersion &&
+			result && loader.entries.size > 0 && options.currentRequestVersion === loader.requestVersion &&
 			currentSelection && currentSelection === selection && !currentSelection.loaded
 		) {
 			currentSelection.loaded = true;
 			trackPageView(page.data.browserAnalyticsEnabled, { path: '/chart', ...currentSelection });
 		}
-		return success;
+		return result;
 	};
 
 	const loadData = async (initial: boolean, initialSelection?: ChartSelection) => {
@@ -559,8 +584,24 @@
 		rebuildSeriesFromLoadedEntries(true, false);
 	};
 
-	const maybeLoadMoreForVisibleRange = async (visibleStart: number, visibleEnd: number) => {
+	const loadMoreComparisons = (visibleEnd: number, atRightEdge: boolean) => {
+		if (!comparisonWindow || !mainHistory || range === 'all' || comparisons.length === 0 || loadingComparisons.size > 0) return;
+		const [start, end] = comparisonWindow;
+		const lookahead = comparisonLookaheadSeconds(range);
+		if (!atRightEdge && visibleEnd < end - Math.min(AUTO_LOAD_MARGIN_SECONDS, lookahead / 4)) return;
+
+		// The last plotted bar can be earlier than the loaded boundary when trading is sparse.
+		const mainFirst = mainHistory.first;
+		const last = (histories ?? []).reduce((latest, history) =>
+			comparisons.includes(history.league) && !comparisonStop(history)
+				? Math.max(latest, history.last + dayOffset(mainFirst, history.first))
+				: latest, end);
+		if (last > end) comparisonWindow = [start, Math.min(last, end + lookahead)];
+	};
+
+	const maybeLoadMoreForVisibleRange = async (visibleStart: number, visibleEnd: number, panningRight: boolean, atRightEdge: boolean) => {
 		if (loading) return;
+		if (panningRight) loadMoreComparisons(visibleEnd, atRightEdge);
 		if (loadedStart == null || loadedEnd == null) return;
 
 		const currentRequestVersion = loader.requestVersion;
@@ -577,13 +618,27 @@
 			}
 		}
 
-		if ((!mainHistory || loadedEnd < mainHistory.last) && visibleEnd >= loadedEnd - AUTO_LOAD_MARGIN_SECONDS) {
-			const extraStart = loadedEnd + 3600;
-			const extraEnd = extraStart + chunkSeconds;
-			await fetchRange(extraStart, extraEnd, {
-				fitContent: false,
-				currentRequestVersion
+		const knownEnd = mainHistory?.last ?? leagueLatest;
+		if (
+			currentRequestVersion !== loader.requestVersion || loadedEnd == null ||
+			mainForwardRequest === currentRequestVersion ||
+			(mainForwardStop && (knownEnd ?? -Infinity) <= (mainForwardStop.latest ?? -Infinity)) ||
+			(mainHistory && loadedEnd >= mainHistory.last) ||
+			visibleEnd < loadedEnd - AUTO_LOAD_MARGIN_SECONDS
+		) return;
+
+		const extraStart = loadedEnd + 1;
+		mainForwardRequest = currentRequestVersion;
+		try {
+			const result = await fetchRange(extraStart, extraStart + chunkSeconds, {
+				currentRequestVersion,
+				forward: true
 			});
+			if (result === 'empty' && currentRequestVersion === loader.requestVersion) {
+				mainForwardStop = { latest: knownEnd };
+			}
+		} finally {
+			if (mainForwardRequest === currentRequestVersion) mainForwardRequest = undefined;
 		}
 	};
 
@@ -751,7 +806,12 @@
 					{#if history}
 						<ComparisonLeague {realm} {history} mainFirst={mainHistory.first} base={selectedPair.base.path}
 							quote={selectedPair.quote.path} reverse={forcePairReverse || autoPairReversed} hours={barSizeHours}
-							mode={chartMode} window={comparisonWindow} hue={colorFor(name)} chart={chartView}
+							mode={chartMode} window={windowForComparison(history)} hue={colorFor(name)} chart={chartView}
+							onloadingchange={(pending) => {
+								if (pending) loadingComparisons.add(name);
+								else loadingComparisons.delete(name);
+							}}
+							onforwardempty={(end, latest) => comparisonForwardStops.set(name, { end, latest })}
 							onremove={() => changeComparisons(comparisons.filter(other => other !== name))} />
 					{/if}
 				{/each}
@@ -823,7 +883,7 @@
 			bind:this={chartView}
 			{loading}
 			{error}
-			onvisiblechange={(visible) => void maybeLoadMoreForVisibleRange(visible.start, visible.end)}
+			onvisiblechange={(visible) => void maybeLoadMoreForVisibleRange(visible.start, visible.end, visible.panningRight, visible.atRightEdge)}
 			ondrawingchange={persistDrawings}
 		/>
 	</div>

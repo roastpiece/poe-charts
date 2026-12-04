@@ -43,7 +43,7 @@
 	}: {
 		loading: boolean;
 		error: string;
-		onvisiblechange?: (range: { start: number; end: number }) => void;
+		onvisiblechange?: (range: { start: number; end: number; panningRight: boolean; atRightEdge: boolean }) => void;
 		ondrawingchange?: (raw: string) => void;
 	} = $props();
 
@@ -446,8 +446,15 @@
 			priceChart.priceScale('right').applyOptions({ autoScale: true });
 			priceChart.priceScale('right', 1).applyOptions({ autoScale: true });
 		}
-		drawPrices(group, candles, up, down);
-		group.volume.setData(volumes.map(({ time, value }) => ({ time, value })));
+		const timeScale = priceChart.timeScale();
+		const { shiftVisibleRangeOnNewBar } = timeScale.options();
+		timeScale.applyOptions({ shiftVisibleRangeOnNewBar: false });
+		try {
+			drawPrices(group, candles, up, down);
+			group.volume.setData(volumes.map(({ time, value }) => ({ time, value })));
+		} finally {
+			timeScale.applyOptions({ shiftVisibleRangeOnNewBar });
+		}
 		if (fit) rescaleAxes();
 	}
 
@@ -685,23 +692,28 @@
 		resizeObserver.observe(priceChartContainer);
 		priceChart.applyOptions({ width: priceChartContainer.clientWidth, height: getChartHeight() });
 
+		const timeScale = priceChart.timeScale();
+		let previousRightOffset = timeScale.scrollPosition();
 		const onRangeChange = () => {
+			const rightOffset = timeScale.scrollPosition();
+			const panningRight = rightOffset > previousRightOffset;
+			previousRightOffset = rightOffset;
 			if (suppressVisibleRangeLoad || loading) return;
-			const visibleRange = priceChart?.timeScale().getVisibleRange();
+			const visibleRange = timeScale.getVisibleRange();
 			if (!visibleRange) return;
 			const start = toTimestampSeconds(visibleRange.from);
 			const end = toTimestampSeconds(visibleRange.to);
 			if (start == null || end == null) return;
-			onvisiblechange?.({ start, end });
+			onvisiblechange?.({ start, end, panningRight, atRightEdge: rightOffset >= 0 });
 		};
 
-		priceChart.timeScale().subscribeVisibleTimeRangeChange(onRangeChange);
+		timeScale.subscribeVisibleLogicalRangeChange(onRangeChange);
 
 		return () => {
 			window.clearTimeout(drawingPersistTimer);
 			const raw = drawingManager?.exportJSON();
 			if (raw != null) ondrawingchange?.(raw);
-			priceChart?.timeScale().unsubscribeVisibleTimeRangeChange(onRangeChange);
+			timeScale.unsubscribeVisibleLogicalRangeChange(onRangeChange);
 			resizeObserver.disconnect();
 			drawingToolbar?.setManager(null);
 			drawingManager?.destroy();

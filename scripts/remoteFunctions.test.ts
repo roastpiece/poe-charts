@@ -1,4 +1,4 @@
-import { comparisonRanges, dayOffset } from "../src/lib/chart/comparisonRange.ts";
+import { comparisonLookaheadSeconds, comparisonRanges, dayOffset } from "../src/lib/chart/comparisonRange.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cookies } from '@sveltejs/kit';
@@ -73,4 +73,26 @@ test('comparison ranges align first UTC dates and preserve hours in a later pres
 		[history.first, history.first + MAX_SERIES_SPAN_SECONDS],
 		[history.first + MAX_SERIES_SPAN_SECONDS + 1, history.last]
 	]);
+});
+
+test('comparison presets preload extra days on the aligned timeline', () => {
+	const day = 86400;
+	const history = { league: 'Old', file: 'pair', first: day, last: 200 * day };
+	const shift = dayOffset(100 * day, history.first);
+	const end = 150 * day;
+	assert.deepEqual(
+		(['1d', '1w', '1m', '3m'] as const).map(range =>
+			[...comparisonRanges(history, shift, [end - day, end + comparisonLookaheadSeconds(range)])][0]
+		),
+		[[50 * day, 52 * day], [50 * day, 54 * day], [50 * day, 58 * day], [50 * day, 58 * day]]
+	);
+});
+
+test('extending a comparison only requests uncovered history on either side', () => {
+	const history = { league: 'Old', file: 'pair', first: 100, last: 900 };
+	const covered: [number, number][] = [[300, 600]];
+	assert.deepEqual([...comparisonRanges(history, 1000, [1300, 1700], covered)], [[601, 700]]);
+	assert.deepEqual([...comparisonRanges(history, 1000, [1200, 1600], covered)], [[200, 299]]);
+	assert.deepEqual([...comparisonRanges(history, 1000, [1200, 1850], covered)], [[200, 299], [601, 850]]);
+	assert.deepEqual([...comparisonRanges(history, 1000, [1300, 1600], covered)], []);
 });

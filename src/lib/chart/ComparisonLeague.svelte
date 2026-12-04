@@ -4,35 +4,70 @@
 	import { buildChartSeries } from './candles';
 	import { comparisonRanges, dayOffset } from './comparisonRange';
 	import type PriceChart from './PriceChart.svelte';
+	import { mergeRanges, type CoveredRange } from './seriesCache';
 	import { SeriesLoader } from './seriesLoad';
 	import type { ChartMode, MarketSeriesEntry, PairHistory } from './types';
 
-	let { realm, history, mainFirst, base, quote, reverse, hours, mode, window, hue, chart, onremove }: {
+	let { realm, history, mainFirst, base, quote, reverse, hours, mode, window, hue, chart, onloadingchange, onforwardempty, onremove }: {
 		realm: Realm; history: PairHistory; mainFirst: number; base: string; quote: string;
 		reverse: boolean; hours: number; mode: ChartMode; window: [number, number] | null;
-		hue: number; chart: PriceChart; onremove: () => void;
+		hue: number; chart: PriceChart; onloadingchange: (loading: boolean) => void;
+		onforwardempty: (end: number, latest: number) => void; onremove: () => void;
 	} = $props();
 	let entries = $state.raw<MarketSeriesEntry[]>([]);
 	let error = $state('');
 	const offset = $derived(dayOffset(mainFirst, history.first));
 
+	const file = $derived(history.file);
+	const series = $derived.by(() => ({
+		realm,
+		file,
+		offset,
+		loader: new SeriesLoader(),
+		covered: [] as CoveredRange[],
+		checkedThrough: undefined as number | undefined
+	}));
+
 	$effect(() => {
-		const loader = new SeriesLoader();
+		const current = series;
+		const { loader, offset: shift } = current;
 		const market = history;
-		const currentRealm = realm;
-		const shift = offset;
-		const ranges = [...comparisonRanges(market, shift, window)];
-		let active = true;
+		const targetWindow = window;
+		// Only an empty extension of a previously loaded window ends forward paging.
+		const checkedThrough = current.checkedThrough;
+		const ranges = [...comparisonRanges(market, shift, targetWindow, current.covered)];
+		const version = loader.bump();
+		const setLoading = untrack(() => onloadingchange);
+		const stopForward = untrack(() => onforwardempty);
 		error = '';
+		if (ranges.length) untrack(() => setLoading(true));
+
 		void (async () => {
-			for (const [start, end] of ranges) {
-				const loaded = await loader.fetchRange(currentRealm, market.league, market.file, market.last, start, end,
-					{ currentRequestVersion: 0 }, { onError: message => { error = message; }, onPublish: () => {} });
-				if (!active || !loaded) return;
+			try {
+				for (const [start, end] of ranges) {
+					const result = await loader.fetchRange(current.realm, market.league, current.file, market.last, start, end,
+						{ currentRequestVersion: version }, { onError: message => { error = message; }, onPublish: () => {} });
+					if (!result || version !== loader.requestVersion) return;
+					current.covered = mergeRanges([...current.covered, [start, end]]);
+				}
+				entries = Array.from(loader.entries.values(), entry => ({ ...entry, timestamp: entry.timestamp + shift }));
+				if (targetWindow) {
+					const requestedEnd = targetWindow[1] - shift;
+					current.checkedThrough = Math.max(checkedThrough ?? requestedEnd, requestedEnd);
+					if (checkedThrough != null && ranges.some(([, end]) => end > checkedThrough) &&
+						!entries.some(entry => entry.timestamp > checkedThrough + shift)) {
+						untrack(() => stopForward(checkedThrough + shift, market.last));
+					}
+				}
+			} finally {
+				if (version === loader.requestVersion && ranges.length) setLoading(false);
 			}
-			entries = Array.from(loader.entries.values(), entry => ({ ...entry, timestamp: entry.timestamp + shift }));
 		})();
-		return () => { active = false; loader.bump(); };
+
+		return () => {
+			loader.bump();
+			if (ranges.length) setLoading(false);
+		};
 	});
 
 	$effect(() => {
