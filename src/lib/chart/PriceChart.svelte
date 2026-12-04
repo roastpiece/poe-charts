@@ -607,7 +607,8 @@
 			HistogramSeries,
 			{
 				priceFormat: { type: 'volume' },
-				priceScaleId: 'right'
+				priceScaleId: 'right',
+				title: 'Volume'
 			},
 			1
 		);
