@@ -1,5 +1,5 @@
 import trackerUrl from '../../../vendor/matomo/site-view-6.0.0.js?url';
-import type { Realm } from '$lib/common/realm';
+import type { Realm } from '#lib/common/realm.ts';
 import { browserAnalyticsOptedOut, SITE_VIEW_ENDPOINT } from './preferences';
 
 // These IDs are local to the browser tracker. The proxy maps the two values to its configured IDs.

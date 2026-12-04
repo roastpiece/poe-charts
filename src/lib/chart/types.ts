@@ -1,5 +1,5 @@
 import type { UTCTimestamp } from 'lightweight-charts';
-import type { MarketSeriesEntry, MarketValues } from '$lib/common/interfaces';
+import type { MarketSeriesEntry, MarketValues } from '#lib/common/interfaces.ts';
 
 export type { MarketSeriesEntry, MarketValues };
 

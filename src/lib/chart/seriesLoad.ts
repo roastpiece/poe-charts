@@ -1,4 +1,4 @@
-import type { Realm } from '$lib/common/realm';
+import type { Realm } from '#lib/common/realm.ts';
 import { lookupSeries, storeSeriesRange } from './seriesCache';
 import type { ApiResult, MarketSeriesEntry } from './types';
 

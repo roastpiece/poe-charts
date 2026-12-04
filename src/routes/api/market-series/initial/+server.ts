@@ -1,11 +1,10 @@
-import { serverCountsEnabled } from '$lib/analytics/config.server';
-import { countChart } from '$lib/analytics/counts.server';
-import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
-import { parseMarketQuery, readSeries } from '$lib/chart/seriesApi.server';
-import { findMarket } from '$lib/common/db/series';
-import { itemLabel, loadItemNames } from '$lib/items';
+import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
+import { countChart } from '#lib/analytics/counts.server.ts';
+import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
+import { parseMarketQuery, readSeries } from '#lib/chart/seriesApi.server.ts';
+import { findMarket } from '#lib/common/db/series.ts';
+import { itemLabel, loadItemNames } from '#lib/items.ts';
 import { metrics } from '@opentelemetry/api';
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
 const headers = { 'cache-control': 'no-store' };
@@ -47,5 +46,5 @@ export const POST: RequestHandler = async ({ request, url, cookies }) => {
 		});
 		if (shouldCount) await countChart(base, quote, retryKey);
 	}
-	return json(result, { headers });
+	return Response.json(result, { headers });
 };

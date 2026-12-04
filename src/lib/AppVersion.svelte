@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { appVersion } from '$lib/version';
+	import { appVersion } from '#lib/version.ts';
 </script>
 
 <p class="version">{appVersion}</p>

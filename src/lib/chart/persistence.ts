@@ -1,4 +1,4 @@
-import type { Realm } from '$lib/common/realm';
+import type { Realm } from '#lib/common/realm.ts';
 import type { IndicatorConfig, MarketIndicatorConfig, PairBookmark } from './types';
 import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants';
 import { indicatorNeedsLength } from './indicators';

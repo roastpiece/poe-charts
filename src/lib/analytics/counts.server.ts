@@ -1,4 +1,4 @@
-import { getPool } from '$lib/common/db/pool';
+import { getPool } from '#lib/common/db/pool.ts';
 
 const increment = `INSERT INTO analytics_daily_counts (day, page, base_item, quote_item, count)
 	SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date, $1, $2, $3, 1`;

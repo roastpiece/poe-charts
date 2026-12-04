@@ -8,11 +8,9 @@ type Entry = {
 	data: OverviewPageData;
 };
 
-const cacheKeyPart = (url: URL, name: string): string => url.searchParams.get(name) ?? '';
-
-export const overviewCacheKey = (url: URL): string =>
+export const overviewCacheKey = ({ searchParams }: { searchParams: Pick<URLSearchParams, 'get'> }): string =>
 	['realm', 'league', 'category', 'sort', 'item', 'page']
-		.map((name) => cacheKeyPart(url, name))
+		.map((name) => searchParams.get(name) ?? '')
 		.join('\0');
 
 const readStore = (): Record<string, Entry> => {

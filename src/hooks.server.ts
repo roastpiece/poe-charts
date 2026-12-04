@@ -1,7 +1,7 @@
-import { serverCountsEnabled } from '$lib/analytics/config.server';
-import { countOverview } from '$lib/analytics/counts.server';
-import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
+import { countOverview } from '#lib/analytics/counts.server.ts';
+import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);

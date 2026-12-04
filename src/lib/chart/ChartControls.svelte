@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { REALM_LABELS, REALMS, type Realm } from '$lib/common/realm';
-	import AppVersion from '$lib/AppVersion.svelte';
-	import DataAsOf from '$lib/DataAsOf.svelte';
-	import Hint from '$lib/Hint.svelte';
-	import SiteHeading from '$lib/SiteHeading.svelte';
-	import { readOverviewHref } from '$lib/overviewScroll';
+	import { REALM_LABELS, REALMS, type Realm } from '#lib/common/realm.ts';
+	import AppVersion from '#lib/AppVersion.svelte';
+	import DataAsOf from '#lib/DataAsOf.svelte';
+	import Hint from '#lib/Hint.svelte';
+	import SiteHeading from '#lib/SiteHeading.svelte';
+	import { readOverviewHref } from '#lib/overviewScroll.ts';
 	import {
 		INDICATOR_SOURCES,
 		INDICATOR_TYPES

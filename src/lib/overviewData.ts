@@ -1,4 +1,4 @@
-import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/common/db/leagues';
+import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
 import {
 	OVERVIEW_PAGE_SIZE,
 	listCategories,
@@ -6,11 +6,11 @@ import {
 	listPairSparklines,
 	listTopPairsByCategory,
 	type OverviewSort
-} from '$lib/common/db/overview';
-import { parseRealm, type Realm } from '$lib/common/realm';
-import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '$lib/items';
-import type { OverviewItemOption, OverviewPageData, OverviewPairRow } from '$lib/overviewPage';
-import { remember } from '$lib/responseCache';
+} from '#lib/common/db/overview.ts';
+import { parseRealm, type Realm } from '#lib/common/realm.ts';
+import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '#lib/items.ts';
+import type { OverviewItemOption, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
+import { remember } from '#lib/responseCache.ts';
 
 const pairCache = new Map<string, Promise<{ pairs: OverviewPairRow[]; total: number; page: number }>>();
 const itemCache = new Map<string, Promise<OverviewItemOption[]>>();

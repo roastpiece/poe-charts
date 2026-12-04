@@ -8,7 +8,7 @@ Series are stored in Postgres. The downloader reads the public currency-exchange
 
 ## Requirements
 
-- Node
+- Node 22.17 or later
 - pnpm
 - Docker, for Postgres
 
@@ -58,6 +58,13 @@ pnpm db:migrate down
 
 `docker compose --profile app up --build` serves the built app on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
 
+The Compose build uses `http://localhost:3000` as the public origin. Set `ORIGIN`
+before building if users access the app through a different URL, such as a
+reverse proxy. Vite reads `ORIGIN` from the build environment or its `.env` files
+and sets SvelteKit's `paths.origin` for same-origin POSTs. For a prebuilt image
+with no configured `paths.origin`, the current Node adapter also accepts `ORIGIN`
+at runtime.
+
 Migrations inside the image:
 
 ```sh
@@ -70,9 +77,7 @@ Set `MATOMO_URL` in the server environment to a Matomo installation URL
 such as `https://analytics.example.com/matomo/`, or to its full `matomo.php`
 URL. Set `MATOMO_SITE_ID` to a positive integer. It defaults to `1`. An
 unset or invalid URL or an invalid site ID disables browser analytics.
-Docker Compose passes both settings to the app container. Behind a reverse
-proxy, set the Node adapter's
-`ORIGIN` to the public app origin so it can validate same-origin POSTs.
+Docker Compose passes both settings to the app container.
 
 The browser loads the bundled Matomo 6.0.0 tracker when it has a view to
 record. The tracker runs with its own cookies and browser feature detection

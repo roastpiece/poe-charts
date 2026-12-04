@@ -1,6 +1,5 @@
-import { loadOverview } from '$lib/overviewData';
+import { loadOverview } from '#lib/overviewData.ts';
 import { metrics } from '@opentelemetry/api';
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
 const overviewViews = metrics.getMeter('poe-charts').createCounter('poe_charts.overview.views', {
@@ -10,7 +9,7 @@ const overviewViews = metrics.getMeter('poe-charts').createCounter('poe_charts.o
 export const GET: RequestHandler = async ({ url }) => {
 	const data = await loadOverview(url);
 	overviewViews.add(1, { realm: data.realm, league: data.league });
-	return json(data, {
+	return Response.json(data, {
 		headers: { 'cache-control': 'private, max-age=60' }
 	});
 };

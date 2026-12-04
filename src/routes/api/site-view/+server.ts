@@ -1,8 +1,8 @@
 import { isIP } from 'node:net';
-import { getMatomoConfig } from '$lib/analytics/config.server';
-import { isRealm } from '$lib/common/realm';
-import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
-import { clearVisitorId, readOrCreateVisitorId } from '$lib/analytics/visitorCookie.server';
+import { getMatomoConfig } from '#lib/analytics/config.server.ts';
+import { isRealm } from '#lib/common/realm.ts';
+import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
+import { clearVisitorId, readOrCreateVisitorId } from '#lib/analytics/visitorCookie.server.ts';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { RequestHandler } from './$types';
 

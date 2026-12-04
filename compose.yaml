@@ -18,7 +18,10 @@ services:
 
   app:
     profiles: ["app"]
-    build: .
+    build:
+      context: .
+      args:
+        ORIGIN: ${ORIGIN:-http://localhost:3000}
     ports:
       - "3000:3000"
     environment:
@@ -28,7 +31,6 @@ services:
       MATOMO_REALM_DIMENSION_ID: ${MATOMO_REALM_DIMENSION_ID:-}
       MATOMO_LEAGUE_DIMENSION_ID: ${MATOMO_LEAGUE_DIMENSION_ID:-}
       ANALYTICS_SERVER_COUNTS: ${ANALYTICS_SERVER_COUNTS:-false}
-      ORIGIN:
       ADDRESS_HEADER:
       XFF_DEPTH:
       OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}

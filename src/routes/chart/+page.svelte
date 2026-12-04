@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { trackPageView } from '$lib/analytics/siteViews';
-	import { browserAnalyticsOptedOut, randomHex } from '$lib/analytics/preferences';
-	import { startHourlyRefresh } from '$lib/hourlyRefresh';
+	import { trackPageView } from '#lib/analytics/siteViews.ts';
+	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
+	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 	import { onMount } from 'svelte';
-	import ChartControls from '$lib/chart/ChartControls.svelte';
-	import DrawingDataModal from '$lib/chart/DrawingDataModal.svelte';
-	import PriceChart from '$lib/chart/PriceChart.svelte';
-	import { buildChartSeries } from '$lib/chart/candles';
-	import { createTimeZoneOptions } from '$lib/chart/constants';
+	import ChartControls from '#lib/chart/ChartControls.svelte';
+	import DrawingDataModal from '#lib/chart/DrawingDataModal.svelte';
+	import PriceChart from '#lib/chart/PriceChart.svelte';
+	import { buildChartSeries } from '#lib/chart/candles.ts';
+	import { createTimeZoneOptions } from '#lib/chart/constants.ts';
 	import {
 		getQuoteOptionsFromPairs,
 		syncPairSelectionState
-	} from '$lib/chart/pairs';
+	} from '#lib/chart/pairs.ts';
 	import {
 		hydrateIndicatorConfigs,
 		loadPairDrawings,
@@ -24,11 +24,11 @@
 		savePairMarketIndicators,
 		togglePairBookmarkList,
 		writePairBookmarks
-	} from '$lib/chart/persistence';
-	import { defaultBarSizeHours, rangeHours, type RangeValue } from '$lib/chart/ranges';
-	import { parseRealm, type Realm } from '$lib/common/realm';
-	import { MAX_SERIES_SPAN_SECONDS } from '$lib/common/seriesLimits';
-	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '$lib/chart/seriesLoad';
+	} from '#lib/chart/persistence.ts';
+	import { defaultBarSizeHours, rangeHours, type RangeValue } from '#lib/chart/ranges.ts';
+	import { parseRealm, type Realm } from '#lib/common/realm.ts';
+	import { MAX_SERIES_SPAN_SECONDS } from '#lib/common/seriesLimits.ts';
+	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '#lib/chart/seriesLoad.ts';
 	import type {
 		ChartMode,
 		CurrencyOption,
@@ -40,7 +40,7 @@
 		MarketPairOption,
 		OptionsResult,
 		PairBookmark
-	} from '$lib/chart/types';
+	} from '#lib/chart/types.ts';
 
 	let chartView: PriceChart | undefined = $state();
 	const loader = new SeriesLoader();

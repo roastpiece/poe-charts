@@ -1,9 +1,8 @@
-import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '$lib/common/db/leagues';
-import { listMarkets } from '$lib/common/db/series';
-import { parseRealm, type Realm } from '$lib/common/realm';
-import { itemKey, itemLabel, loadItemNames } from '$lib/items';
-import { remember } from '$lib/responseCache';
-import { json } from '@sveltejs/kit';
+import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
+import { listMarkets } from '#lib/common/db/series.ts';
+import { parseRealm, type Realm } from '#lib/common/realm.ts';
+import { itemKey, itemLabel, loadItemNames } from '#lib/items.ts';
+import { remember } from '#lib/responseCache.ts';
 import type { RequestHandler } from './$types';
 
 type MarketOption = {
@@ -111,13 +110,13 @@ export const GET: RequestHandler = async ({ url }) => {
 			: pickDefaultLeague(activeLeagueSummaries(leagueSummaries));
 
 	if (!activeLeague) {
-		return json({ leagues: [], league: '', latest: null, marketFiles: [] });
+		return Response.json({ leagues: [], league: '', latest: null, marketFiles: [] });
 	}
 
 	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
 	const markets = await loadLeagueMarkets(realm, activeLeague, latest);
 
-	return json({
+	return Response.json({
 		realm,
 		leagues,
 		league: activeLeague,

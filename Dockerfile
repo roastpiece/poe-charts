@@ -9,6 +9,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 ARG GIT_SHA=
+ARG ORIGIN=
 ENV GIT_SHA=$GIT_SHA
 RUN pnpm build \
 	&& rm -rf build/client/markets build/client/cache build/client/base_items.json

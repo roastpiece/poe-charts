@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
-	import { REALM_LABELS, REALMS } from '$lib/common/realm';
-	import AnalyticsFooter from '$lib/analytics/AnalyticsFooter.svelte';
-	import { trackPageView } from '$lib/analytics/siteViews';
-	import AppVersion from '$lib/AppVersion.svelte';
-	import DataAsOf from '$lib/DataAsOf.svelte';
-	import { startHourlyRefresh } from '$lib/hourlyRefresh';
-	import Hint from '$lib/Hint.svelte';
-	import SiteHeading from '$lib/SiteHeading.svelte';
-	import Sparkline from '$lib/chart/Sparkline.svelte';
-	import SearchCombobox, { type ComboboxOption } from '$lib/chart/SearchCombobox.svelte';
-	import { deleteOverviewCache, overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
-	import type { OverviewPoint } from '$lib/overviewPage';
-	import { readOverviewScroll, saveOverviewScroll } from '$lib/overviewScroll';
+	import { REALM_LABELS, REALMS } from '#lib/common/realm.ts';
+	import AnalyticsFooter from '#lib/analytics/AnalyticsFooter.svelte';
+	import { trackPageView } from '#lib/analytics/siteViews.ts';
+	import AppVersion from '#lib/AppVersion.svelte';
+	import DataAsOf from '#lib/DataAsOf.svelte';
+	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
+	import Hint from '#lib/Hint.svelte';
+	import SiteHeading from '#lib/SiteHeading.svelte';
+	import Sparkline from '#lib/chart/Sparkline.svelte';
+	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
+	import { deleteOverviewCache, overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
+	import type { OverviewPoint } from '#lib/overviewPage.ts';
+	import { readOverviewScroll, saveOverviewScroll } from '#lib/overviewScroll.ts';
 	import { onMount, tick } from 'svelte';
 
 	let { data } = $props();
@@ -70,7 +70,7 @@
 	};
 
 	const hrefWithPage = (pageNumber: number): string => {
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		if (pageNumber <= 1) params.delete('page');
 		else params.set('page', String(pageNumber));
 		const query = params.toString();
@@ -99,11 +99,14 @@
 	};
 
 	beforeNavigate((navigation) => {
+		if (navigation.shallow && navigation.type === 'goto') return;
 		if (navigation.to?.url.pathname !== '/chart') return;
 		saveOverviewScroll(overviewHref(), scrollBody.scrollTop);
 	});
 
 	afterNavigate((navigation) => {
+		if (navigation.shallow && navigation.type === 'goto') return;
+
 		if (!navigation.from || navigation.from.url.pathname === '/chart') {
 			trackPageView(data.browserAnalyticsEnabled, { path: '/', realm: data.realm, league: data.league });
 		}
@@ -204,125 +207,125 @@
 					Loading
 				</p>
 			{/if}
-		{#if data.pairs.length === 0}
+			{#if data.pairs.length === 0}
 			<p class="empty">{data.item ? 'No pairs for this item.' : data.category ? 'No pairs in this category.' : 'No pairs.'}</p>
-		{:else}
-			<table>
-				<thead>
-					<tr>
-						<th class="rank">#</th>
-						<th class="pair">Pair</th>
-						<th class="change">24h</th>
-						<th class="volume">Base volume (24h)</th>
-						<th class="volume">Quote volume (24h)</th>
-						<th class="volume volume-divine">
-							<span class="volume-label">
-								Divine volume (24h)
-								<Hint
-									label="How divine volume is calculated"
-									text="Calculated from the base volume and the exchange rate."
-								/>
-							</span>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each data.pairs as pair (pair.href)}
+			{:else}
+				<table>
+					<thead>
 						<tr>
-							<td class="rank">{pair.rank}</td>
-							<td class="pair">
-								<a href={pair.href}>
-									{#if pair.baseIcon}
-										<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
-									{/if}
-									<span class="pair-name">{pair.label}</span>
-								</a>
-							</td>
-							<td class="change">
-								<span class="change-row">
-									{#if pair.changePercent != null}
-										<span class="spark-slot">
-											{#key `${pair.href}:${firstPricedPoint(pair.points)?.time}:${lastPricedPoint(pair.points)?.time}:${pair.points.filter((point) => point.value == null).length}:${pair.changePercent}`}
-												<Sparkline points={pair.points} up={pair.changePercent >= 0} />
-											{/key}
-										</span>
-										<span class="quote-price">{formatQuotePrice(lastPricedPoint(pair.points)?.value ?? 0)}</span>
-										<span class="quote-icon-slot">
-											{#if pair.quoteIcon}
-												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
-											{/if}
-										</span>
-									{/if}
-									<span
-										class="pct"
-										class:up={pair.changePercent != null && pair.changePercent >= 0}
-										class:down={pair.changePercent != null && pair.changePercent < 0}
-									>
-										{pair.changePercent == null ? '—' : `(${formatChange(pair.changePercent)})`}
-									</span>
+							<th class="rank">#</th>
+							<th class="pair">Pair</th>
+							<th class="change">24h</th>
+							<th class="volume">Base volume (24h)</th>
+							<th class="volume">Quote volume (24h)</th>
+							<th class="volume volume-divine">
+								<span class="volume-label">
+									Divine volume (24h)
+									<Hint
+										label="How divine volume is calculated"
+										text="Calculated from the base volume and the exchange rate."
+									/>
 								</span>
-							</td>
-							<td class="volume">
-								<span class="volume-value">
-									<span>{volumeFormat.format(pair.baseVolume)}</span>
-									<span class="volume-icon-slot">
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each data.pairs as pair (pair.href)}
+							<tr>
+								<td class="rank">{pair.rank}</td>
+								<td class="pair">
+									<a href={pair.href}>
 										{#if pair.baseIcon}
 											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
 										{/if}
+										<span class="pair-name">{pair.label}</span>
+									</a>
+								</td>
+								<td class="change">
+									<span class="change-row">
+										{#if pair.changePercent != null}
+											<span class="spark-slot">
+												{#key `${pair.href}:${firstPricedPoint(pair.points)?.time}:${lastPricedPoint(pair.points)?.time}:${pair.points.filter((point) => point.value == null).length}:${pair.changePercent}`}
+													<Sparkline points={pair.points} up={pair.changePercent >= 0} />
+												{/key}
+											</span>
+										<span class="quote-price">{formatQuotePrice(lastPricedPoint(pair.points)?.value ?? 0)}</span>
+											<span class="quote-icon-slot">
+												{#if pair.quoteIcon}
+												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
+												{/if}
+											</span>
+										{/if}
+										<span
+											class="pct"
+											class:up={pair.changePercent != null && pair.changePercent >= 0}
+											class:down={pair.changePercent != null && pair.changePercent < 0}
+										>
+											{pair.changePercent == null ? '—' : `(${formatChange(pair.changePercent)})`}
+										</span>
 									</span>
-								</span>
-							</td>
-							<td class="volume">
-								<span class="volume-value">
-									<span>{volumeFormat.format(pair.quoteVolume)}</span>
-									<span class="volume-icon-slot">
-										{#if pair.quoteIcon}
+								</td>
+								<td class="volume">
+									<span class="volume-value">
+										<span>{volumeFormat.format(pair.baseVolume)}</span>
+										<span class="volume-icon-slot">
+											{#if pair.baseIcon}
+											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
+											{/if}
+										</span>
+									</span>
+								</td>
+								<td class="volume">
+									<span class="volume-value">
+										<span>{volumeFormat.format(pair.quoteVolume)}</span>
+										<span class="volume-icon-slot">
+											{#if pair.quoteIcon}
 											<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
-										{/if}
+											{/if}
+										</span>
 									</span>
-								</span>
-							</td>
-							<td class="volume volume-divine">
-								<span class="volume-value">
+								</td>
+								<td class="volume volume-divine">
+									<span class="volume-value">
 									<span>{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}</span>
-									<span class="volume-icon-slot">
-										{#if data.divineIcon}
+										<span class="volume-icon-slot">
+											{#if data.divineIcon}
 											<img class="item-icon" src={data.divineIcon} alt="" title="Divine Orb" width={26} height={26} />
-										{/if}
+											{/if}
+										</span>
 									</span>
-								</span>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-		{#if data.total > 0}
-			<nav class="pager" aria-label="Pages">
-				<p>{rangeStart}–{rangeEnd} of {data.total}</p>
-				{#if pageCount > 1}
-					{#if data.page > 1}
-						<a href={hrefWithPage(1)}>First</a>
-						<a href={hrefWithPage(data.page - 1)}>Previous</a>
-					{:else}
-						<span class="pager-disabled">First</span>
-						<span class="pager-disabled">Previous</span>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+			{#if data.total > 0}
+				<nav class="pager" aria-label="Pages">
+					<p>{rangeStart}–{rangeEnd} of {data.total}</p>
+					{#if pageCount > 1}
+						{#if data.page > 1}
+							<a href={hrefWithPage(1)}>First</a>
+							<a href={hrefWithPage(data.page - 1)}>Previous</a>
+						{:else}
+							<span class="pager-disabled">First</span>
+							<span class="pager-disabled">Previous</span>
+						{/if}
+						<span>Page {data.page} of {pageCount}</span>
+						{#if data.page < pageCount}
+							<a href={hrefWithPage(data.page + 1)}>Next</a>
+							<a href={hrefWithPage(pageCount)}>Last</a>
+						{:else}
+							<span class="pager-disabled">Last</span>
+							<span class="pager-disabled">Next</span>
+						{/if}
 					{/if}
-					<span>Page {data.page} of {pageCount}</span>
-					{#if data.page < pageCount}
-						<a href={hrefWithPage(data.page + 1)}>Next</a>
-						<a href={hrefWithPage(pageCount)}>Last</a>
-					{:else}
-						<span class="pager-disabled">Last</span>
-						<span class="pager-disabled">Next</span>
-					{/if}
-				{/if}
-			</nav>
-		{/if}
-		{#if data.browserAnalyticsEnabled || data.serverAnalyticsEnabled}
+				</nav>
+			{/if}
+			{#if data.browserAnalyticsEnabled || data.serverAnalyticsEnabled}
 			<AnalyticsFooter browserEnabled={data.browserAnalyticsEnabled} serverEnabled={data.serverAnalyticsEnabled} />
-		{/if}
-		<AppVersion />
+			{/if}
+			<AppVersion />
 		</div>
 	</section>
 </main>
@@ -482,8 +485,8 @@
 		flex-direction: column;
 	}
 
-	.results[aria-busy='true'] table,
-	.results[aria-busy='true'] .empty {
+	.results[aria-busy="true"] table,
+	.results[aria-busy="true"] .empty {
 		opacity: 0.35;
 	}
 

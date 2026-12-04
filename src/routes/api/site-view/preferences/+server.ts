@@ -1,5 +1,5 @@
-import { OPT_OUT_COOKIE } from '$lib/analytics/preferences';
-import { clearVisitorId } from '$lib/analytics/visitorCookie.server';
+import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
+import { clearVisitorId } from '#lib/analytics/visitorCookie.server.ts';
 import type { RequestHandler } from './$types';
 
 const reply = (status: number) => new Response(null, { status, headers: { 'cache-control': 'no-store' } });

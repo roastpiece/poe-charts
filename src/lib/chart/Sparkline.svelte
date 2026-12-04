@@ -7,7 +7,7 @@
 		type UTCTimestamp
 	} from 'lightweight-charts';
 	import { onMount } from 'svelte';
-	import Hint from '$lib/Hint.svelte';
+	import Hint from '#lib/Hint.svelte';
 
 	/** Full spark height represents at least this fraction of the price level. */
 	const SPARKLINE_MIN_SPAN = 0.1;

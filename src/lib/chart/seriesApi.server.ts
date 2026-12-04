@@ -1,7 +1,6 @@
-import { json } from '@sveltejs/kit';
-import { getMarketSeries } from '$lib/common/db/series';
-import { parseRealm } from '$lib/common/realm';
-import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '$lib/common/seriesLimits';
+import { getMarketSeries } from '#lib/common/db/series.ts';
+import { parseRealm } from '#lib/common/realm.ts';
+import { MAX_SERIES_SPAN_SECONDS, MAX_SERIES_TICKS } from '#lib/common/seriesLimits.ts';
 
 const DEFAULT_HOURS = 24;
 const MAX_HOURS = 24 * 30;
@@ -33,18 +32,18 @@ export const readSeries = async (url: URL) => {
 	const start = parseIntParam(url.searchParams.get('start') ?? url.searchParams.get('from'), startByHours);
 
 	if (start > end) {
-		return json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });
+		return Response.json({ error: 'Invalid timeframe: `start` must be less than or equal to `end`.' }, { status: 400 });
 	}
 	if (end - start > MAX_SERIES_SPAN_SECONDS) {
-		return json({ error: 'Range cannot be longer than 90 days.' }, { status: 400 });
+		return Response.json({ error: 'Range cannot be longer than 90 days.' }, { status: 400 });
 	}
 
 	const read = await getMarketSeries(realm, league, marketFileName, start, end);
 	if (!read.ok) {
 		if (read.reason === 'too_dense') {
-			return json({ error: `Range has more than ${MAX_SERIES_TICKS} ticks.` }, { status: 400 });
+			return Response.json({ error: `Range has more than ${MAX_SERIES_TICKS} ticks.` }, { status: 400 });
 		}
-		return json(
+		return Response.json(
 			{
 				error: 'Market data file not found for the provided league and market pair.'
 			},

@@ -8,8 +8,8 @@ import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import { metricsEndpoint, telemetryEnabled, traceEndpoint } from '$lib/analytics/metricsConfig.server';
-import { appVersion } from '$lib/version';
+import { metricsEndpoint, telemetryEnabled, traceEndpoint } from '#lib/analytics/metricsConfig.server.ts';
+import { appVersion } from '#lib/version.ts';
 
 class ServerTraceContextPropagator extends W3CTraceContextPropagator {
 	extract(context: Context, carrier: unknown, getter: TextMapGetter): Context {

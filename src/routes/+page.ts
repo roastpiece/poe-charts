@@ -1,6 +1,6 @@
-import { browser } from '$app/environment';
-import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '$lib/overviewClientCache';
-import type { OverviewPageData } from '$lib/overviewPage';
+import { browser } from '$app/env';
+import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
+import type { OverviewPageData } from '#lib/overviewPage.ts';
 import { error } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
@@ -17,7 +17,7 @@ export const load: PageLoad = async ({ url, fetch, setHeaders, depends }) => {
 	const response = await fetch(`/api/overview${url.search}`, { cache: 'no-cache' });
 	if (!response.ok) error(response.status, 'Failed to load overview');
 
-	const data = (await response.json()) as OverviewPageData;
+	const data = await response.json() as OverviewPageData;
 	if (browser) writeOverviewCache(key, data);
 	return data;
 };
