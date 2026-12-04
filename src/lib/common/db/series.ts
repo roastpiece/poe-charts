@@ -73,7 +73,7 @@ export const getMarketSeries = async (
 		        high_stock_base, high_stock_quote,
 		        low_stock_base, low_stock_quote
 		 FROM market_ticks
-		 WHERE market_id = $1 AND ts BETWEEN $2 AND $3
+		 WHERE market_id = $1 AND ts BETWEEN $2::bigint AND $3::bigint
 		 ORDER BY ts
 		 LIMIT $4`,
 		[row.id, start, end, MAX_SERIES_TICKS + 1]

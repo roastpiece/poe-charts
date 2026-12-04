@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { getMarketOptions } from '#lib/chart/market.remote.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
@@ -38,7 +39,6 @@
 		LeagueOption,
 		MarketIndicatorConfig,
 		MarketPairOption,
-		OptionsResult,
 		PairBookmark
 	} from '#lib/chart/types.ts';
 
@@ -426,7 +426,10 @@
 
 	const loadDataForSelectedPair = async (selectingPair = true) => {
 		let initialSelection: ChartSelection | undefined;
-		if (selectingPair && marketFile && (selection?.base !== baseCurrencyKey || selection.quote !== quoteCurrencyKey)) {
+		if (selectingPair && marketFile && (
+			selection?.base !== baseCurrencyKey || selection.quote !== quoteCurrencyKey ||
+			selection.realm !== realm || selection.league !== league
+		)) {
 			initialSelection = selection = { base: baseCurrencyKey, quote: quoteCurrencyKey, realm, league, loaded: false };
 		}
 		const hasLoadedPairContext = Boolean(loadedPairLeague && loadedPairBaseCurrency && loadedPairQuoteCurrency);
@@ -517,63 +520,45 @@
 		}
 	};
 
-	const requestOptions = (nextLeague?: string, cache?: RequestCache) => {
-		const params = new URLSearchParams({ realm });
-		if (nextLeague) params.set('league', nextLeague);
-		return fetch(`/api/market-options?${params}`, { cache });
-	};
+	let optionsRequestVersion = 0;
 
 	const loadOptions = async (nextLeague?: string) => {
+		const version = ++optionsRequestVersion;
 		loadingOptions = true;
 		optionError = '';
 
-		const response = await requestOptions(nextLeague);
-		const payload = (await response.json()) as OptionsResult;
+		try {
+			const query = getMarketOptions({ realm, league: nextLeague || undefined });
+			if (query.ready || query.error) await query.refresh();
+			const payload = await query;
+			if (version !== optionsRequestVersion) return false;
 
-		if (!response.ok) {
-			optionError = payload.error ?? 'Failed to load market options.';
-			loadingOptions = false;
+			leagueOptions = payload.leagues;
+			league = payload.league;
+			leagueInput = league;
+			leagueLatest = payload.latest;
+			marketPairs = payload.marketPairs;
+
+			syncPairSelection();
+			return true;
+		} catch {
+			if (version === optionsRequestVersion) optionError = 'Failed to load market options.';
 			return false;
+		} finally {
+			if (version === optionsRequestVersion) loadingOptions = false;
 		}
-
-		leagueOptions = payload.leagues;
-		league = payload.league;
-		leagueInput = league;
-		leagueLatest = typeof payload.latest === 'number' ? payload.latest : null;
-		marketPairs = payload.marketPairs ?? [];
-		if (marketPairs.length === 0) {
-			marketPairs = payload.marketFiles
-				.map((entry) => {
-					const separatorIndex = entry.indexOf('-');
-					if (separatorIndex <= 0 || separatorIndex >= entry.length - 1) return null;
-					const left = entry.slice(0, separatorIndex);
-					const right = entry.slice(separatorIndex + 1);
-					return {
-						value: entry,
-						label: entry,
-						base: { key: left, path: left.replaceAll('_', '/'), label: left },
-						quote: { key: right, path: right.replaceAll('_', '/'), label: right }
-					};
-				})
-				.filter((entry): entry is MarketPairOption => entry !== null);
-		}
-
-		syncPairSelection();
-		loadingOptions = false;
-		return true;
 	};
 
 	const refreshMarketData = async () => {
 		if (loadingOptions || !league) return;
 		const version = loader.requestVersion;
-		const response = await requestOptions(league, 'no-cache');
-		if (!response.ok) return;
-
-		const payload = (await response.json()) as OptionsResult;
+		const query = getMarketOptions({ realm, league });
+		await query.refresh();
+		const payload = await query;
 		if (version !== loader.requestVersion || payload.league !== league) return;
 
 		leagueOptions = payload.leagues;
-		const latest = typeof payload.latest === 'number' ? payload.latest : null;
+		const latest = payload.latest;
 		if (latest === leagueLatest && loader.entries.size > 0) return;
 
 		const previousLatest = leagueLatest;
@@ -597,7 +582,10 @@
 		error = '';
 		loader.bump();
 		resetLoadedData();
-		const loaded = await loadOptions(league || undefined);
+		const options = loadOptions(league || undefined);
+		const version = optionsRequestVersion;
+		const loaded = await options;
+		if (version !== optionsRequestVersion) return;
 		if (!loaded) {
 			loading = false;
 			return;
@@ -615,7 +603,10 @@
 		error = '';
 		loader.bump();
 		resetLoadedData();
-		const loaded = await loadOptions(league);
+		const options = loadOptions(league);
+		const version = optionsRequestVersion;
+		const loaded = await options;
+		if (version !== optionsRequestVersion) return;
 		if (!loaded) {
 			loading = false;
 			return;
@@ -646,7 +637,10 @@
 
 		void (async () => {
 			loading = true;
-			const loaded = await loadOptions(league || undefined);
+			const options = loadOptions(league || undefined);
+			const version = optionsRequestVersion;
+			const loaded = await options;
+			if (version !== optionsRequestVersion) return;
 			if (!loaded || !marketFile) {
 				loading = false;
 				return;
@@ -661,6 +655,7 @@
 
 		return () => {
 			stopHourlyRefresh();
+			optionsRequestVersion++;
 			loader.bump();
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);

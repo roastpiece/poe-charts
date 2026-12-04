@@ -2,7 +2,7 @@
 
 Path of Exile currency-exchange viewer.
 
-`/` lists the top 50 pairs for a league and category: 24h volume, change, and a sparkline. `/chart` is a [lightweight-charts](https://tradingview.github.io/lightweight-charts/) view with candles, indicators, and drawings, loaded from `/api/market-series` and `/api/market-options`.
+`/` lists the top 50 pairs for a league and category: 24h volume, change, and a sparkline. `/chart` is a [lightweight-charts](https://tradingview.github.io/lightweight-charts/) view with candles, indicators, and drawings, loaded through SvelteKit remote functions.
 
 Series are stored in Postgres. The downloader reads the public currency-exchange feed at `https://web.poecdn.com/api/currency-exchange/`.
 
@@ -146,10 +146,9 @@ environment. An unset or empty `OTEL_ENDPOINT` disables tracing export.
 
 The app exports two OpenTelemetry counters over OTLP/HTTP protobuf.
 
-- `poe_charts.chart.views` counts requests to `/api/market-series/initial`
-  that return market data, with `realm`, `league`, `base`, and `quote` attributes.
+- `poe_charts.chart.views` counts initial chart commands that return market data, with `realm`, `league`, `base`, and `quote` attributes.
   The pair attributes use the display names from the selected realm's item catalog.
-- `poe_charts.overview.views` counts successful requests to `/api/overview`
+- `poe_charts.overview.views` counts successful overview queries
   with `realm` and `league` attributes.
 
 Views served entirely from the browser cache produce no OTel view count.

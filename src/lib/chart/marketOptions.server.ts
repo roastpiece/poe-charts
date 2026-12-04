@@ -1,27 +1,9 @@
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
 import { listMarkets } from '#lib/common/db/series.ts';
-import { parseRealm, type Realm } from '#lib/common/realm.ts';
+import type { Realm } from '#lib/common/realm.ts';
 import { itemKey, itemLabel, loadItemNames } from '#lib/items.ts';
 import { remember } from '#lib/responseCache.ts';
-import type { RequestHandler } from './$types';
-
-type MarketOption = {
-	value: string;
-	label: string;
-};
-
-type CurrencyOption = {
-	key: string;
-	path: string;
-	label: string;
-};
-
-type MarketPairOption = {
-	value: string;
-	label: string;
-	base: CurrencyOption;
-	quote: CurrencyOption;
-};
+import type { MarketOptions, MarketPairOption } from './types';
 
 let emptyNames: Map<string, string> | null = null;
 
@@ -67,35 +49,19 @@ const toMarketPairOption = (
 	};
 };
 
-const toMarketOption = (pair: MarketPairOption): MarketOption => ({
-	value: pair.value,
-	label: pair.label
-});
+const leagueMarketCache = new Map<string, Promise<MarketPairOption[]>>();
 
-type LeagueMarketOptions = {
-	marketFiles: string[];
-	marketOptions: MarketOption[];
-	marketPairs: MarketPairOption[];
-};
-
-const leagueMarketCache = new Map<string, Promise<LeagueMarketOptions>>();
-
-const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null): Promise<LeagueMarketOptions> =>
+const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null): Promise<MarketPairOption[]> =>
 	remember(leagueMarketCache, `${realm}\0${league}\0${latestTs ?? ''}`, async () => {
 		const markets = await listMarkets(realm, league);
 		const names = await getBaseItemsByPathLower(realm);
 		const pairs = markets.map((market) =>
 			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names, realm)
 		);
-		return {
-			marketFiles: markets.map((market) => market.fileKey),
-			marketOptions: pairs.map(toMarketOption),
-			marketPairs: pairs.toSorted((a, b) => a.label.localeCompare(b.label))
-		};
+		return pairs.toSorted((a, b) => a.label.localeCompare(b.label));
 	});
 
-export const GET: RequestHandler = async ({ url }) => {
-	const realm = parseRealm(url.searchParams.get('realm'));
+export const loadMarketOptions = async ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
 	const leagueSummaries = await listLeagues(realm);
 	const leagues = leagueSummaries.map((entry) => ({
 		name: entry.league,
@@ -103,26 +69,22 @@ export const GET: RequestHandler = async ({ url }) => {
 		traded: entry.traded
 	}));
 
-	const requestedLeague = url.searchParams.get('league');
 	const activeLeague =
 		requestedLeague && leagues.some((entry) => entry.name === requestedLeague)
 			? requestedLeague
 			: pickDefaultLeague(activeLeagueSummaries(leagueSummaries));
 
 	if (!activeLeague) {
-		return Response.json({ leagues: [], league: '', latest: null, marketFiles: [] });
+		return { leagues: [], league: '', latest: null, marketPairs: [] };
 	}
 
 	const latest = leagueSummaries.find((entry) => entry.league === activeLeague)?.latestTs ?? null;
-	const markets = await loadLeagueMarkets(realm, activeLeague, latest);
+	const marketPairs = await loadLeagueMarkets(realm, activeLeague, latest);
 
-	return Response.json({
-		realm,
+	return {
 		leagues,
 		league: activeLeague,
 		latest,
-		marketFiles: markets.marketFiles,
-		marketOptions: markets.marketOptions,
-		marketPairs: markets.marketPairs
-	});
+		marketPairs
+	};
 };

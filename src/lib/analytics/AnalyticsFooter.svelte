@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browserAnalyticsOptedOut, setBrowserAnalyticsOptOut } from './preferences';
+	import { browserAnalyticsOptedOut } from './preferences';
+	import { setAnalyticsOptOut } from './preferences.remote';
 
 	let { browserEnabled, serverEnabled }: { browserEnabled: boolean; serverEnabled: boolean } = $props();
 	let optedOut = $state(false);
@@ -26,7 +27,7 @@
 		preferenceError = false;
 		try {
 			const next = !browserAnalyticsOptedOut();
-			await setBrowserAnalyticsOptOut(next);
+			await setAnalyticsOptOut(next);
 			syncPreference();
 			if (optedOut === next) channel?.postMessage(null);
 			else preferenceError = true;

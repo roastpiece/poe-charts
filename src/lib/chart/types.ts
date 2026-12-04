@@ -1,3 +1,4 @@
+import type { Realm } from '#lib/common/realm.ts';
 import type { UTCTimestamp } from 'lightweight-charts';
 import type { MarketSeriesEntry, MarketValues } from '#lib/common/interfaces.ts';
 
@@ -91,17 +92,15 @@ export type SourceBar = {
 	volume: number;
 };
 
-export type ApiResult = {
+export type MarketSeries = {
+	realm: Realm;
+	league: string;
 	marketId: string;
 	marketFile: string;
 	marketPair: [string, string];
 	start: number;
 	end: number;
-	from?: number;
-	to?: number;
-	hours: number;
 	data: MarketSeriesEntry[];
-	error?: string;
 };
 
 export type LeagueOption = {
@@ -110,18 +109,11 @@ export type LeagueOption = {
 	traded: boolean;
 };
 
-export type OptionsResult = {
+export type MarketOptions = {
 	leagues: LeagueOption[];
 	league: string;
-	latest?: number | null;
-	marketPairs?: Array<{
-		value: string;
-		label: string;
-		base: { key: string; path: string; label: string };
-		quote: { key: string; path: string; label: string };
-	}>;
-	marketFiles: string[];
-	error?: string;
+	latest: number | null;
+	marketPairs: MarketPairOption[];
 };
 
 export type CurrencyOption = {

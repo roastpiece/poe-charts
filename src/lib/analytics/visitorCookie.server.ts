@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Cookies } from '@sveltejs/kit';
-import { SITE_VIEW_ENDPOINT } from './preferences';
+import { SITE_VIEW_ENDPOINT } from './preferences.ts';
 
 const VISITOR_COOKIE = 'poe_view_id';
 const VISITOR_ID = /^[a-f0-9]{16}$/;
@@ -22,7 +22,6 @@ export function readOrCreateVisitorId(cookies: Cookies, secure: boolean): string
 }
 
 export function clearVisitorId(cookies: Cookies, secure: boolean): void {
-	if (cookies.get(VISITOR_COOKIE) !== undefined) {
-		cookies.delete(VISITOR_COOKIE, { path: SITE_VIEW_ENDPOINT, secure });
-	}
+	// A request outside the tracker path does not carry the visitor cookie.
+	cookies.delete(VISITOR_COOKIE, { path: SITE_VIEW_ENDPOINT, secure });
 }

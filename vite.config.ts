@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => ({
 				}
 			},
 			adapter: adapter(),
+			experimental: { remoteFunctions: true },
 			paths: { origin: loadEnv(mode, import.meta.dirname, 'ORIGIN').ORIGIN?.trim() || undefined },
 			tracing: { server: true }
 		})

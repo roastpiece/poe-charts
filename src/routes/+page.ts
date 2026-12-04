@@ -1,23 +1,28 @@
 import { browser } from '$app/env';
+import { getOverview } from '#lib/overview.remote.ts';
 import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
-import type { OverviewPageData } from '#lib/overviewPage.ts';
-import { error } from '@sveltejs/kit';
+import { readOverviewInput } from '#lib/overviewPage.ts';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ url, fetch, setHeaders, depends }) => {
+// The first browser load can consume the query result serialized by SSR.
+let loadedInBrowser = false;
+
+export const load: PageLoad = async ({ url, setHeaders, depends }) => {
 	depends('market:overview');
 	if (!browser) setHeaders({ 'cache-control': 'private, max-age=60' });
 
-	const key = overviewCacheKey(url);
+	const input = readOverviewInput(url);
+	const key = overviewCacheKey(input);
+	const previouslyLoaded = loadedInBrowser;
 	if (browser) {
+		loadedInBrowser = true;
 		const cached = readOverviewCache(key);
-		if (cached && 'latestTs' in cached && 'divineIcon' in cached && 'items' in cached && 'total' in cached) return cached;
+		if (cached) return cached;
 	}
 
-	const response = await fetch(`/api/overview${url.search}`, { cache: 'no-cache' });
-	if (!response.ok) error(response.status, 'Failed to load overview');
-
-	const data = await response.json() as OverviewPageData;
-	if (browser) writeOverviewCache(key, data);
-	return data;
+	const query = getOverview(input);
+	if (previouslyLoaded && (query.ready || query.error)) await query.refresh();
+	const overview = await query;
+	if (browser) writeOverviewCache(key, overview);
+	return overview;
 };

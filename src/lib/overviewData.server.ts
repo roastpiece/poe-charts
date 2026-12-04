@@ -9,7 +9,7 @@ import {
 } from '#lib/common/db/overview.ts';
 import { parseRealm, type Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '#lib/items.ts';
-import type { OverviewItemOption, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
+import type { OverviewInput, OverviewItemOption, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
 import { remember } from '#lib/responseCache.ts';
 
 const pairCache = new Map<string, Promise<{ pairs: OverviewPairRow[]; total: number; page: number }>>();
@@ -82,16 +82,16 @@ const buildPairs = async (
 	};
 };
 
-export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
-	const realm = parseRealm(url.searchParams.get('realm'));
+export const loadOverview = async (input: OverviewInput): Promise<OverviewPageData> => {
+	const realm = parseRealm(input.realm);
 	const leagueSummaries = activeLeagueSummaries(await listLeagues(realm));
 	const leagues = leagueSummaries.map((entry) => entry.league);
-	const requestedLeague = url.searchParams.get('league');
+	const requestedLeague = input.league;
 	const league =
 		requestedLeague && leagues.includes(requestedLeague) ? requestedLeague : pickDefaultLeague(leagueSummaries);
 
 	const categories = league ? await listCategories(realm, league) : [];
-	const requestedCategory = url.searchParams.get('category');
+	const requestedCategory = input.category;
 	const category =
 		requestedCategory == null
 			? categories.includes('Currency')
@@ -101,7 +101,7 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 				? requestedCategory
 				: '';
 
-	const requestedSort = url.searchParams.get('sort');
+	const requestedSort = input.sort;
 	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'quote' ? requestedSort : 'divine';
 	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
 
@@ -117,9 +117,9 @@ export const loadOverview = async (url: URL): Promise<OverviewPageData> => {
 		loadItemsByPath(realm)
 	]);
 
-	const requestedItem = url.searchParams.get('item') ?? '';
+	const requestedItem = input.item ?? '';
 	const item = items.some((entry) => entry.id === requestedItem) ? requestedItem : '';
-	const requestedPage = overviewPage(url.searchParams.get('page'));
+	const requestedPage = overviewPage(input.page);
 	const built =
 		league && endTs != null
 			? await remember(

@@ -1,3 +1,5 @@
+import * as v from 'valibot';
+
 export type OverviewPoint = {
 	time: number;
 	/** Missing when this bucket has no price. The chart treats that as a gap. */
@@ -44,3 +46,23 @@ export type OverviewPageData = {
 	divineIcon: string | null;
 	pairs: OverviewPairRow[];
 };
+
+export const overviewInputSchema = v.object({
+	realm: v.nullable(v.string()),
+	league: v.nullable(v.string()),
+	category: v.nullable(v.string()),
+	sort: v.nullable(v.string()),
+	item: v.nullable(v.string()),
+	page: v.nullable(v.string())
+});
+
+export type OverviewInput = v.InferOutput<typeof overviewInputSchema>;
+
+export const readOverviewInput = ({ searchParams }: { searchParams: Pick<URLSearchParams, 'get'> }): OverviewInput => ({
+	realm: searchParams.get('realm'),
+	league: searchParams.get('league'),
+	category: searchParams.get('category'),
+	sort: searchParams.get('sort'),
+	item: searchParams.get('item'),
+	page: searchParams.get('page')
+});

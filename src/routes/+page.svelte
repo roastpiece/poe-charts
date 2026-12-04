@@ -11,8 +11,9 @@
 	import SiteHeading from '#lib/SiteHeading.svelte';
 	import Sparkline from '#lib/chart/Sparkline.svelte';
 	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
-	import { deleteOverviewCache, overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
-	import type { OverviewPoint } from '#lib/overviewPage.ts';
+	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
+	import { readOverviewInput, type OverviewPoint } from '#lib/overviewPage.ts';
+	import { getOverview } from '#lib/overview.remote.ts';
 	import { readOverviewScroll, saveOverviewScroll } from '#lib/overviewScroll.ts';
 	import { onMount, tick } from 'svelte';
 
@@ -42,14 +43,21 @@
 	const rangeStart = $derived(data.total === 0 ? 0 : (data.page - 1) * data.pageSize + 1);
 	const rangeEnd = $derived(Math.min(data.page * data.pageSize, data.total));
 
-	onMount(() => {
-		const key = overviewCacheKey(page.url);
-		if (!readOverviewCache(key)) writeOverviewCache(key, data);
-		return startHourlyRefresh(() => {
-			deleteOverviewCache(overviewCacheKey(page.url));
-			void invalidate('market:overview');
-		});
-	});
+	const refreshOverview = async () => {
+		const input = readOverviewInput(page.url);
+		const key = overviewCacheKey(input);
+		const overview = getOverview(input);
+		await overview.refresh();
+		const refreshed = await overview;
+		writeOverviewCache(key, refreshed);
+		if (overviewCacheKey(readOverviewInput(page.url)) === key) {
+			await withOverviewRefreshResult(key, refreshed, () => invalidate('market:overview'));
+		}
+	};
+
+	onMount(() => startHourlyRefresh(() => {
+		void refreshOverview().catch(() => {});
+	}));
 
 	const loading = $derived(navigating.to != null);
 	const overviewHref = () => `${location.pathname}${location.search}`;

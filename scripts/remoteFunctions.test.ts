@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Cookies } from '@sveltejs/kit';
+import { safeParse } from 'valibot';
+import { clearVisitorId } from '../src/lib/analytics/visitorCookie.server.ts';
+import { cachedChartViewInput, initialMarketSeriesInput, marketSeriesInput, rangeError } from '../src/lib/chart/marketInput.ts';
+import { MAX_SERIES_SPAN_SECONDS } from '../src/lib/common/seriesLimits.ts';
+import { overviewCacheKey } from '../src/lib/overviewClientCache.ts';
+import { overviewInputSchema, readOverviewInput } from '../src/lib/overviewPage.ts';
+
+test('overview URL inputs distinguish the default category from all categories', () => {
+	const defaults = readOverviewInput(new URL('https://example.test/'));
+	const all = readOverviewInput(new URL('https://example.test/?category='));
+	const filtered = readOverviewInput(new URL('https://example.test/?realm=poe2&league=Hardcore+Standard&sort=base&item=Metadata%2FItem&page=2'));
+
+	assert.equal(defaults.category, null);
+	assert.equal(all.category, '');
+	assert.notEqual(overviewCacheKey(defaults), overviewCacheKey(all));
+	assert.deepEqual(filtered, {
+		realm: 'poe2', league: 'Hardcore Standard', category: null, sort: 'base', item: 'Metadata/Item', page: '2'
+	});
+	assert.ok(safeParse(overviewInputSchema, filtered).success);
+	assert.equal(safeParse(overviewInputSchema, { ...filtered, page: 2 }).success, false);
+});
+
+test('series require a supported realm and safe integer bounds', () => {
+	const range = { realm: 'pc', league: 'Standard', marketFile: 'base-quote', start: 100, end: 100 };
+	assert.ok(safeParse(marketSeriesInput, range).success);
+	for (const invalid of [
+		{ realm: 'unknown' }, { league: '' }, { marketFile: '' },
+		{ start: 1.5 }, { end: Infinity }, { end: Number.MAX_SAFE_INTEGER + 1 }
+	]) {
+		assert.equal(safeParse(marketSeriesInput, { ...range, ...invalid }).success, false);
+	}
+
+	assert.equal(rangeError(100, 100), undefined);
+	assert.equal(rangeError(100, 100 + MAX_SERIES_SPAN_SECONDS), undefined);
+	assert.match(rangeError(100, 99) ?? '', /Invalid timeframe/);
+	assert.match(rangeError(100, 101 + MAX_SERIES_SPAN_SECONDS) ?? '', /90 days/);
+});
+
+test('chart analytics accept only a valid retry key when one is required or supplied', () => {
+	const market = { realm: 'poe2', league: 'Standard', marketFile: 'base-quote' };
+	const range = { ...market, start: 100, end: 200 };
+	assert.ok(safeParse(initialMarketSeriesInput, range).success);
+	assert.equal(safeParse(initialMarketSeriesInput, { ...range, retryKey: 'bad' }).success, false);
+	assert.equal(safeParse(cachedChartViewInput, market).success, false);
+	assert.ok(safeParse(cachedChartViewInput, { ...market, retryKey: 'a'.repeat(32) }).success);
+	assert.equal(safeParse(cachedChartViewInput, { ...market, retryKey: 'A'.repeat(32) }).success, false);
+});
+
+test('visitor deletion targets the tracker path when the command receives no visitor cookie', () => {
+	const get = () => undefined;
+	const calls: Parameters<Cookies['delete']>[] = [];
+	const cookies = { get, delete: (...args: Parameters<Cookies['delete']>) => { calls.push(args); } };
+
+	clearVisitorId(cookies as Cookies, true);
+
+	assert.deepEqual(calls, [['poe_view_id', { path: '/api/site-view', secure: true }]]);
+});
