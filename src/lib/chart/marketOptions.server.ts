@@ -2,7 +2,7 @@ import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/comm
 import { listMarkets } from '#lib/common/db/series.ts';
 import type { Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath, type ItemDescription } from '#lib/items.ts';
-import { remember } from '#lib/responseCache.ts';
+import { cachedLeagueMarkets, cachedMarketOptions } from '#lib/serverCache.server.ts';
 import type { MarketOptions, MarketPairOption } from './types';
 
 let emptyNames: Map<string, string> | null = null;
@@ -52,10 +52,8 @@ const toMarketPairOption = (
 	};
 };
 
-const leagueMarketCache = new Map<string, Promise<MarketPairOption[]>>();
-
 const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null): Promise<MarketPairOption[]> =>
-	remember(leagueMarketCache, `${realm}\0${league}\0${latestTs ?? ''}`, async () => {
+	cachedLeagueMarkets(realm, league, latestTs, async () => {
 		const markets = await listMarkets(realm, league);
 		const [names, items] = await Promise.all([getBaseItemsByPathLower(realm), loadItemsByPath(realm)]);
 		const pairs = markets.map((market) =>
@@ -63,16 +61,6 @@ const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null
 		);
 		return pairs.toSorted((a, b) => a.label.localeCompare(b.label));
 	});
-
-const OPTIONS_TTL_MS = 60_000;
-const OPTIONS_CACHE_LIMIT = 200;
-
-type CachedMarketOptions = {
-	expiresAt: number;
-	value: Promise<MarketOptions>;
-};
-
-const optionsResultCache = new Map<string, CachedMarketOptions>();
 
 const loadMarketOptionsUncached = async ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
 	const leagueSummaries = await listLeagues(realm);
@@ -102,25 +90,5 @@ const loadMarketOptionsUncached = async ({ realm, league: requestedLeague }: { r
 	};
 };
 
-export const loadMarketOptions = ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
-	const key = `${realm}\0${requestedLeague ?? ''}`;
-	const now = Date.now();
-	const hit = optionsResultCache.get(key);
-	if (hit && hit.expiresAt > now) return hit.value;
-
-	const value = loadMarketOptionsUncached({ realm, league: requestedLeague }).then(
-		(result) => result,
-		(error: unknown) => {
-			if (optionsResultCache.get(key)?.value === value) optionsResultCache.delete(key);
-			throw error;
-		}
-	);
-	optionsResultCache.delete(key);
-	optionsResultCache.set(key, { expiresAt: now + OPTIONS_TTL_MS, value });
-	while (optionsResultCache.size > OPTIONS_CACHE_LIMIT) {
-		const oldest = optionsResultCache.keys().next().value;
-		if (oldest == null || oldest === key) break;
-		optionsResultCache.delete(oldest);
-	}
-	return value;
-};
+export const loadMarketOptions = ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> =>
+	cachedMarketOptions(realm, requestedLeague, () => loadMarketOptionsUncached({ realm, league: requestedLeague }));

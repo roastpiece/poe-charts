@@ -1,7 +1,16 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
 import { countOverview } from '#lib/analytics/counts.server.ts';
 import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
+import { warmServerCaches } from '#lib/serverCache.server.ts';
+
+export const init: ServerInit = async () => {
+	try {
+		await warmServerCaches();
+	} catch (error) {
+		console.error('Failed to warm server caches', error);
+	}
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);

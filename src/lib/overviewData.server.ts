@@ -10,11 +10,8 @@ import {
 import { DIVINE_ORB } from '#lib/common/marketQuote.ts';
 import { parseRealm, type Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '#lib/items.ts';
-import type { OverviewInput, OverviewItemOption, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
-import { remember } from '#lib/responseCache.ts';
-
-const pairCache = new Map<string, Promise<{ pairs: OverviewPairRow[]; total: number; page: number }>>();
-const itemCache = new Map<string, Promise<OverviewItemOption[]>>();
+import type { OverviewInput, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
+import { cachedOverviewItems, cachedOverviewPairs } from '#lib/serverCache.server.ts';
 
 const overviewPage = (value: string | null): number => {
 	const parsed = Number(value);
@@ -109,7 +106,7 @@ export const loadOverview = async (input: OverviewInput): Promise<OverviewPageDa
 
 	const [items, icons] = await Promise.all([
 		league && endTs != null
-			? remember(itemCache, `${realm}\0${league}\0${endTs}`, async () => {
+			? cachedOverviewItems(realm, league, endTs, async () => {
 					const [paths, names] = await Promise.all([listLeagueItems(realm, league), loadItemNames(realm)]);
 					return paths
 						.map((id) => ({ id, label: itemLabel(names, id, realm) }))
@@ -124,10 +121,8 @@ export const loadOverview = async (input: OverviewInput): Promise<OverviewPageDa
 	const requestedPage = overviewPage(input.page);
 	const built =
 		league && endTs != null
-			? await remember(
-					pairCache,
-					`${realm}\0${league}\0${category}\0${sort}\0${item}\0${requestedPage}\0${endTs}`,
-					() => buildPairs(realm, league, category, sort, item, requestedPage, endTs)
+			? await cachedOverviewPairs(realm, league, category, sort, item, requestedPage, endTs, () =>
+					buildPairs(realm, league, category, sort, item, requestedPage, endTs)
 				)
 			: { pairs: [], total: 0, page: 1 };
 
