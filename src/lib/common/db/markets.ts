@@ -26,6 +26,7 @@ export {
 	listLeagueItems,
 	listPairSparklines,
 	listTopPairsByCategory,
+	refreshLeaderboard,
 	type OverviewPairPage,
 	type OverviewSort,
 	type PairSparkline,

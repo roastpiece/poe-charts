@@ -2,7 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { MarketSeries } from '../src/lib/common/interfaces.ts';
 import { closePool, getPool } from '../src/lib/common/db/pool.ts';
-import { insertTicks, isPrivateLeague, setNextChangeId, tickFromMarket, upsertMarket } from '../src/lib/common/db/markets.ts';
+import {
+	insertTicks,
+	isPrivateLeague,
+	refreshLeaderboard,
+	setNextChangeId,
+	tickFromMarket,
+	upsertMarket
+} from '../src/lib/common/db/markets.ts';
 import type { Realm } from '../src/lib/common/realm.ts';
 
 const REALM: Realm = 'pc';
@@ -83,6 +90,7 @@ const importMarkets = async (): Promise<void> => {
 		await fs.readFile(path.join(CACHE_PATH, `${lastId.lastId}.json`), { encoding: 'utf8' })
 	) as { next_change_id: number };
 	await setNextChangeId(REALM, snapshot.next_change_id);
+	await refreshLeaderboard(REALM);
 
 	console.log(`Imported ${imported} markets. Skipped ${skipped}. Next change id: ${snapshot.next_change_id}.`);
 };

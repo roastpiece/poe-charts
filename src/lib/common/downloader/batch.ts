@@ -1,5 +1,6 @@
 import type { ExchangeResponse } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
+import { refreshLeaderboard } from '../db/overview.ts';
 import { getNextChangeId, saveExchangeBatch, type SyncTable } from '../db/markets.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';
 
@@ -43,7 +44,6 @@ async function fetchExchangePage(realm: Realm, id: number): Promise<ExchangeResp
 }
 
 export async function downloadBatchedData(options: BatchDownload): Promise<void> {
-	const { realm, state } = options;
 	const explicit = options.batchSize;
 	if (explicit != null && (!Number.isSafeInteger(explicit) || explicit < 1)) {
 		throw new Error('batch_size must be a positive integer');
@@ -55,6 +55,17 @@ export async function downloadBatchedData(options: BatchDownload): Promise<void>
 			throw new Error('start_id must be less than or equal to end_id');
 		}
 	}
+
+	try {
+		await downloadBatchedPages(options);
+	} finally {
+		await refreshLeaderboard(options.realm);
+	}
+}
+
+async function downloadBatchedPages(options: BatchDownload): Promise<void> {
+	const { realm, state } = options;
+	const explicit = options.batchSize;
 
 	const untilLive = options.endId == null;
 	const storedId = await getNextChangeId(realm, state);
