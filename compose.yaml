@@ -34,6 +34,7 @@ services:
       ADDRESS_HEADER:
       XFF_DEPTH:
       OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}
     depends_on:
       postgres:

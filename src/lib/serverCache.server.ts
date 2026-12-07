@@ -1,6 +1,9 @@
 import type { OverviewSort } from '#lib/common/db/overview.ts';
 import { REALMS, type Realm } from '#lib/common/realm.ts';
 import type { OverviewItemOption, OverviewPairRow } from '#lib/overviewPage.ts';
+import { createLogger } from '#lib/common/logger.ts';
+
+const log = createLogger('cache');
 
 const MAX_ENTRIES = 200;
 
@@ -84,7 +87,9 @@ export const warmServerCaches = async (): Promise<void> => {
 				item: null,
 				page: null
 			});
-			console.log(`${realm}: warmed caches (${overview.league || 'no league'}, ${Date.now() - started}ms)`);
+			log.info('cache.warmed', 'Warmed server caches', {
+				realm, league: overview.league || null, durationMs: Date.now() - started
+			});
 		})
 	);
 };

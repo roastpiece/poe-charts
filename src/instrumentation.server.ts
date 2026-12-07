@@ -10,6 +10,37 @@ import { NodeSDK } from '@opentelemetry/sdk-node';
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { metricsEndpoint, telemetryEnabled, traceEndpoint } from '#lib/analytics/metricsConfig.server.ts';
 import { appVersion } from '#lib/version.ts';
+import { createLogger, errorFields } from '#lib/common/logger.ts';
+
+const log = createLogger('telemetry');
+
+// The production Node adapter writes directly to the console after instrumentation loads.
+if (import.meta.env.PROD) {
+	const adapter = createLogger('runtime');
+	console.log = (message: unknown) => {
+		if (typeof message === 'string' && message.startsWith('Listening on ')) {
+			adapter.info('server.listening', 'Server listening', { address: message.slice('Listening on '.length) });
+		} else {
+			adapter.info('runtime.info', 'Runtime diagnostic');
+		}
+	};
+	console.info = console.log;
+	console.debug = () => adapter.debug('runtime.debug', 'Runtime debug diagnostic');
+	console.warn = (message: unknown) => {
+		if (typeof message === 'string' && message.startsWith('ORIGIN is ignored')) {
+			adapter.warn('server.origin_ignored', 'The configured SvelteKit origin takes precedence');
+		} else {
+			adapter.warn('runtime.warning', 'Runtime warning', message instanceof Error ? errorFields(message) : undefined);
+		}
+	};
+	console.error = (error: unknown) => {
+		if (typeof error === 'string' && error.startsWith('Could not determine request origin:')) {
+			adapter.error('server.invalid_request_origin', 'Could not determine request origin');
+		} else {
+			adapter.error('runtime.error', 'Runtime error', errorFields(error));
+		}
+	};
+}
 
 class ServerTraceContextPropagator extends W3CTraceContextPropagator {
 	extract(context: Context, carrier: unknown, getter: TextMapGetter): Context {
@@ -51,7 +82,7 @@ if (telemetryEnabled && (traceEndpoint || metricsEndpoint)) {
 
 	process.once('sveltekit:shutdown', () => {
 		void sdk.shutdown().catch((error: unknown) => {
-			console.error('Failed to shut down OpenTelemetry', error);
+			log.error('telemetry.shutdown_failed', 'Failed to shut down OpenTelemetry', errorFields(error));
 		});
 	});
 }

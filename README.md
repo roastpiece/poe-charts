@@ -131,6 +131,24 @@ header to Matomo. To use IPs for location reports while avoiding storage of
 full addresses, enable IP masking in Matomo under **Administration →
 Privacy → Anonymize data**.
 
+## Logging
+
+The application server and maintenance commands write one JSON object per line to
+stdout. Each record includes a UTC `timestamp`, `level`, `service`, `component`,
+`event`, and `message`, plus fields specific to the event. Records carry
+`traceId` and `spanId` when an OpenTelemetry span is active.
+Writes are asynchronous. If stdout stalls and the 1 MiB queue fills, the logger
+drops new records until there is space again, so serving requests can continue.
+
+Set `LOG_LEVEL` in the process environment to `debug`, `info`, `warn`, or
+`error`. The default is `info`, which also includes command reports such as
+migration status. Docker Compose passes `LOG_LEVEL` through to the app.
+
+HTTP access records cover 5xx responses and include the method, route template,
+status, and duration. Unexpected server errors can also produce an exception
+record, including when a remote function reports the failure inside its response.
+Request bodies, query strings, and headers are excluded.
+
 ## Server tracing
 
 Set `OTEL_ENDPOINT` in the built app's environment to enable OpenTelemetry tracing. Use the full

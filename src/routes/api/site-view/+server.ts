@@ -5,6 +5,9 @@ import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
 import { clearVisitorId, readOrCreateVisitorId } from '#lib/analytics/visitorCookie.server.ts';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { RequestHandler } from './$types';
+import { createLogger } from '#lib/common/logger.ts';
+
+const log = createLogger('matomo');
 
 const tracer = trace.getTracer('poe-charts');
 const MAX_BODY_BYTES = 4096;
@@ -92,13 +95,13 @@ async function forwardView(endpoint: URL, body: URLSearchParams, headers: Header
 			if (upstream.status !== 204) {
 				span.setAttribute('error.type', String(upstream.status));
 				span.setStatus({ code: SpanStatusCode.ERROR });
-				console.warn('Unexpected Matomo tracking response', upstream.status);
+				log.warn('matomo.unexpected_status', 'Unexpected Matomo tracking response', { status: upstream.status });
 			}
 		} catch (error) {
 			const errorType = upstreamErrorType(error);
 			span.setAttribute('error.type', errorType);
 			span.setStatus({ code: SpanStatusCode.ERROR });
-			console.warn('Matomo tracking request failed', errorType);
+			log.warn('matomo.request_failed', 'Matomo tracking request failed', { errorType });
 		} finally {
 			span.end();
 		}

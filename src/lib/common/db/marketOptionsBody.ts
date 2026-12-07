@@ -3,6 +3,9 @@ import type { Realm } from '../realm.ts';
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague, type LeagueSummary } from './leagues.ts';
 import { getPool } from './pool.ts';
 import { listMarkets } from './series.ts';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('database');
 
 type LeagueOption = {
 	name: string;
@@ -161,6 +164,8 @@ export const refreshMarketOptionBodies = async (realm: Realm): Promise<void> => 
 			} satisfies MarketOptions)
 		);
 		await storeBody(realm, entry.league, body);
-		console.log(`${realm}/${entry.league}: stored market options (${marketPairs.length} pairs, ${body.length} bytes)`);
+		log.info('market_options.stored', 'Stored market options', {
+			realm, league: entry.league, pairCount: marketPairs.length, bytes: body.length
+		});
 	}
 };

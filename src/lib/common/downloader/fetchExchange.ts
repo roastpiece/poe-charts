@@ -1,6 +1,9 @@
 import type { ExchangeResponse } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
 import { rateLimitWaitSeconds } from './rateLimit.ts';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('downloader');
 
 export const API_BASE = 'https://web.poecdn.com/api';
 
@@ -23,19 +26,15 @@ export type ExchangeFetch =
 
 export const fetchExchange = async (realm: Realm, id: number | null): Promise<ExchangeFetch> => {
 	const url = exchangeUrl(realm, id);
-	const loggedId = id ?? 0;
-
 	while (true) {
-		console.log(
-			`Fetching ${realm} id: ${loggedId} (${id == null ? 'first hour' : new Date(loggedId * 1000).toISOString()})`
-		);
+		log.info('exchange.fetch', 'Fetching exchange page', { realm, cursor: id });
 		const result = await fetch(url);
 		const wait = rateLimitWaitSeconds(result.headers, result.status);
 
 		if (!result.ok) {
 			if (result.status === 429) {
 				await result.body?.cancel();
-				console.log(`Rate Limited: waiting ${wait} seconds`);
+				log.warn('exchange.rate_limited', 'Exchange feed rate limit reached', { realm, cursor: id, status: 429, waitSeconds: wait });
 				await sleep(wait);
 				continue;
 			}

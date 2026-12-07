@@ -1,6 +1,9 @@
 import pcCatalog from '../../static/items.json' with { type: 'json' };
 import poe2Catalog from '../../static/items-poe2.json' with { type: 'json' };
 import type { Realm } from './common/realm.ts';
+import { createLogger } from './common/logger.ts';
+
+const log = createLogger('item_catalog');
 
 export type ItemDescription = {
 	name?: string;
@@ -39,7 +42,7 @@ const warnMissingItem = (realm: Realm, itemPath: string) => {
 	const key = `${realm}\0${itemPath.toLowerCase()}`;
 	if (warnedMissing.has(key)) return;
 	warnedMissing.add(key);
-	console.warn(`Item not found in ${realm} item catalog: ${itemPath}`);
+	log.warn('item.missing', 'Item missing from catalog', { realm, itemPath });
 };
 
 export const itemLabel = (names: Map<string, string>, itemPath: string, realm: Realm = 'pc'): string => {

@@ -11,6 +11,10 @@ import {
 	upsertMarket
 } from '../src/lib/common/db/markets.ts';
 import type { Realm } from '../src/lib/common/realm.ts';
+import { createLogger } from '../src/lib/common/logger.ts';
+import { runCommand } from './runCommand.ts';
+
+const log = createLogger('import_markets');
 
 const REALM: Realm = 'pc';
 
@@ -70,7 +74,7 @@ const importMarkets = async (): Promise<void> => {
 				if (imported % COMMIT_EVERY === 0) {
 					await client.query('COMMIT');
 					await client.query('BEGIN');
-					console.log(`Imported ${imported} markets`);
+					log.info('import.progress', 'Imported markets', { realm: REALM, imported });
 				}
 			}
 		}
@@ -92,11 +96,15 @@ const importMarkets = async (): Promise<void> => {
 	await setNextChangeId(REALM, snapshot.next_change_id);
 	await refreshRealm(REALM);
 
-	console.log(`Imported ${imported} markets. Skipped ${skipped}. Next change id: ${snapshot.next_change_id}.`);
+	log.info('import.completed', 'Market import completed', {
+		realm: REALM, imported, skipped, nextChangeId: snapshot.next_change_id
+	});
 };
 
-try {
-	await importMarkets();
-} finally {
-	await closePool();
-}
+await runCommand(log, async () => {
+	try {
+		await importMarkets();
+	} finally {
+		await closePool();
+	}
+});

@@ -1,5 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createLogger } from '../src/lib/common/logger.ts';
+import { runCommand } from './runCommand.ts';
+
+const log = createLogger('compress_items');
 
 const SOURCE_PATH = path.resolve('data/base_items.json');
 const OUTPUT_PATH = path.resolve('static/items.json');
@@ -223,18 +227,6 @@ const isFiltered = (itemPath: string, item: BaseItem, options: CompressOptions):
 	return false;
 };
 
-const printRows = (title: string, rows: [string, Counts][], onlyFiltered: boolean) => {
-	console.log(`\n${title}`);
-	if (rows.length === 0) {
-		console.log('  (none)');
-		return;
-	}
-	for (const [name, counts] of rows) {
-		if (onlyFiltered) console.log(`  ${name}  filtered ${counts.filtered}`);
-		else console.log(`  ${name}  kept ${counts.kept}  filtered ${counts.filtered}`);
-	}
-};
-
 const compress = async (
 	data: Record<string, BaseItem>,
 	outputPath: string,
@@ -285,27 +277,21 @@ const compress = async (
 	await fs.writeFile(outputPath, json);
 
 	const bytes = Buffer.byteLength(json);
-	console.log(
-		`\nKept ${keptCount}, filtered ${filteredCount}, icons matched ${matchedCount}, fallback ${fallbackCount}, wrote ${label} (${bytes} bytes)`
-	);
+	log.info('catalog.written', 'Wrote item catalog', {
+		catalog: label, bytes, keptCount, filteredCount, matchedCount, fallbackCount
+	});
 
-	console.log('\nKept items by category:');
 	const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-	for (const [name, count] of categoryRows) console.log(`  ${name}  ${count}`);
+	log.info('catalog.categories', 'Items by category', {
+		catalog: label,
+		categories: categoryRows.map(([name, count]) => ({ name, count }))
+	});
 
-	const byName = (a: [string, Counts], b: [string, Counts]) => a[0].localeCompare(b[0]);
-	const classRows = [...classes.entries()].sort(byName);
-
-	printRows(
-		'Kept item classes:',
-		classRows.filter(([, counts]) => counts.kept > 0),
-		false
-	);
-	printRows(
-		'Filtered item classes:',
-		classRows.filter(([, counts]) => counts.kept === 0),
-		true
-	);
+	const classRows = [...classes.entries()].sort(([a], [b]) => a.localeCompare(b));
+	log.info('catalog.classes', 'Items by class', {
+		catalog: label,
+		classes: classRows.map(([name, counts]) => ({ name, kept: counts.kept, filtered: counts.filtered }))
+	});
 };
 
 const loadJson = async (filePath: string): Promise<Record<string, BaseItem>> => {
@@ -321,7 +307,7 @@ const loadPoe2Items = async (): Promise<Record<string, BaseItem>> => {
 		if (!missing) throw error;
 	}
 
-	console.log(`Downloading ${POE2_URL}`);
+	log.info('catalog.download', 'Downloading PoE2 base items', { realm: 'poe2' });
 	const response = await fetch(POE2_URL);
 	if (!response.ok) {
 		throw new Error(`Failed to download PoE2 base items: ${response.status} ${response.statusText}`);
@@ -329,17 +315,19 @@ const loadPoe2Items = async (): Promise<Record<string, BaseItem>> => {
 	return (await response.json()) as Record<string, BaseItem>;
 };
 
-const [poe1Icons, poe2Icons] = await Promise.all([
-	loadStaticIcons(POE1_STATIC_URL),
-	loadStaticIcons(POE2_STATIC_URL)
-]);
-console.log(`Trade static icons: poe1 ${poe1Icons.size}, poe2 ${poe2Icons.size}`);
+await runCommand(log, async () => {
+	const [poe1Icons, poe2Icons] = await Promise.all([
+		loadStaticIcons(POE1_STATIC_URL),
+		loadStaticIcons(POE2_STATIC_URL)
+	]);
+	log.info('catalog.icons_loaded', 'Loaded trade icons', { pcCount: poe1Icons.size, poe2Count: poe2Icons.size });
 
-await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', {
-	keepSupportGems: false,
-	icons: poe1Icons
-});
-await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', {
-	keepSupportGems: true,
-	icons: poe2Icons
+	await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', {
+		keepSupportGems: false,
+		icons: poe1Icons
+	});
+	await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', {
+		keepSupportGems: true,
+		icons: poe2Icons
+	});
 });

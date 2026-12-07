@@ -4,6 +4,9 @@ import type { Realm } from '../realm.ts';
 import { getNextChangeId, saveExchangePage } from '../db/markets.ts';
 import { downloadBatchedData } from './batch.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('downloader');
 
 export const CACHE_PATH = 'static/cache';
 const HOUR_SECONDS = 3600;
@@ -50,7 +53,7 @@ async function bootstrapRealm(realm: Realm): Promise<number> {
 
 	await saveExchangePage(realm, fetched.data, timestamp);
 	if (fetched.wait > 0) {
-		console.log(`Rate limit: waiting ${fetched.wait} seconds`);
+		log.info('exchange.rate_limit_wait', 'Waiting before fetching again', { realm, waitSeconds: fetched.wait });
 		await sleep(fetched.wait);
 	}
 	return fetched.data.next_change_id;
@@ -59,7 +62,7 @@ async function bootstrapRealm(realm: Realm): Promise<number> {
 export async function downloadLatestData(realm: Realm) {
 	const storedId = await getNextChangeId(realm);
 	const lastId = storedId ?? (realm === 'pc' ? getNextIdFromCache() : null);
-	console.log(`Realm ${realm} last id: ${lastId}`);
+	log.info('exchange.cursor', 'Loaded exchange cursor', { realm, cursor: lastId });
 
 	const startId = lastId ?? (await bootstrapRealm(realm));
 	await downloadBatchedData({

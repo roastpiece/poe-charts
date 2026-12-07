@@ -3,6 +3,9 @@ import type { Realm } from '../realm.ts';
 import { refreshRealm } from '../db/refresh.ts';
 import { getNextChangeId, saveExchangeBatch, type SyncTable } from '../db/markets.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('downloader');
 
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * 3600;
@@ -37,7 +40,7 @@ async function fetchExchangePage(realm: Realm, id: number): Promise<ExchangeResp
 		throw new Error(`Currency exchange request failed: ${fetched.status} ${fetched.statusText}`);
 	}
 	if (fetched.wait > 0) {
-		console.log(`Rate limit: waiting ${fetched.wait} seconds`);
+		log.info('exchange.rate_limit_wait', 'Waiting before fetching again', { realm, cursor: id, waitSeconds: fetched.wait });
 		await sleep(fetched.wait);
 	}
 	return fetched.data;
@@ -72,9 +75,9 @@ async function downloadBatchedPages(options: BatchDownload): Promise<void> {
 	let cursor = options.startId;
 	if (storedId != null && storedId > cursor && (options.endId == null || storedId <= options.endId)) {
 		cursor = storedId;
-		console.log(`Resuming batch at ${cursor} (${new Date(cursor * 1000).toISOString()})`);
+		log.info('batch.resumed', 'Resuming exchange batch', { realm, cursor });
 	} else {
-		console.log(`Starting batch at ${cursor} (${new Date(cursor * 1000).toISOString()})`);
+		log.info('batch.started', 'Starting exchange batch', { realm, cursor });
 	}
 
 	while (options.endId == null || cursor <= options.endId) {
@@ -93,7 +96,7 @@ async function downloadBatchedPages(options: BatchDownload): Promise<void> {
 			const page = fetched[index];
 			if (page === 'missing') {
 				if (untilLive && index === 0) {
-					console.log('No newer data exists. Done.');
+					log.info('batch.up_to_date', 'No newer exchange data', { realm, cursor });
 					return;
 				}
 				throw new Error(`Currency exchange request failed: 404 for ${ids[index]}`);
@@ -127,18 +130,18 @@ async function downloadBatchedPages(options: BatchDownload): Promise<void> {
 				nextChangeId,
 				state
 			);
-			console.log(
-				`${realm}: Committed ${commitCount} pages through ${new Date((nextChangeId - HOUR_SECONDS) * 1000).toISOString()}`
-			);
+			log.info('batch.committed', 'Committed exchange pages', {
+				realm, pageCount: commitCount, nextChangeId
+			});
 		}
 
 		if (commitCount < pages.length) {
-			console.log('No newer data exists. Done.');
+			log.info('batch.up_to_date', 'No newer exchange data', { realm, cursor });
 			return;
 		}
 
 		cursor = ids[ids.length - 1] + HOUR_SECONDS;
 	}
 
-	console.log('Batch range complete.');
+	log.info('batch.completed', 'Exchange batch range complete', { realm, cursor });
 }

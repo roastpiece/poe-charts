@@ -3,32 +3,29 @@ import path from 'node:path';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
 import '../src/lib/common/db/pool.ts';
+import { createLogger } from '../src/lib/common/logger.ts';
+import { CommandUsageError, runCommand } from './runCommand.ts';
+
+const log = createLogger('migrate_database');
 
 const usage = 'Usage: node scripts/migrateDb.ts [up|down|status] [count]';
 
 const MIGRATIONS_TABLE = 'pgmigrations';
 const migrationsDir = path.join(import.meta.dirname, 'migrations');
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-	throw new Error('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
-}
-
-const migrationOptions = {
-	databaseUrl,
-	dir: migrationsDir,
-	migrationsTable: MIGRATIONS_TABLE,
-	migrationLoaderStrategies: [{ extensions: ['.sql'], loader: 'sql' as const }],
-	checkOrder: true
-};
-
 type HistoryRow = {
 	name: string;
 	runOn: Date | string;
 };
 
+const getDatabaseUrl = (): string => {
+	const url = process.env.DATABASE_URL;
+	if (!url) throw new CommandUsageError('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
+	return url;
+};
+
 const withClient = async <T>(fn: (client: pg.Client) => Promise<T>): Promise<T> => {
-	const client = new pg.Client({ connectionString: databaseUrl });
+	const client = new pg.Client({ connectionString: getDatabaseUrl() });
 	await client.connect();
 	try {
 		return await fn(client);
@@ -119,7 +116,7 @@ const printStatus = async (): Promise<void> => {
 	const names = await listMigrationNames();
 	const history = await loadHistory();
 	if (names.length === 0 && history.length === 0) {
-		console.log('No migrations found.');
+		log.info('migration.empty', 'No migrations found');
 		return;
 	}
 
@@ -127,43 +124,58 @@ const printStatus = async (): Promise<void> => {
 	const recorded = new Set(history.map((row) => row.name));
 	for (const row of history) {
 		const status = defined.has(row.name) ? 'applied' : 'missing';
-		console.log(`${row.name} ${status} ${formatRunOn(row.runOn)}`);
+		log.info('migration.status', 'Migration status', { migration: row.name, status, runOn: formatRunOn(row.runOn) });
 	}
 	for (const name of names) {
-		if (!recorded.has(name)) console.log(`${name} pending`);
+		if (!recorded.has(name)) log.info('migration.status', 'Migration status', { migration: name, status: 'pending' });
 	}
 };
 
 const parseCount = (value: string): number => {
 	if (!/^[1-9]\d*$/.test(value)) {
-		throw new Error(`count must be a positive integer. ${usage}`);
+		throw new CommandUsageError(`count must be a positive integer. ${usage}`);
 	}
 	const parsed = Number(value);
-	if (!Number.isSafeInteger(parsed)) throw new Error(`count is too large. ${usage}`);
+	if (!Number.isSafeInteger(parsed)) throw new CommandUsageError(`count is too large. ${usage}`);
 	return parsed;
 };
 
-const [command = 'up', countArg, extra] = process.argv.slice(2);
-if (command !== 'up' && command !== 'down' && command !== 'status') {
-	throw new Error(`Unknown command "${command}". ${usage}`);
-}
-if (extra != null) throw new Error(usage);
-if (command !== 'down' && countArg != null) throw new Error(usage);
+await runCommand(log, async () => {
+	const migrationOptions = {
+		databaseUrl: getDatabaseUrl(),
+		dir: migrationsDir,
+		migrationsTable: MIGRATIONS_TABLE,
+		migrationLoaderStrategies: [{ extensions: ['.sql'], loader: 'sql' as const }],
+		checkOrder: true,
+		logger: {
+			info: (message: string) => log.info('migration.progress', message),
+			warn: () => log.warn('migration.warning', 'Migration runner reported a warning'),
+			error: () => log.error('migration.error', 'Migration runner reported an error')
+		}
+	};
 
-if (command === 'status') {
-	await printStatus();
-} else if (command === 'down') {
-	await runner({
-		...migrationOptions,
-		direction: 'down',
-		count: countArg == null ? 1 : parseCount(countArg)
-	});
-} else {
-	const names = await listMigrationNames();
-	const history = await loadHistory();
-	if (history.length === 0 && names.length > 0 && (await marketsExist())) {
-		console.log('Baselining existing schema: marking the first migration applied without running it.');
-		await runner({ ...migrationOptions, direction: 'up', count: 1, fake: true });
+	const [command = 'up', countArg, extra] = process.argv.slice(2);
+	if (command !== 'up' && command !== 'down' && command !== 'status') {
+		throw new CommandUsageError(usage);
 	}
-	await runner({ ...migrationOptions, direction: 'up' });
-}
+	if (extra != null) throw new CommandUsageError(usage);
+	if (command !== 'down' && countArg != null) throw new CommandUsageError(usage);
+
+	if (command === 'status') {
+		await printStatus();
+	} else if (command === 'down') {
+		await runner({
+			...migrationOptions,
+			direction: 'down',
+			count: countArg == null ? 1 : parseCount(countArg)
+		});
+	} else {
+		const names = await listMigrationNames();
+		const history = await loadHistory();
+		if (history.length === 0 && names.length > 0 && (await marketsExist())) {
+			log.info('migration.baselined', 'Recording baseline for existing schema', { migration: names[0] });
+			await runner({ ...migrationOptions, direction: 'up', count: 1, fake: true });
+		}
+		await runner({ ...migrationOptions, direction: 'up' });
+	}
+});

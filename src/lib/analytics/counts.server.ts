@@ -1,4 +1,7 @@
 import { getPool } from '#lib/common/db/pool.ts';
+import { createLogger, errorFields } from '#lib/common/logger.ts';
+
+const log = createLogger('analytics');
 
 const increment = `INSERT INTO analytics_daily_counts (day, page, base_item, quote_item, count)
 	SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date, $1, $2, $3, 1`;
@@ -15,8 +18,8 @@ export async function countOverview(): Promise<void> {
 			${increment} ${onConflict}`,
 			['overview', '', '']
 		);
-	} catch {
-		console.warn('Could not record aggregate overview count');
+	} catch (error) {
+		log.warn('view_count.failed', 'Could not record aggregate view count', { page: 'overview', ...errorFields(error) });
 	}
 }
 
@@ -36,7 +39,7 @@ export async function countChart(base: string, quote: string, retryKey: string):
 			${increment} FROM claimed ${onConflict}`,
 			['chart', base, quote, retryKey]
 		);
-	} catch {
-		console.warn('Could not record aggregate chart count');
+	} catch (error) {
+		log.warn('view_count.failed', 'Could not record aggregate view count', { page: 'chart', ...errorFields(error) });
 	}
 }

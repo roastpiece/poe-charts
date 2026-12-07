@@ -2,6 +2,9 @@ import type { Realm } from '../realm.ts';
 import { refreshMarketOptionBodies } from './marketOptionsBody.ts';
 import { computeLeagueRankedPairs, leaderboardIsFresh, type TopPair } from './overview.ts';
 import { getPool } from './pool.ts';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('database');
 
 const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
 	const client = await getPool().connect();
@@ -29,9 +32,9 @@ const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
 			[realm]
 		);
 		await client.query('COMMIT');
-		console.log(
-			`${realm}: refreshed league summary (${upserted.rowCount ?? 0} leagues, ${removed.rowCount ?? 0} removed)`
-		);
+		log.info('league_summary.refreshed', 'Refreshed league summary', {
+			realm, leagueCount: upserted.rowCount ?? 0, removedCount: removed.rowCount ?? 0
+		});
 	} catch (error) {
 		await client.query('ROLLBACK');
 		throw error;
@@ -125,7 +128,7 @@ const refreshLeaderboard = async (realm: Realm): Promise<void> => {
 
 		const ranked = await computeLeagueRankedPairs(realm, row.league, endTs);
 		await writeLeaderboard(realm, row.league, endTs, ranked);
-		console.log(`${realm}/${row.league}: refreshed leaderboard (${ranked.length} pairs)`);
+		log.info('leaderboard.refreshed', 'Refreshed leaderboard', { realm, league: row.league, pairCount: ranked.length });
 	}
 };
 
