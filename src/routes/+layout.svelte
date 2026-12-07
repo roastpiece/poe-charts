@@ -29,7 +29,7 @@
 		--positive: #65e4a3;
 		--negative: #ff817d;
 		--page-gutter: clamp(0.75rem, 2.2vw, 2rem);
-		--heading-font: 'Baskervville', Georgia, serif;
+		--heading-font: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
 	}
 	:global(*, *::before, *::after) { box-sizing: border-box; }
 	:global(body) {
