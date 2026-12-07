@@ -5,6 +5,7 @@
 	import { isPermanentLeague } from '#lib/common/leagueSummaries.ts';
 	import ComparisonLeague from '#lib/chart/ComparisonLeague.svelte';
 	import { comparisonLookaheadSeconds, dayOffset } from '#lib/chart/comparisonRange.ts';
+	import { marketOptionsCacheKey, readMarketOptionsCache, readMarketOptionsMemory, writeMarketOptionsCache } from '#lib/chart/marketOptionsCache.ts';
 	import { getMarketOptions, getPairHistory } from '#lib/chart/market.remote.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
@@ -43,6 +44,7 @@
 		IndicatorConfig,
 		LeagueOption,
 		MarketIndicatorConfig,
+		MarketOptions,
 		MarketPairOption,
 		PairHistory,
 		PairBookmark
@@ -328,8 +330,14 @@
 			league = leagueParam;
 		}
 
-		if (baseParam && baseParam.length > 0) baseCurrencyKey = baseParam;
-		if (quoteParam && quoteParam.length > 0) quoteCurrencyKey = quoteParam;
+		if (baseParam && baseParam.length > 0 && quoteParam && quoteParam.length > 0) {
+			baseCurrencyKey = baseParam;
+			quoteCurrencyKey = quoteParam;
+			marketFile = `${baseParam}-${quoteParam}`;
+		} else {
+			if (baseParam && baseParam.length > 0) baseCurrencyKey = baseParam;
+			if (quoteParam && quoteParam.length > 0) quoteCurrencyKey = quoteParam;
+		}
 	};
 
 	const syncSelectionToUrl = () => {
@@ -653,28 +661,84 @@
 	};
 
 	let optionsRequestVersion = 0;
+	let optionsCacheKey = '';
+	let seriesLoadKey = '';
 
-	const loadOptions = async (nextLeague?: string) => {
+	const selectionKey = () => `${realm}\0${league}\0${marketFile}`;
+
+	const applyMarketOptions = (payload: MarketOptions) => {
+		leagueOptions = payload.leagues;
+		league = payload.league;
+		leagueLatest = payload.latest;
+		marketPairs = payload.marketPairs;
+		syncPairSelection();
+	};
+
+	const storeMarketOptions = (payload: MarketOptions) => {
+		const keys = new Set([optionsCacheKey, marketOptionsCacheKey(realm, payload.league)]);
+		for (const key of keys) {
+			if (key) void writeMarketOptionsCache(key, payload);
+		}
+	};
+
+	const syncSeriesToSelection = () => {
+		if (!league || !marketFile || (range === 'all' && !selectedPair)) return false;
+		if (seriesLoadKey === selectionKey()) {
+			void loadHistories(loader.requestVersion);
+			return true;
+		}
+		seriesLoadKey = selectionKey();
+		void loadDataForSelectedPair();
+		return true;
+	};
+
+	const invalidateSeries = () => {
+		seriesLoadKey = '';
+		marketPairs = [];
+		leagueOptions = [];
+		loader.bump();
+		resetLoadedData();
+		loading = true;
+	};
+
+	const loadMarketSelection = async (requestedLeague?: string, emptyMessage?: string) => {
 		const version = ++optionsRequestVersion;
-		loadingOptions = true;
+		optionsCacheKey = marketOptionsCacheKey(realm, requestedLeague);
 		optionError = '';
 
+		if (!syncSeriesToSelection()) loading = true;
+
+		const cachedMemory = readMarketOptionsMemory(optionsCacheKey);
+		if (cachedMemory) {
+			applyMarketOptions(cachedMemory);
+			if (!syncSeriesToSelection()) loading = true;
+		} else {
+			loadingOptions = marketPairs.length === 0;
+			const cached = await readMarketOptionsCache(optionsCacheKey);
+			if (version !== optionsRequestVersion) return;
+			if (cached) {
+				applyMarketOptions(cached);
+				if (!syncSeriesToSelection()) loading = true;
+			}
+		}
+
+		loadingOptions = marketPairs.length === 0;
 		try {
-			const query = getMarketOptions({ realm, league: nextLeague || undefined });
+			const query = getMarketOptions({ realm, league: requestedLeague });
 			if (query.ready || query.error) await query.refresh();
 			const payload = await query;
-			if (version !== optionsRequestVersion) return false;
-
-			leagueOptions = payload.leagues;
-			league = payload.league;
-			leagueLatest = payload.latest;
-			marketPairs = payload.marketPairs;
-
-			syncPairSelection();
-			return true;
+			if (version !== optionsRequestVersion) return;
+			storeMarketOptions(payload);
+			applyMarketOptions(payload);
+			if (syncSeriesToSelection()) return;
+			seriesLoadKey = '';
+			loader.bump();
+			if (emptyMessage) error = emptyMessage;
+			loading = false;
 		} catch {
-			if (version === optionsRequestVersion) optionError = 'Failed to load market options.';
-			return false;
+			if (version !== optionsRequestVersion) return;
+			optionError = 'Failed to load market options.';
+			if (!seriesLoadKey) loading = false;
 		} finally {
 			if (version === optionsRequestVersion) loadingOptions = false;
 		}
@@ -687,6 +751,7 @@
 		await query.refresh();
 		const payload = await query;
 		if (version !== loader.requestVersion || payload.league !== league) return;
+		storeMarketOptions(payload);
 
 		leagueOptions = payload.leagues;
 		await loadHistories(version);
@@ -710,51 +775,21 @@
 		await loadDataForSelectedPair(false);
 	};
 
-	const onRealmChange = async (nextRealm: Realm) => {
+	const onRealmChange = (nextRealm: Realm) => {
 		realm = nextRealm;
 		reversalOverride = null;
 		comparisons = [];
-		loading = true;
 		error = '';
-		loader.bump();
-		resetLoadedData();
-		const options = loadOptions(league || undefined);
-		const version = optionsRequestVersion;
-		const loaded = await options;
-		if (version !== optionsRequestVersion) return;
-		if (!loaded) {
-			loading = false;
-			return;
-		}
-		if (!marketFile) {
-			error = 'No market files available for selected realm.';
-			loading = false;
-			return;
-		}
-		void loadDataForSelectedPair();
+		invalidateSeries();
+		void loadMarketSelection(league || undefined, 'No market files available for selected realm.');
 	};
 
-	const onLeagueChange = async (nextLeague: string) => {
+	const onLeagueChange = (nextLeague: string) => {
 		league = nextLeague;
 		reversalOverride = null;
-		loading = true;
 		error = '';
-		loader.bump();
-		resetLoadedData();
-		const options = loadOptions(league);
-		const version = optionsRequestVersion;
-		const loaded = await options;
-		if (version !== optionsRequestVersion) return;
-		if (!loaded) {
-			loading = false;
-			return;
-		}
-		if (!marketFile) {
-			error = 'No market files available for selected league.';
-			loading = false;
-			return;
-		}
-		void loadDataForSelectedPair();
+		invalidateSeries();
+		void loadMarketSelection(league, 'No market files available for selected league.');
 	};
 
 	const onIndicatorsChange = () => {
@@ -782,19 +817,7 @@
 		viewport.addEventListener('change', setViewport);
 		try { desktopMarketsOpen = localStorage.getItem(MARKET_PANEL_KEY) === 'true'; } catch { /* Storage is optional. */ }
 
-		void (async () => {
-			loading = true;
-			const options = loadOptions(league || undefined);
-			const version = optionsRequestVersion;
-			const loaded = await options;
-			if (version !== optionsRequestVersion) return;
-			if (!loaded || !marketFile) {
-				loading = false;
-				return;
-			}
-			syncSelectionToUrl();
-			await loadDataForSelectedPair();
-		})();
+		void loadMarketSelection(league || undefined);
 
 		const stopHourlyRefresh = startHourlyRefresh(() => {
 			void refreshMarketData().catch(() => {});

@@ -64,7 +64,17 @@ const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null
 		return pairs.toSorted((a, b) => a.label.localeCompare(b.label));
 	});
 
-export const loadMarketOptions = async ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
+const OPTIONS_TTL_MS = 60_000;
+const OPTIONS_CACHE_LIMIT = 200;
+
+type CachedMarketOptions = {
+	expiresAt: number;
+	value: Promise<MarketOptions>;
+};
+
+const optionsResultCache = new Map<string, CachedMarketOptions>();
+
+const loadMarketOptionsUncached = async ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
 	const leagueSummaries = await listLeagues(realm);
 	const leagues = leagueSummaries.map((entry) => ({
 		name: entry.league,
@@ -90,4 +100,27 @@ export const loadMarketOptions = async ({ realm, league: requestedLeague }: { re
 		latest,
 		marketPairs
 	};
+};
+
+export const loadMarketOptions = ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
+	const key = `${realm}\0${requestedLeague ?? ''}`;
+	const now = Date.now();
+	const hit = optionsResultCache.get(key);
+	if (hit && hit.expiresAt > now) return hit.value;
+
+	const value = loadMarketOptionsUncached({ realm, league: requestedLeague }).then(
+		(result) => result,
+		(error: unknown) => {
+			if (optionsResultCache.get(key)?.value === value) optionsResultCache.delete(key);
+			throw error;
+		}
+	);
+	optionsResultCache.delete(key);
+	optionsResultCache.set(key, { expiresAt: now + OPTIONS_TTL_MS, value });
+	while (optionsResultCache.size > OPTIONS_CACHE_LIMIT) {
+		const oldest = optionsResultCache.keys().next().value;
+		if (oldest == null || oldest === key) break;
+		optionsResultCache.delete(oldest);
+	}
+	return value;
 };
