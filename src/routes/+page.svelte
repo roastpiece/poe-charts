@@ -11,7 +11,7 @@
 	import Sparkline from '#lib/chart/Sparkline.svelte';
 	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
-	import { formatMarketChange, formatMarketNumber, rateUnit } from '#lib/marketFormat.ts';
+	import { formatMarketChange, formatMarketNumber, formatVolume, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { readOverviewInput } from '#lib/overviewPage.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
@@ -320,7 +320,7 @@
 							<td class="value" role="cell">
 								<span class="mobile-label">Value traded</span>
 								{#if pair.divineVolume != null}
-									<strong>{formatMarketNumber(pair.divineVolume)}</strong> <abbr class="unit" title="Divine Orbs">div</abbr>
+									<strong>{formatVolume(pair.divineVolume)}</strong> <img class="unit-icon" alt="Divine Orbs" title="Divine Orbs" width="19" height="19" src={data.divineIcon} />
 								{:else}
 									{@render unavailable('Divine valuation unavailable')}
 								{/if}
