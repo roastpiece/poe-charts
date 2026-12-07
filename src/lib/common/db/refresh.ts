@@ -1,4 +1,5 @@
 import type { Realm } from '../realm.ts';
+import { refreshMarketOptionBodies } from './marketOptionsBody.ts';
 import { computeLeagueRankedPairs, leaderboardIsFresh, type TopPair } from './overview.ts';
 import { getPool } from './pool.ts';
 
@@ -6,17 +7,31 @@ const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
 	const client = await getPool().connect();
 	try {
 		await client.query('BEGIN');
-		await client.query(`DELETE FROM league_summary WHERE realm = $1`, [realm]);
-		const inserted = await client.query(
+		const upserted = await client.query(
 			`INSERT INTO league_summary (realm, league, latest_ts, last_traded_ts)
 			 SELECT realm, league, MAX(latest_ts), MAX(last_traded_ts)
 			 FROM markets
 			 WHERE realm = $1
-			 GROUP BY realm, league`,
+			 GROUP BY realm, league
+			 ON CONFLICT (realm, league) DO UPDATE
+			 SET latest_ts = EXCLUDED.latest_ts,
+			     last_traded_ts = EXCLUDED.last_traded_ts`,
+			[realm]
+		);
+		const removed = await client.query(
+			`DELETE FROM league_summary AS summary
+			 WHERE summary.realm = $1
+			   AND NOT EXISTS (
+			     SELECT 1
+			     FROM markets AS market
+			     WHERE market.realm = summary.realm AND market.league = summary.league
+			   )`,
 			[realm]
 		);
 		await client.query('COMMIT');
-		console.log(`${realm}: refreshed league summary (${inserted.rowCount ?? 0} leagues)`);
+		console.log(
+			`${realm}: refreshed league summary (${upserted.rowCount ?? 0} leagues, ${removed.rowCount ?? 0} removed)`
+		);
 	} catch (error) {
 		await client.query('ROLLBACK');
 		throw error;
@@ -114,8 +129,9 @@ const refreshLeaderboard = async (realm: Realm): Promise<void> => {
 	}
 };
 
-/** Rebuild the realm's league summary, then any leaderboards whose latest tick moved. */
+/** Rebuild the realm's league summary, leaderboards whose latest tick moved, and stored chart options. */
 export const refreshRealm = async (realm: Realm): Promise<void> => {
 	await refreshLeagueSummary(realm);
 	await refreshLeaderboard(realm);
+	await refreshMarketOptionBodies(realm);
 };

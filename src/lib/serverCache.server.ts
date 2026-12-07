@@ -1,10 +1,8 @@
-import type { MarketOptions, MarketPairOption } from '#lib/chart/types.ts';
 import type { OverviewSort } from '#lib/common/db/overview.ts';
 import { REALMS, type Realm } from '#lib/common/realm.ts';
 import type { OverviewItemOption, OverviewPairRow } from '#lib/overviewPage.ts';
 
 const MAX_ENTRIES = 200;
-const MARKET_OPTIONS_TTL_MS = 60_000;
 
 type Entry<T> = {
 	expiresAt: number;
@@ -46,8 +44,6 @@ const remember = <T>(
 
 const overviewItemCache = new Map<string, Entry<OverviewItemOption[]>>();
 const overviewPairCache = new Map<string, Entry<OverviewPairs>>();
-const leagueMarketCache = new Map<string, Entry<MarketPairOption[]>>();
-const marketOptionsCache = new Map<string, Entry<MarketOptions>>();
 
 export const cachedOverviewItems = (
 	realm: Realm,
@@ -73,26 +69,9 @@ export const cachedOverviewPairs = (
 		load
 	);
 
-export const cachedLeagueMarkets = (
-	realm: Realm,
-	league: string,
-	latestTs: number | null,
-	load: () => Promise<MarketPairOption[]>
-): Promise<MarketPairOption[]> =>
-	remember(leagueMarketCache, `${realm}\0${league}\0${latestTs ?? ''}`, null, load);
-
-export const cachedMarketOptions = (
-	realm: Realm,
-	league: string | undefined,
-	load: () => Promise<MarketOptions>
-): Promise<MarketOptions> => remember(marketOptionsCache, `${realm}\0${league ?? ''}`, MARKET_OPTIONS_TTL_MS, load);
-
-/** Fill the default overview and chart options for each realm. */
+/** Fill the default overview for each realm. */
 export const warmServerCaches = async (): Promise<void> => {
-	const [{ loadOverview }, { loadMarketOptions }] = await Promise.all([
-		import('#lib/overviewData.server.ts'),
-		import('#lib/chart/marketOptions.server.ts')
-	]);
+	const { loadOverview } = await import('#lib/overviewData.server.ts');
 
 	await Promise.all(
 		REALMS.map(async (realm) => {
@@ -105,7 +84,6 @@ export const warmServerCaches = async (): Promise<void> => {
 				item: null,
 				page: null
 			});
-			await loadMarketOptions({ realm, league: overview.league || undefined });
 			console.log(`${realm}: warmed caches (${overview.league || 'no league'}, ${Date.now() - started}ms)`);
 		})
 	);

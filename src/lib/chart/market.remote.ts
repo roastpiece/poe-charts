@@ -6,8 +6,7 @@ import { findMarket, listPairHistory } from '#lib/common/db/series.ts';
 import { itemLabel, loadItemNames } from '#lib/items.ts';
 import { metrics } from '@opentelemetry/api';
 import { error } from '@sveltejs/kit';
-import { pairHistoryInput, cachedChartViewInput, initialMarketSeriesInput, marketOptionsInput, marketSeriesInput } from './marketInput';
-import { loadMarketOptions } from './marketOptions.server';
+import { pairHistoryInput, cachedChartViewInput, initialMarketSeriesInput, marketSeriesInput } from './marketInput';
 import { readSeries } from './seriesApi.server';
 
 const chartViews = metrics.getMeter('poe-charts').createCounter('poe_charts.chart.views', {
@@ -19,7 +18,6 @@ function canCountChart(): boolean {
 }
 
 export const getPairHistory = query(pairHistoryInput, listPairHistory);
-export const getMarketOptions = query(marketOptionsInput, loadMarketOptions);
 export const getMarketSeries = query(marketSeriesInput, readSeries);
 
 export const loadInitialMarketSeries = command(initialMarketSeriesInput, async ({ retryKey, ...range }) => {

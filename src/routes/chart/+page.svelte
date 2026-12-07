@@ -6,7 +6,7 @@
 	import ComparisonLeague from '#lib/chart/ComparisonLeague.svelte';
 	import { comparisonLookaheadSeconds, dayOffset } from '#lib/chart/comparisonRange.ts';
 	import { marketOptionsCacheKey, readMarketOptionsCache, readMarketOptionsMemory, writeMarketOptionsCache } from '#lib/chart/marketOptionsCache.ts';
-	import { getMarketOptions, getPairHistory } from '#lib/chart/market.remote.ts';
+	import { getPairHistory } from '#lib/chart/market.remote.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
@@ -673,6 +673,17 @@
 		syncPairSelection();
 	};
 
+	const marketOptionsPath = (requestedLeague?: string) =>
+		requestedLeague
+			? `/market-options/${encodeURIComponent(realm)}/${encodeURIComponent(requestedLeague)}`
+			: `/market-options/${encodeURIComponent(realm)}`;
+
+	const fetchMarketOptions = async (requestedLeague?: string): Promise<MarketOptions> => {
+		const response = await fetch(marketOptionsPath(requestedLeague), { credentials: 'omit' });
+		if (!response.ok) throw new Error('Failed to load market options.');
+		return response.json() as Promise<MarketOptions>;
+	};
+
 	const storeMarketOptions = (payload: MarketOptions) => {
 		const keys = new Set([optionsCacheKey, marketOptionsCacheKey(realm, payload.league)]);
 		for (const key of keys) {
@@ -723,9 +734,7 @@
 
 		loadingOptions = marketPairs.length === 0;
 		try {
-			const query = getMarketOptions({ realm, league: requestedLeague });
-			if (query.ready || query.error) await query.refresh();
-			const payload = await query;
+			const payload = await fetchMarketOptions(requestedLeague);
 			if (version !== optionsRequestVersion) return;
 			storeMarketOptions(payload);
 			applyMarketOptions(payload);
@@ -746,9 +755,7 @@
 	const refreshMarketData = async () => {
 		if (loadingOptions || !league) return;
 		const version = loader.requestVersion;
-		const query = getMarketOptions({ realm, league });
-		await query.refresh();
-		const payload = await query;
+		const payload = await fetchMarketOptions(league);
 		if (version !== loader.requestVersion || payload.league !== league) return;
 		storeMarketOptions(payload);
 

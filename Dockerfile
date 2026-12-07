@@ -33,6 +33,8 @@ COPY scripts/refreshDatabase.ts ./scripts/refreshDatabase.ts
 COPY scripts/migrateDb.ts ./scripts/migrateDb.ts
 COPY scripts/migrations ./scripts/migrations
 COPY src/lib/common ./src/lib/common
+COPY src/lib/items.ts ./src/lib/items.ts
+COPY static/items.json static/items-poe2.json ./static/
 
 EXPOSE 3000
 CMD ["node", "build/index.js"]

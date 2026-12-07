@@ -8,7 +8,6 @@ const unixSecond = v.pipe(v.number(), v.safeInteger());
 const range = { ...identity, start: unixSecond, end: unixSecond };
 const retryKey = v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/));
 
-export const marketOptionsInput = v.object({ realm, league: v.optional(v.string()) });
 export const marketSeriesInput = v.object(range);
 export const initialMarketSeriesInput = v.object({ ...range, retryKey: v.optional(retryKey) });
 export const cachedChartViewInput = v.object({ ...identity, retryKey });
