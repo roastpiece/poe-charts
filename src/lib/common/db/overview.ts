@@ -418,12 +418,12 @@ const attachDivineVolumes = async (realm: Realm, league: string, pairs: StoredPa
 };
 
 /** Every pair with 24h volume in the league, oriented and priced in divines. */
-const computeLeagueRankedPairs = async (realm: Realm, league: string, endTs: number): Promise<TopPair[]> => {
+export const computeLeagueRankedPairs = async (realm: Realm, league: string, endTs: number): Promise<TopPair[]> => {
 	const oriented = await loadOrientedPairs(realm, league, '', null, endTs);
 	return attachDivineVolumes(realm, league, oriented);
 };
 
-const leaderboardIsFresh = async (realm: Realm, league: string, endTs: number): Promise<boolean> => {
+export const leaderboardIsFresh = async (realm: Realm, league: string, endTs: number): Promise<boolean> => {
 	const result = await getPool().query<{ stale: boolean }>(
 		`SELECT EXISTS (
 		   SELECT 1
@@ -557,102 +557,6 @@ export const listTopPairsByCategory = async (
 		return listStoredTopPairs(realm, league, category, options);
 	}
 	return listTopPairsLive(realm, league, category, options);
-};
-
-const writeLeaderboard = async (
-	realm: Realm,
-	league: string,
-	endTs: number,
-	ranked: TopPair[]
-): Promise<void> => {
-	const client = await getPool().connect();
-	try {
-		await client.query('BEGIN');
-		if (ranked.length === 0) {
-			await client.query(
-				`UPDATE markets
-				 SET volume_base_24h = 0,
-				     volume_quote_24h = 0,
-				     divine_volume_24h = NULL,
-				     displayed_base_item = NULL,
-				     displayed_quote_item = NULL,
-				     leaderboard_end_ts = $3::int
-				 WHERE realm = $1 AND league = $2`,
-				[realm, league, endTs]
-			);
-			await client.query('COMMIT');
-			return;
-		}
-
-		await client.query(
-			`UPDATE markets AS m
-			 SET volume_base_24h = COALESCE(r.volume_base_24h, 0),
-			     volume_quote_24h = COALESCE(r.volume_quote_24h, 0),
-			     divine_volume_24h = r.divine_volume_24h,
-			     displayed_base_item = r.displayed_base_item,
-			     displayed_quote_item = r.displayed_quote_item,
-			     leaderboard_end_ts = $3::int
-			 FROM markets AS src
-			 LEFT JOIN unnest(
-			   $4::text[],
-			   $5::bigint[],
-			   $6::bigint[],
-			   $7::double precision[],
-			   $8::text[],
-			   $9::text[]
-			 ) AS r(
-			   file_key,
-			   volume_base_24h,
-			   volume_quote_24h,
-			   divine_volume_24h,
-			   displayed_base_item,
-			   displayed_quote_item
-			 ) ON r.file_key = src.file_key
-			 WHERE m.id = src.id
-			   AND src.realm = $1
-			   AND src.league = $2`,
-			[
-				realm,
-				league,
-				endTs,
-				ranked.map((pair) => pair.fileKey),
-				ranked.map((pair) => pair.baseVolume),
-				ranked.map((pair) => pair.quoteVolume),
-				ranked.map((pair) =>
-					pair.divineVolume != null && Number.isFinite(pair.divineVolume) ? pair.divineVolume : null
-				),
-				ranked.map((pair) => pair.baseItem),
-				ranked.map((pair) => pair.quoteItem)
-			]
-		);
-		await client.query('COMMIT');
-	} catch (error) {
-		await client.query('ROLLBACK');
-		throw error;
-	} finally {
-		client.release();
-	}
-};
-
-/** Stamp 24h displayed volume for every league in the realm whose latest tick moved. */
-export const refreshLeaderboard = async (realm: Realm): Promise<void> => {
-	const leagues = await getPool().query<{ league: string; latest_ts: string | number | null }>(
-		`SELECT league, MAX(latest_ts) AS latest_ts
-		 FROM markets
-		 WHERE realm = $1
-		 GROUP BY league`,
-		[realm]
-	);
-
-	for (const row of leagues.rows) {
-		const endTs = row.latest_ts == null ? null : Number(row.latest_ts);
-		if (endTs == null || !Number.isFinite(endTs)) continue;
-		if (await leaderboardIsFresh(realm, row.league, endTs)) continue;
-
-		const ranked = await computeLeagueRankedPairs(realm, row.league, endTs);
-		await writeLeaderboard(realm, row.league, endTs, ranked);
-		console.log(`${realm}/${row.league}: refreshed leaderboard (${ranked.length} pairs)`);
-	}
 };
 
 type SparklineTickRow = {

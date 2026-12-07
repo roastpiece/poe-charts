@@ -1,6 +1,6 @@
 import type { ExchangeResponse } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
-import { refreshLeaderboard } from '../db/overview.ts';
+import { refreshRealm } from '../db/refresh.ts';
 import { getNextChangeId, saveExchangeBatch, type SyncTable } from '../db/markets.ts';
 import { fetchExchange, sleep } from './fetchExchange.ts';
 
@@ -59,7 +59,7 @@ export async function downloadBatchedData(options: BatchDownload): Promise<void>
 	try {
 		await downloadBatchedPages(options);
 	} finally {
-		await refreshLeaderboard(options.realm);
+		await refreshRealm(options.realm);
 	}
 }
 

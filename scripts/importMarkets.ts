@@ -5,7 +5,7 @@ import { closePool, getPool } from '../src/lib/common/db/pool.ts';
 import {
 	insertTicks,
 	isPrivateLeague,
-	refreshLeaderboard,
+	refreshRealm,
 	setNextChangeId,
 	tickFromMarket,
 	upsertMarket
@@ -90,7 +90,7 @@ const importMarkets = async (): Promise<void> => {
 		await fs.readFile(path.join(CACHE_PATH, `${lastId.lastId}.json`), { encoding: 'utf8' })
 	) as { next_change_id: number };
 	await setNextChangeId(REALM, snapshot.next_change_id);
-	await refreshLeaderboard(REALM);
+	await refreshRealm(REALM);
 
 	console.log(`Imported ${imported} markets. Skipped ${skipped}. Next change id: ${snapshot.next_change_id}.`);
 };

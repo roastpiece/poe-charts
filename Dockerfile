@@ -29,7 +29,7 @@ COPY --from=build /app/build ./build
 # Node runs this script with type stripping, so the source it imports has to be present.
 COPY scripts/updateCache.ts ./scripts/updateCache.ts
 COPY scripts/downloadBatch.ts ./scripts/downloadBatch.ts
-COPY scripts/refreshLeaderboard.ts ./scripts/refreshLeaderboard.ts
+COPY scripts/refreshDatabase.ts ./scripts/refreshDatabase.ts
 COPY scripts/migrateDb.ts ./scripts/migrateDb.ts
 COPY scripts/migrations ./scripts/migrations
 COPY src/lib/common ./src/lib/common
