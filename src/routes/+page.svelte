@@ -400,7 +400,6 @@
 	.pair img { flex: none; object-fit: contain; }
 	.unit-icon { vertical-align: middle; object-fit: contain; margin-left: 0.15rem; }
 	.unit { color: var(--muted); font-size: 0.77rem; }
-	abbr { text-decoration: none; }
 	.up { color: var(--positive); }
 	.down { color: var(--negative); }
 	.mobile-label { display: none; }

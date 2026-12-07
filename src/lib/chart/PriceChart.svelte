@@ -379,12 +379,20 @@
 		reflowPaneSizes();
 	};
 
-	const rescaleAxes = () => {
+	const resetPriceScales = () => {
 		if (!priceChart) return;
 		for (let paneIndex = 0; paneIndex < priceChart.panes().length; paneIndex += 1) {
-			priceChart.priceScale('right', paneIndex).applyOptions({ autoScale: true });
+			priceChart.priceScale('right', paneIndex).setAutoScale(true);
 		}
-		priceChart.timeScale().fitContent();
+	};
+
+	const freezePriceScale = (paneIndex: number) => {
+		priceChart?.priceScale('right', paneIndex).setAutoScale(false);
+	};
+
+	const rescaleAxes = () => {
+		resetPriceScales();
+		priceChart?.timeScale().fitContent();
 	};
 
 	type PriceLines = {
@@ -510,8 +518,13 @@
 		if (options.indicators) priceSeries?.applyOptions({ title: options.title });
 
 		const priceScale = priceChart?.priceScale('right');
-		const pinnedPriceRange =
-			options.fitContent || !options.preservePriceRange ? null : (priceScale?.getVisibleRange() ?? null);
+		// setVisibleRange keeps a range the user already froze by dragging.
+		const keepManualPriceRange =
+			!options.fitContent &&
+			options.preservePriceRange &&
+			priceScale != null &&
+			!priceScale.options().autoScale;
+		const pinnedPriceRange = keepManualPriceRange ? priceScale.getVisibleRange() : null;
 
 		suppressVisibleRangeLoad = !options.fitContent;
 		try {
@@ -680,7 +693,6 @@
 			title: 'Midpoint',
 			visible: true
 		});
-
 		syncDrawingManagerAttachment();
 
 		volumeSeries = priceChart.addSeries(
@@ -748,7 +760,33 @@
 
 		timeScale.subscribeVisibleLogicalRangeChange(onRangeChange);
 
+		// The chart only pans a price scale that is already manual. Turn autoscale off
+		// before the chart handles the drag, so the first drag freezes that pane.
+		let drag: { id: number; x: number; y: number } | null = null;
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.button !== 0) return;
+			drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+		};
+		const onPointerMove = (event: PointerEvent) => {
+			if (!drag || drag.id !== event.pointerId || !priceChart) return;
+			if (event.clientX === drag.x && event.clientY === drag.y) return;
+			drag = null;
+			const paneIndex = priceChart.panes().findIndex((pane) => pane.getHTMLElement()?.contains(event.target as Node));
+			if (paneIndex >= 0) freezePriceScale(paneIndex);
+		};
+		const endDrag = (event: PointerEvent) => {
+			if (drag?.id === event.pointerId) drag = null;
+		};
+		container.addEventListener('pointerdown', onPointerDown, true);
+		container.addEventListener('pointermove', onPointerMove, true);
+		container.addEventListener('pointerup', endDrag, true);
+		container.addEventListener('pointercancel', endDrag, true);
+
 		return () => {
+			container.removeEventListener('pointerdown', onPointerDown, true);
+			container.removeEventListener('pointermove', onPointerMove, true);
+			container.removeEventListener('pointerup', endDrag, true);
+			container.removeEventListener('pointercancel', endDrag, true);
 			window.clearTimeout(drawingPersistTimer);
 			const raw = drawingManager?.exportJSON();
 			if (raw != null) ondrawingchange?.(raw);
