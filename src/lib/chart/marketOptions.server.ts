@@ -1,15 +1,28 @@
+import { getRequestEvent } from '$app/server';
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
 import { listMarkets } from '#lib/common/db/series.ts';
 import type { Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath, type ItemDescription } from '#lib/items.ts';
 import { cachedLeagueMarkets, cachedMarketOptions } from '#lib/serverCache.server.ts';
-import { SpanStatusCode, trace, type Span } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace, type Context, type Span } from '@opentelemetry/api';
 import type { MarketOptions, MarketPairOption } from './types';
 
 const tracer = trace.getTracer('poe-charts');
 
+/** Keep the active span, or the remote-call span when that context is not active. */
+const spanContext = (): Context => {
+	if (trace.getActiveSpan()?.isRecording()) return context.active();
+	try {
+		const current = getRequestEvent().tracing.current;
+		if (current.isRecording()) return trace.setSpan(context.active(), current);
+	} catch {
+		// Cache warming runs from server init, outside a request.
+	}
+	return context.active();
+};
+
 const withSpan = async <T>(name: string, run: (span: Span) => Promise<T> | T): Promise<T> =>
-	tracer.startActiveSpan(name, async (span) => {
+	tracer.startActiveSpan(name, {}, spanContext(), async (span) => {
 		try {
 			return await run(span);
 		} catch (error) {
@@ -101,7 +114,7 @@ const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null
 	});
 
 const loadMarketOptionsUncached = async ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> => {
-	const leagueSummaries = await listLeagues(realm);
+	const leagueSummaries = await withSpan('loadMarketOptions.leagues', () => listLeagues(realm));
 	const leagues = leagueSummaries.map((entry) => ({
 		name: entry.league,
 		latest: entry.latestTs,
@@ -129,4 +142,16 @@ const loadMarketOptionsUncached = async ({ realm, league: requestedLeague }: { r
 };
 
 export const loadMarketOptions = ({ realm, league: requestedLeague }: { realm: Realm; league?: string }): Promise<MarketOptions> =>
-	cachedMarketOptions(realm, requestedLeague, () => loadMarketOptionsUncached({ realm, league: requestedLeague }));
+	withSpan('loadMarketOptions', async (span) => {
+		span.setAttribute('realm', realm);
+		if (requestedLeague) span.setAttribute('league.requested', requestedLeague);
+		let cacheHit = true;
+		const result = await cachedMarketOptions(realm, requestedLeague, () => {
+			cacheHit = false;
+			return loadMarketOptionsUncached({ realm, league: requestedLeague });
+		});
+		span.setAttribute('cache.hit', cacheHit);
+		span.setAttribute('league', result.league);
+		span.setAttribute('market.count', result.marketPairs.length);
+		return result;
+	});
