@@ -178,10 +178,10 @@
 		const panes = priceChart.panes();
 		if (panes.length === 0) return;
 
-		panes[0]?.setStretchFactor(6);
-		panes[1]?.setStretchFactor(2);
+		panes[0]?.setStretchFactor(8);
+		panes[1]?.setStretchFactor(1);
 		for (let paneIndex = 2; paneIndex < panes.length; paneIndex += 1) {
-			panes[paneIndex].setStretchFactor(2);
+			panes[paneIndex].setStretchFactor(1);
 			priceChart.priceScale('right', paneIndex).applyOptions({
 				borderColor: '#625b50',
 				scaleMargins: { top: 0.08, bottom: 0.08 }

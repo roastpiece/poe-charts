@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import MarketFooter from '#lib/MarketFooter.svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import type { Snippet } from 'svelte';
 
 	let { active, marketsHref, chartHref, children }: {
@@ -7,6 +10,8 @@
 		chartHref: string;
 		children: Snippet;
 	} = $props();
+
+	let aboutOpen = $state(false);
 </script>
 
 <header class="site-header">
@@ -22,8 +27,16 @@
 		<div class="context">
 			{@render children()}
 		</div>
+		<button type="button" class="about" aria-haspopup="dialog" aria-expanded={aboutOpen} onclick={() => { aboutOpen = true; }}>About</button>
 	</div>
 </header>
+
+<Sheet open={aboutOpen} title="About" onclose={() => { aboutOpen = false; }}>
+	<MarketFooter
+		browserEnabled={Boolean(page.data.browserAnalyticsEnabled)}
+		serverEnabled={Boolean(page.data.serverAnalyticsEnabled)}
+	/>
+</Sheet>
 
 <style>
 	.site-header { border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -32,7 +45,7 @@
 		margin: 0 auto;
 		padding: 0.65rem var(--page-gutter);
 		display: grid;
-		grid-template-columns: auto auto 1fr;
+		grid-template-columns: auto auto 1fr auto;
 		align-items: center;
 		gap: clamp(0.65rem, 2vw, 1.65rem);
 	}
@@ -61,10 +74,26 @@
 		color: var(--text);
 		font-weight: 650;
 	}
+	.about {
+		justify-self: end;
+		border: 0;
+		background: transparent;
+		min-height: 0;
+		padding: 0.15rem 0.2rem;
+		font-size: 0.75rem;
+		font-weight: 450;
+		color: color-mix(in srgb, var(--muted) 62%, transparent);
+	}
+	.about:hover:not(:disabled),
+	.about[aria-expanded="true"] {
+		background: transparent;
+		color: var(--muted);
+	}
 	.context { margin-left: auto; min-width: 0; }
 
 	@media (max-width: 599px) {
-		.header-inner { grid-template-columns: auto 1fr; gap: 0.55rem 0.85rem; }
-		.context { grid-column: 1 / -1; width: 100%; margin: 0; }
+		.header-inner { grid-template-columns: auto 1fr auto; gap: 0.55rem 0.85rem; }
+		.context { grid-column: 1 / -1; grid-row: 2; width: 100%; margin: 0; }
+		.about { grid-column: 3; grid-row: 1; }
 	}
 </style>

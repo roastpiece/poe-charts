@@ -12,7 +12,6 @@
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 	import { onMount, type Snippet } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import MarketFooter from '#lib/MarketFooter.svelte';
 	import { preferredMarketQuote } from '#lib/common/marketQuote.ts';
 	import { readSavedOverview } from '#lib/overviewScroll.ts';
 	import ChartMarkets from '#lib/chart/ChartMarkets.svelte';
@@ -922,8 +921,6 @@
 
 <DrawingDataModal open={showDrawingDataModal} mode={drawingModalMode} bind:text={drawingDataText} error={drawingImportError}
 	onclose={() => (showDrawingDataModal = false)} onimport={importDrawings} />
-
-<MarketFooter browserEnabled={page.data.browserAnalyticsEnabled} serverEnabled={page.data.serverAnalyticsEnabled} />
 
 <style>
 	.chart-layout {

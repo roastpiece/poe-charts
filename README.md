@@ -88,7 +88,7 @@ disabled. The app sets a first-party HttpOnly visitor ID cookie on the first
 eligible tracking request. It expires after 90 days and is scoped to the
 tracking endpoint. The proxy sends that ID, the canonical overview or ordered
 chart pair URL, a fixed title, and the browser's User-Agent. Turning off browser
-analytics in the overview footer clears the visitor ID cookie and saves the
+analytics in About clears the visitor ID cookie and saves the
 opt-out in a separate first-party cookie for up to one year. Turning browser
 analytics back on creates a new visitor ID on the next eligible view.
 The tracker is distributed under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).

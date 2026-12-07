@@ -41,39 +41,33 @@
 
 <svelte:window onfocus={syncPreference} onpageshow={syncPreference} />
 
-<footer>
-	{#if browserEnabled}
-		<p>This site uses Matomo to measure overview visits and chart pair views.</p>
-	{/if}
+<div class="analytics">
+	<p>
+		{#if browserEnabled}
+			This site uses Matomo to measure overview visits and chart pair views.
+		{:else}
+			Browser analytics are off. When enabled, this site uses Matomo to measure overview visits and chart pair views.
+		{/if}
+	</p>
 	{#if serverEnabled}
 		<p>When browser analytics are turned off, this site stores daily totals of overview page loads that reach the server and chart loads by pair.</p>
 	{/if}
-	<button type="button" onclick={togglePreference} disabled={savingPreference}>
-		{optedOut ? 'Turn on browser analytics' : 'Turn off browser analytics'}
-	</button>
+	{#if browserEnabled || serverEnabled}
+		<button type="button" onclick={togglePreference} disabled={savingPreference}>
+			{optedOut ? 'Turn on browser analytics' : 'Turn off browser analytics'}
+		</button>
+	{/if}
 	{#if preferenceError}
 		<p role="status">Could not save your analytics preference.</p>
 	{/if}
-</footer>
+</div>
 
 <style>
-	footer {
-		color: #a7b8d1;
-		font-size: 0.82rem;
-		margin-top: 0.65rem;
+	.analytics {
+		display: grid;
+		justify-items: start;
+		gap: 0.55rem;
 	}
 
-	p {
-		margin: 0 0 0.35rem;
-	}
-
-	button {
-		background: #122039;
-		border: 1px solid #425674;
-		border-radius: 0.35rem;
-		color: #e2e8f0;
-		cursor: pointer;
-		font: inherit;
-		padding: 0.25rem 0.5rem;
-	}
+	p { margin: 0; }
 </style>

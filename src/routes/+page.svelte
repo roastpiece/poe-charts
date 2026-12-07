@@ -5,7 +5,6 @@
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import DataAsOf from '#lib/DataAsOf.svelte';
 	import Hint from '#lib/Hint.svelte';
-	import MarketFooter from '#lib/MarketFooter.svelte';
 	import MarketHeader from '#lib/MarketHeader.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import Sparkline from '#lib/chart/Sparkline.svelte';
@@ -359,8 +358,6 @@
 		</nav>
 	{/if}
 </main>
-
-<MarketFooter browserEnabled={data.browserAnalyticsEnabled} serverEnabled={data.serverAnalyticsEnabled} />
 
 <style>
 	.markets-page { width: min(100%, 94rem); margin: 0 auto; padding: 1.2rem var(--page-gutter) 0; }

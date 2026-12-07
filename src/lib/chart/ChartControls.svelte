@@ -601,8 +601,18 @@
 <style>
 	.realm-choice { flex: none; }
 	.league-choice { width: clamp(8rem, 22vw, 16rem); }
+	:global(html:has(.chart-page)),
+	:global(body:has(.chart-page)) {
+		height: 100%;
+		overflow: hidden;
+	}
+	:global(body:has(.chart-page)) {
+		display: flex;
+		flex-direction: column;
+	}
 	.chart-page {
-		height: max(33rem, calc(100dvh - 3.55rem));
+		flex: 1;
+		min-height: 0;
 		display: flex;
 		flex-direction: column;
 	}
@@ -662,8 +672,7 @@
 	.chip-remove { min-height: 1.8rem; }
 	@media (max-width: 899px) {
 		.league-choice { flex: 1; width: auto; min-width: 0; max-width: 17rem; }
-		.chart-page { height: auto; }
-		.workspace { height: clamp(32rem, 74dvh, 46rem); flex: none; }
+		.chart-page { min-height: 0; }
 		.plot-toolbar { padding-inline: var(--page-gutter); }
 		.mobile-actions { display: grid; gap: 0.55rem; padding: 0.6rem var(--page-gutter) 0; }
 	}
