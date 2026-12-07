@@ -1,3 +1,4 @@
+import { CHAOS_ORB, DIVINE_ORB, preferredMarketQuote } from '../marketQuote.ts';
 import type { Realm } from '../realm.ts';
 import { getPool } from './pool.ts';
 
@@ -24,9 +25,6 @@ export const OVERVIEW_PAGE_SIZE = 50;
 const SPARKLINE_BUCKET_SECONDS = 30 * 60;
 /** Overview ticks are hourly. A jump longer than this is a missing sample. */
 const SPARKLINE_GAP_SECONDS = 60 * 60;
-
-const CHAOS_ORB = 'Metadata/Items/Currency/CurrencyRerollRare';
-const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
 
 export type OverviewSort = 'base' | 'quote' | 'divine';
 
@@ -192,8 +190,8 @@ type StoredPair = {
  * Returns true when the stored base and quote should be swapped.
  */
 const shouldSwapStoredPair = (baseItem: string, quoteItem: string, tick: RatioTick | undefined): boolean => {
-	if (baseItem === CHAOS_ORB || quoteItem === CHAOS_ORB) return baseItem === CHAOS_ORB;
-	if (baseItem === DIVINE_ORB || quoteItem === DIVINE_ORB) return baseItem === DIVINE_ORB;
+	const preferredQuote = preferredMarketQuote(baseItem, quoteItem);
+	if (preferredQuote) return baseItem === preferredQuote;
 	const rate = tick ? quotePerBase(tick) : null;
 	return rate != null && rate > 1;
 };
@@ -569,7 +567,7 @@ export const listPairSparklines = async (
 		}
 
 		if (points.length < 2) {
-			sparklines.set(fileKey, { points: [], changePercent: null });
+			sparklines.set(fileKey, { points, changePercent: null });
 			continue;
 		}
 

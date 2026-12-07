@@ -42,6 +42,8 @@
 	aria-label={`${label}: ${text}`}
 	bind:this={trigger}
 	onpointerenter={positionTooltip}
+	onclick={positionTooltip}
+	onkeydown={(event) => { if (event.key === 'Escape' && visible) { event.preventDefault(); event.stopPropagation(); hideTooltip(); } }}
 	onpointerleave={hideTooltip}
 	onfocus={positionTooltip}
 	onblur={hideTooltip}
@@ -60,11 +62,12 @@
 <style>
 	.hint {
 		display: inline-flex;
+		min-height: 0;
 		flex: none;
 		padding: 0;
 		border: 0;
 		background: none;
-		color: #94a3b8;
+		color: var(--muted);
 		cursor: help;
 	}
 
@@ -75,11 +78,11 @@
 
 	.hint:hover,
 	.hint:focus-visible {
-		color: #e2e8f0;
+		color: var(--text);
 	}
 
 	.hint:focus-visible {
-		outline: 1px solid #7dd3fc;
+		outline: 1px solid var(--accent);
 		outline-offset: 2px;
 		border-radius: 999px;
 	}
@@ -90,11 +93,11 @@
 		box-sizing: border-box;
 		margin: 0;
 		padding: 0.35rem 0.5rem;
-		border: 1px solid #334155;
+		border: 1px solid var(--border);
 		border-radius: 0.35rem;
-		background: #0f172a;
+		background: var(--surface-raised);
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-		color: #e2e8f0;
+		color: var(--text);
 		font-size: 0.75rem;
 		font-weight: 400;
 		letter-spacing: normal;

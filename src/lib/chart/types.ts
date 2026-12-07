@@ -117,6 +117,7 @@ export type MarketOptions = {
 };
 
 export type CurrencyOption = {
+	icon?: string | null;
 	key: string;
 	path: string;
 	label: string;

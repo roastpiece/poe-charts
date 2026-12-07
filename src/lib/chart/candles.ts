@@ -4,7 +4,7 @@ import type { CandlePoint, MarketSeriesEntry, StockBar, StockInterval, VolumePoi
 
 export const RATIO_OUTLIER_MULTIPLIER = 4;
 
-const VOLUME_COLOR = 'rgba(14, 165, 233, 0.65)';
+const VOLUME_COLOR = '#b29f86';
 
 export const getValueByKey = (record: Record<string, number> | undefined, key: string): number | undefined => {
 	if (!record) return undefined;
@@ -123,7 +123,7 @@ export type RawRangeCandle = {
 	wickColor: string;
 };
 
-export const toRawRangeCandles = (candles: CandlePoint[], up = '#22c55e', down = '#ef4444'): RawRangeCandle[] => {
+export const toRawRangeCandles = (candles: CandlePoint[], up = '#65e4a3', down = '#ff817d'): RawRangeCandle[] => {
 	let previousMidpoint: number | null = null;
 	return candles.map((candle) => {
 		const midpoint = (candle.high + candle.low) / 2;

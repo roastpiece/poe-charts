@@ -9,3 +9,57 @@
 </svelte:head>
 
 {@render children()}
+
+<style>
+	:global(html) {
+		color-scheme: dark;
+		--page: #0b0b0b;
+		--surface: #171614;
+		--chart-background: #0d0d0e;
+		--chart-grid: #292725;
+		--surface-raised: #252320;
+		--surface-hover: #302d29;
+		--input: #12110f;
+		--border: #625b50;
+		--control-border: #777064;
+		--text: #faf6ee;
+		--muted: #d4cbbe;
+		--accent: #cfb38b;
+		--accent-surface: #2b2823;
+		--positive: #65e4a3;
+		--negative: #ff817d;
+		--page-gutter: clamp(0.75rem, 2.2vw, 2rem);
+		--heading-font: 'Baskervville', Georgia, serif;
+	}
+	:global(*, *::before, *::after) { box-sizing: border-box; }
+	:global(body) {
+		margin: 0;
+		background: var(--page);
+		color: var(--text);
+		font: 0.9375rem 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+	}
+	:global(button, input, select, textarea) { font: inherit; }
+	:global(button, select, input:not([type="checkbox"]):not([type="radio"]), textarea) {
+		color: var(--text);
+		background: var(--input);
+		border: 1px solid var(--control-border);
+		border-radius: 0.35rem;
+	}
+	:global(button, select) { min-height: 2.15rem; padding: 0.35rem 0.6rem; }
+	:global(button, summary) { cursor: pointer; }
+	:global(button:hover:not(:disabled), select:hover:not(:disabled)) { background: var(--surface-hover); }
+	:global(:disabled) { opacity: 0.65; cursor: not-allowed; }
+	:global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+	:global(a) { color: var(--accent); }
+	:global(.sr-only) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
+	}
+</style>

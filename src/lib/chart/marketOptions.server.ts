@@ -1,7 +1,7 @@
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
 import { listMarkets } from '#lib/common/db/series.ts';
 import type { Realm } from '#lib/common/realm.ts';
-import { itemKey, itemLabel, loadItemNames } from '#lib/items.ts';
+import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath, type ItemDescription } from '#lib/items.ts';
 import { remember } from '#lib/responseCache.ts';
 import type { MarketOptions, MarketPairOption } from './types';
 
@@ -28,6 +28,7 @@ const toMarketPairOption = (
 	basePath: string,
 	quotePath: string,
 	names: Map<string, string>,
+	items: Map<string, ItemDescription>,
 	realm: Realm
 ): MarketPairOption => {
 	const leftName = itemLabel(names, basePath, realm);
@@ -39,12 +40,14 @@ const toMarketPairOption = (
 		base: {
 			key: itemKey(basePath),
 			path: basePath,
-			label: leftName
+			label: leftName,
+			icon: itemIconUrl(items, basePath, realm)
 		},
 		quote: {
 			key: itemKey(quotePath),
 			path: quotePath,
-			label: rightName
+			label: rightName,
+			icon: itemIconUrl(items, quotePath, realm)
 		}
 	};
 };
@@ -54,9 +57,9 @@ const leagueMarketCache = new Map<string, Promise<MarketPairOption[]>>();
 const loadLeagueMarkets = (realm: Realm, league: string, latestTs: number | null): Promise<MarketPairOption[]> =>
 	remember(leagueMarketCache, `${realm}\0${league}\0${latestTs ?? ''}`, async () => {
 		const markets = await listMarkets(realm, league);
-		const names = await getBaseItemsByPathLower(realm);
+		const [names, items] = await Promise.all([getBaseItemsByPathLower(realm), loadItemsByPath(realm)]);
 		const pairs = markets.map((market) =>
-			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names, realm)
+			toMarketPairOption(market.fileKey, market.baseItem, market.quoteItem, names, items, realm)
 		);
 		return pairs.toSorted((a, b) => a.label.localeCompare(b.label));
 	});

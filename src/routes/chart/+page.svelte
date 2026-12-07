@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { isStandardLeague } from '#lib/common/leagueNames.ts';
 	import { isPermanentLeague } from '#lib/common/leagueSummaries.ts';
 	import ComparisonLeague from '#lib/chart/ComparisonLeague.svelte';
@@ -9,19 +9,21 @@
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
+	import MarketFooter from '#lib/MarketFooter.svelte';
+	import { preferredMarketQuote } from '#lib/common/marketQuote.ts';
+	import { readSavedOverview } from '#lib/overviewScroll.ts';
+	import ChartMarkets from '#lib/chart/ChartMarkets.svelte';
 	import ChartControls from '#lib/chart/ChartControls.svelte';
 	import DrawingDataModal from '#lib/chart/DrawingDataModal.svelte';
 	import PriceChart from '#lib/chart/PriceChart.svelte';
-	import { buildChartSeries } from '#lib/chart/candles.ts';
+	import { buildChartSeries, getRepresentativeRate } from '#lib/chart/candles.ts';
 	import { createTimeZoneOptions } from '#lib/chart/constants.ts';
-	import {
-		getQuoteOptionsFromPairs,
-		syncPairSelectionState
-	} from '#lib/chart/pairs.ts';
+	import { syncPairSelectionState } from '#lib/chart/pairs.ts';
 	import {
 		hydrateIndicatorConfigs,
+		isPairBookmarked,
 		loadPairDrawings,
 		loadPairIndicatorsRaw,
 		loadPairMarketIndicators,
@@ -38,10 +40,7 @@
 	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '#lib/chart/seriesLoad.ts';
 	import type {
 		ChartMode,
-		CurrencyOption,
 		IndicatorConfig,
-		IndicatorPlacement,
-		IndicatorType,
 		LeagueOption,
 		MarketIndicatorConfig,
 		MarketPairOption,
@@ -72,29 +71,53 @@
 	let optionError = $state('');
 	let leagueOptions = $state<LeagueOption[]>([]);
 	let marketPairs = $state<MarketPairOption[]>([]);
-	let baseCurrencyOptions = $state<CurrencyOption[]>([]);
-	let quoteCurrencyOptions = $state<CurrencyOption[]>([]);
-	let leagueInput = $state('');
 	let baseCurrencyKey = $state('Metadata_Items_Currency_CurrencyRerollRare');
 	let quoteCurrencyKey = $state('Metadata_Items_Currency_CurrencyModValues');
-	let baseCurrencyInput = $state('');
-	let quoteCurrencyInput = $state('');
-	let showStaleLeagues = $state(false);
 	const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 	let selectedTimeZone = $state(browserTimeZone);
 	let urlSyncEnabled = false;
-	let forcePairReverse = $state(false);
+	let reversalOverride = $state<boolean | null>(null);
+	let displayedRate = $state<number | null>(null);
+	let displayedReversed = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
 	let indicatorConfigs = $state<IndicatorConfig[]>([]);
 	let marketIndicatorConfigs = $state<MarketIndicatorConfig[]>([]);
-	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
-	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
 	let drawingDataText = $state('');
+	let drawingImportError = $state('');
+	let drawingToolsOpen = $state(false);
 	let showDrawingDataModal = $state(false);
 	let drawingModalMode = $state<'import' | 'export'>('export');
 	let chartMode = $state<ChartMode>('raw-range-candles');
 	let barSizeHours = $state(1);
 	let pairBookmarks = $state<PairBookmark[]>([]);
+
+	const MARKET_PANEL_KEY = 'poe-charts.chart-market-panel';
+	let overviewOrigin = $state.raw<ReturnType<typeof readSavedOverview>>(null);
+	let mobile = $state(false);
+	let desktopMarketsOpen = $state(false);
+	let mobileMarketsOpen = $state(false);
+	const marketsOpen = $derived(mobile ? mobileMarketsOpen : desktopMarketsOpen);
+	const defaultMarketsHref = $derived(`/?${new URLSearchParams({ realm, league })}`);
+	const marketsHref = $derived(
+		overviewOrigin?.input?.realm === realm && overviewOrigin.input.league === league
+			? overviewOrigin.href : defaultMarketsHref
+	);
+	const chartHref = $derived(page.url.pathname + page.url.search);
+	const setMarketsOpen = (open: boolean) => {
+		if (mobile) mobileMarketsOpen = open;
+		else {
+			desktopMarketsOpen = open;
+			try { localStorage.setItem(MARKET_PANEL_KEY, String(open)); } catch { /* Storage is optional. */ }
+		}
+	};
+	const closeMarkets = () => {
+		setMarketsOpen(false);
+		if (!mobile) document.getElementById('chart-markets-toggle')?.focus();
+	};
+
+	afterNavigate((navigation) => {
+		if (!navigation.shallow && navigation.from?.url.pathname === '/') overviewOrigin = readSavedOverview();
+	});
 
 	let histories = $state.raw<PairHistory[] | null>(null);
 	let historyError = $state('');
@@ -164,7 +187,7 @@
 	let loadedPairQuoteCurrency = '';
 	let loadedPairRealm: Realm | '' = '';
 	let loadedPairLeague = '';
-	let autoPairReversed = $state(false);
+	let pairContextReady = false;
 	let loadedStart: number | null = null;
 	let loadedEnd: number | null = null;
 	let mainForwardStop: { latest: number | null } | undefined;
@@ -190,14 +213,14 @@
 	};
 
 	const persistDrawings = (raw: string) => {
-		if (typeof window === 'undefined') return;
+		if (typeof window === 'undefined' || !pairContextReady) return;
 		const { persistedRealm, persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 		savePairDrawings(window.localStorage, persistedRealm, persistedLeague, persistedBase, persistedQuote, raw);
 	};
 
 	const persistCurrentPairIndicators = () => {
-		if (typeof window === 'undefined') return;
+		if (typeof window === 'undefined' || !pairContextReady) return;
 		const { persistedRealm, persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
 		if (!persistedBase || !persistedQuote || !persistedLeague) return;
 		savePairIndicators(
@@ -217,6 +240,13 @@
 			marketIndicatorConfigs
 		);
 	};
+
+	beforeNavigate((navigation) => {
+		if (navigation.shallow || navigation.to?.url.pathname === '/chart') return;
+		const raw = chartView?.exportDrawingsJson();
+		if (raw != null) persistDrawings(raw);
+		persistCurrentPairIndicators();
+	});
 
 	const restoreDrawingsForSelectedPair = () => {
 		if (typeof window === 'undefined') return;
@@ -259,11 +289,14 @@
 		} catch {
 			drawingDataText = raw;
 		}
+		drawingImportError = '';
 		drawingModalMode = 'export';
 		showDrawingDataModal = true;
 	};
 
 	const openImportDrawings = () => {
+		drawingImportError = '';
+		drawingDataText = '';
 		drawingModalMode = 'import';
 		showDrawingDataModal = true;
 	};
@@ -271,12 +304,14 @@
 	const importDrawings = () => {
 		if (!chartView || !drawingDataText.trim()) return;
 		try {
+			const drawings: unknown = JSON.parse(drawingDataText);
+			if (!Array.isArray(drawings)) throw new Error('Drawing JSON must contain an array of drawings.');
 			chartView.importDrawingsJson(drawingDataText);
 			const raw = chartView.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);
 			showDrawingDataModal = false;
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not import drawings';
+			drawingImportError = err instanceof Error ? err.message : 'Could not import drawings';
 		}
 	};
 
@@ -291,7 +326,6 @@
 
 		if (leagueParam && leagueParam.length > 0) {
 			league = leagueParam;
-			leagueInput = leagueParam;
 		}
 
 		if (baseParam && baseParam.length > 0) baseCurrencyKey = baseParam;
@@ -307,40 +341,15 @@
 		url.searchParams.set('league', league);
 		url.searchParams.set('base', baseCurrencyKey);
 		url.searchParams.set('quote', quoteCurrencyKey);
-		if (url.href !== window.location.href) replaceState(url, page.state);
-	};
-
-	const syncCurrencyInputs = () => {
-		const selectedBase = baseCurrencyOptions.find((entry) => entry.key === baseCurrencyKey);
-		const selectedQuote = quoteCurrencyOptions.find((entry) => entry.key === quoteCurrencyKey);
-		baseCurrencyInput = selectedBase ? selectedBase.label : baseCurrencyKey;
-		quoteCurrencyInput = selectedQuote ? selectedQuote.label : quoteCurrencyKey;
-		leagueInput = league;
+		if (url.href !== window.location.href) void goto(url, { shallow: true, replace: true, state: page.state });
 	};
 
 	const syncPairSelection = () => {
-		const nextState = syncPairSelectionState({
-			marketPairs,
-			baseCurrencyKey,
-			quoteCurrencyKey
-		});
-		baseCurrencyOptions = nextState.baseCurrencyOptions;
-		quoteCurrencyOptions = nextState.quoteCurrencyOptions;
-		baseCurrencyKey = nextState.baseCurrencyKey;
-		quoteCurrencyKey = nextState.quoteCurrencyKey;
-		marketFile = nextState.marketFile;
-		if (marketPairs.length === 0) {
-			baseCurrencyInput = '';
-			quoteCurrencyInput = '';
-		}
-		syncCurrencyInputs();
+		const next = syncPairSelectionState({ marketPairs, baseCurrencyKey, quoteCurrencyKey });
+		baseCurrencyKey = next.baseCurrencyKey;
+		quoteCurrencyKey = next.quoteCurrencyKey;
+		marketFile = next.marketFile;
 		syncSelectionToUrl();
-	};
-
-	const seriesTitle = (shouldReverse: boolean): string | undefined => {
-		return shouldReverse
-			? baseCurrencyOptions.find((option) => option.key === baseCurrencyKey)?.label
-			: quoteCurrencyOptions.find((option) => option.key === quoteCurrencyKey)?.label;
 	};
 
 	const rebuildSeriesFromLoadedEntries = (fitContent = false, preservePriceRange = true) => {
@@ -369,16 +378,25 @@
 			entries: allEntries,
 			baseCurrency: activeBaseCurrency,
 			quoteCurrency: activeQuoteCurrency,
-			forcePairReverse,
-			autoReverseIfQuoteLower,
+			forcePairReverse: reversalOverride === true,
+			autoReverseIfQuoteLower: reversalOverride === null && autoReverseIfQuoteLower,
 			barSizeHours
 		});
-		autoPairReversed = built.autoPairReversed;
+		displayedReversed = built.shouldReverse;
+		const quoteIsBase = preferredMarketQuote(activeBaseCurrency, activeQuoteCurrency) === activeBaseCurrency;
+		const referenceRate = getRepresentativeRate(
+			allEntries,
+			quoteIsBase ? activeQuoteCurrency : activeBaseCurrency,
+			quoteIsBase ? activeBaseCurrency : activeQuoteCurrency
+		);
+		displayedRate = referenceRate != null && referenceRate > 0
+			? (built.shouldReverse === quoteIsBase ? referenceRate : 1 / referenceRate)
+			: null;
 
 		chartView?.render(built.candles, built.volumes, built.stocks, {
 			fitContent,
 			preservePriceRange,
-			title: seriesTitle(built.shouldReverse),
+			title: built.shouldReverse ? selectedPair?.base.label : selectedPair?.quote.label,
 			chartMode,
 			barSizeHours,
 			indicatorConfigs,
@@ -395,6 +413,8 @@
 		mainForwardStop = undefined;
 		mainForwardRequest = undefined;
 		loader.resetEntries();
+		displayedRate = null;
+		displayedReversed = reversalOverride === true;
 		loadedStart = null;
 		loadedEnd = null;
 		activeLeague = '';
@@ -534,6 +554,7 @@
 			loadedPairRealm !== realm || loadedPairLeague !== league ||
 			loadedPairBaseCurrency !== baseCurrencyKey || loadedPairQuoteCurrency !== quoteCurrencyKey
 		);
+		pairContextReady = false;
 		const load = loadData(initial, initialSelection);
 		const version = loader.requestVersion;
 		await load;
@@ -542,34 +563,23 @@
 		loadedPairLeague = league;
 		loadedPairBaseCurrency = baseCurrencyKey;
 		loadedPairQuoteCurrency = quoteCurrencyKey;
+		pairContextReady = true;
 		restoreDrawingsForSelectedPair();
 		restoreIndicatorsForSelectedPair();
 	};
 
-	const onBaseCurrencyChange = () => {
-		quoteCurrencyOptions = getQuoteOptionsFromPairs(marketPairs, baseCurrencyKey);
-		quoteCurrencyKey = '';
-		quoteCurrencyInput = '';
-		marketFile = '';
-		selection = undefined;
-		loader.bump();
-		loading = false;
-		syncSelectionToUrl();
-	};
-
-	const onQuoteCurrencyChange = async () => {
-		if (!quoteCurrencyKey) return;
-		syncPairSelection();
-		if (!marketFile) return;
-		await loadDataForSelectedPair();
-	};
-
-	const selectBookmarkedPair = async (pair: MarketPairOption) => {
+	const selectPair = (pair: MarketPairOption) => {
+		if (pair.value === marketFile) return;
+		reversalOverride = null;
 		baseCurrencyKey = pair.base.key;
-		quoteCurrencyOptions = getQuoteOptionsFromPairs(marketPairs, baseCurrencyKey);
 		quoteCurrencyKey = pair.quote.key;
 		syncPairSelection();
-		await loadDataForSelectedPair();
+		void loadDataForSelectedPair();
+	};
+
+	const selectListedPair = (pair: MarketPairOption) => {
+		selectPair(pair);
+		if (mobile) setMarketsOpen(false);
 	};
 
 	const onRangeChange = (next: RangeValue) => {
@@ -657,7 +667,6 @@
 
 			leagueOptions = payload.leagues;
 			league = payload.league;
-			leagueInput = league;
 			leagueLatest = payload.latest;
 			marketPairs = payload.marketPairs;
 
@@ -701,7 +710,9 @@
 		await loadDataForSelectedPair(false);
 	};
 
-	const onRealmChange = async () => {
+	const onRealmChange = async (nextRealm: Realm) => {
+		realm = nextRealm;
+		reversalOverride = null;
 		comparisons = [];
 		loading = true;
 		error = '';
@@ -723,7 +734,9 @@
 		void loadDataForSelectedPair();
 	};
 
-	const onLeagueChange = async () => {
+	const onLeagueChange = async (nextLeague: string) => {
+		league = nextLeague;
+		reversalOverride = null;
 		loading = true;
 		error = '';
 		loader.bump();
@@ -759,6 +772,15 @@
 		urlSyncEnabled = true;
 		pairBookmarks = readPairBookmarks(window.localStorage);
 		chartView?.applyTimeZone(selectedTimeZone);
+		const viewport = window.matchMedia('(max-width: 899px)');
+		const setViewport = () => {
+			mobile = viewport.matches;
+			mobileMarketsOpen = false;
+			drawingToolsOpen = false;
+		};
+		setViewport();
+		viewport.addEventListener('change', setViewport);
+		try { desktopMarketsOpen = localStorage.getItem(MARKET_PANEL_KEY) === 'true'; } catch { /* Storage is optional. */ }
 
 		void (async () => {
 			loading = true;
@@ -780,6 +802,7 @@
 
 		return () => {
 			stopHourlyRefresh();
+			viewport.removeEventListener('change', setViewport);
 			optionsRequestVersion++;
 			loader.bump();
 			const raw = chartView?.exportDrawingsJson();
@@ -790,153 +813,103 @@
 </script>
 
 <svelte:head>
-	<title
-		>{baseCurrencyInput && quoteCurrencyInput
-			? `${baseCurrencyInput} / ${quoteCurrencyInput}${league ? ` — ${league}` : ''}`
-			: 'Currency Chart'} | PoE Charts</title
-	>
+	<title>{selectedPair ? `${selectedPair.label}${league ? ` · ${league}` : ''}` : 'Chart'} | PoE Charts</title>
 </svelte:head>
 
-<main class="page">
-	<div class="app-shell">
-		{#snippet comparisonControls()}
-			{#if chartView && selectedPair && mainHistory && (comparisonWindow || range === 'all')}
-				{#each comparisons as name (name)}
-					{@const history = histories?.find(h => h.league === name)}
-					{#if history}
-						<ComparisonLeague {realm} {history} mainFirst={mainHistory.first} base={selectedPair.base.path}
-							quote={selectedPair.quote.path} reverse={forcePairReverse || autoPairReversed} hours={barSizeHours}
-							mode={chartMode} window={windowForComparison(history)} hue={colorFor(name)} chart={chartView}
-							onloadingchange={(pending) => {
-								if (pending) loadingComparisons.add(name);
-								else loadingComparisons.delete(name);
-							}}
-							onforwardempty={(end, latest) => comparisonForwardStops.set(name, { end, latest })}
-							onremove={() => changeComparisons(comparisons.filter(other => other !== name))} />
-					{/if}
-				{/each}
+{#snippet comparisonControls()}
+	{#if chartView && selectedPair && mainHistory && (comparisonWindow || range === 'all')}
+		{#each comparisons as name (name)}
+			{@const history = histories?.find(h => h.league === name)}
+			{#if history}
+				<ComparisonLeague {realm} {history} mainFirst={mainHistory.first} base={selectedPair.base.path}
+					quote={selectedPair.quote.path} reverse={displayedReversed} hours={barSizeHours}
+					mode={chartMode} window={windowForComparison(history)} hue={colorFor(name)} chart={chartView}
+					onloadingchange={(pending) => {
+						if (pending) loadingComparisons.add(name);
+						else loadingComparisons.delete(name);
+					}}
+					onforwardempty={(end, latest) => comparisonForwardStops.set(name, { end, latest })}
+					onremove={() => changeComparisons(comparisons.filter(other => other !== name))} />
 			{/if}
-		{/snippet}
-		<ChartControls
-			{comparisonControls}
-			{comparisonOptions}
-			{comparisonHint}
-			onaddcomparison={name => changeComparisons([...comparisons, name])}
-			bind:realm
-			bind:league
-			bind:leagueInput
-			bind:showStaleLeagues
-			bind:range
-			{barSizeHours}
-			bind:baseCurrencyKey
-			bind:quoteCurrencyKey
-			bind:baseCurrencyInput
-			bind:quoteCurrencyInput
-			bind:selectedTimeZone
-			bind:chartMode
-			bind:forcePairReverse
-			bind:autoReverseIfQuoteLower
-			bind:pendingIndicatorType
-			bind:pendingIndicatorPlacement
-			bind:indicatorConfigs
-			bind:marketIndicatorConfigs
-			{pairBookmarks}
-			{leagueOptions}
-			{marketPairs}
-			{baseCurrencyOptions}
-			{quoteCurrencyOptions}
-			{leagueLatest}
-			{loading}
-			{loadingOptions}
-			{optionError}
-			{autoPairReversed}
-			timeZoneOptions={TIMEZONE_OPTIONS}
-			onrealmchange={onRealmChange}
-			onleaguechange={onLeagueChange}
-			onbasechange={onBaseCurrencyChange}
-			onquotechange={onQuoteCurrencyChange}
-			onrangechange={onRangeChange}
-			onbarsizechange={onBarSizeChange}
-			ontimezonechange={(timeZone) => {
-				selectedTimeZone = timeZone;
-				chartView?.applyTimeZone(timeZone);
-			}}
-			onchartmodechange={(mode) => {
-				chartMode = mode;
-				chartView?.onModeChange(mode, barSizeHours);
-			}}
-			onrefresh={() => loadDataForSelectedPair(false)}
-			ontogglebookmark={togglePairBookmark}
-			onselectbookmark={selectBookmarkedPair}
-			onvisualizationchange={(next) => {
-				forcePairReverse = next.forcePairReverse;
-				autoReverseIfQuoteLower = next.autoReverseIfQuoteLower;
-				if (loader.entries.size === 0) return;
-				rebuildSeriesFromLoadedEntries(true, false);
-			}}
-			onindicatorschange={onIndicatorsChange}
-			onmarketindicatorschange={onMarketIndicatorsChange}
-			onexportdrawings={exportDrawings}
-			onimportdrawings={openImportDrawings}
-		/>
+		{/each}
+	{/if}
+{/snippet}
+
+{#snippet drawingActions()}
+	<div class="drawing-actions">
+		<button type="button" disabled={loading || !selectedPair} onclick={openImportDrawings}>Import drawings</button>
+		<button type="button" disabled={loading || !selectedPair} onclick={exportDrawings}>Export drawings</button>
+	</div>
+{/snippet}
+
+{#snippet workspace(toolbar: Snippet, identity: Snippet)}
+	<div class="chart-layout" class:with-markets={marketsOpen && !mobile}>
+		<ChartMarkets origin={overviewOrigin?.input} {realm} league={loadingOptions ? '' : league} pairs={loadingOptions ? [] : marketPairs} bookmarks={pairBookmarks}
+			activePair={marketFile} open={marketsOpen} {mobile} onclose={closeMarkets} onselect={selectListedPair} />
 		<PriceChart
 			bind:this={chartView}
 			{loading}
 			{error}
+			{toolbar}
+			{identity}
+			{mobile}
+			{drawingToolsOpen}
+			{drawingActions}
+			onclosedrawingtools={() => { drawingToolsOpen = false; }}
 			onvisiblechange={(visible) => void maybeLoadMoreForVisibleRange(visible.start, visible.end, visible.panningRight, visible.atRightEdge)}
 			ondrawingchange={persistDrawings}
 		/>
 	</div>
+{/snippet}
 
-	<DrawingDataModal
-		open={showDrawingDataModal}
-		mode={drawingModalMode}
-		bind:text={drawingDataText}
-		onclose={() => (showDrawingDataModal = false)}
-		onimport={importDrawings}
-	/>
-</main>
+<ChartControls
+	{comparisonControls} {comparisonOptions} {comparisonHint} comparisonCount={comparisons.length}
+	onaddcomparison={name => changeComparisons([...comparisons, name])}
+	{realm} {league} {leagueOptions} {leagueLatest} {marketsHref} {chartHref}
+	{range} {barSizeHours} {selectedPair} {marketPairs}
+	rate={displayedRate} reversed={displayedReversed}
+	bookmarked={isPairBookmarked(pairBookmarks, baseCurrencyKey, quoteCurrencyKey)}
+	{loading} {loadingOptions} {optionError} autoReverse={autoReverseIfQuoteLower}
+	timeZone={selectedTimeZone} timeZoneOptions={TIMEZONE_OPTIONS} {chartMode}
+	{marketsOpen} {mobile} {workspace}
+	bind:indicatorConfigs bind:marketIndicatorConfigs
+	onrealmchange={onRealmChange} onleaguechange={onLeagueChange}
+	onretryoptions={() => void onLeagueChange(league)}
+	onselectpair={selectPair}
+	onrangechange={onRangeChange} onbarsizechange={onBarSizeChange}
+	ontimechange={(timeZone) => { selectedTimeZone = timeZone; chartView?.applyTimeZone(timeZone); }}
+	onmodechange={(mode) => { chartMode = mode; chartView?.onModeChange(mode, barSizeHours); }}
+	onrefresh={() => void loadDataForSelectedPair(false)}
+	onbookmark={togglePairBookmark}
+	onreverse={() => {
+		reversalOverride = !displayedReversed;
+		rebuildSeriesFromLoadedEntries(true, false);
+	}}
+	onautoreverse={(active) => {
+		autoReverseIfQuoteLower = active;
+		reversalOverride = null;
+		rebuildSeriesFromLoadedEntries(true, false);
+	}}
+	onmarkets={() => setMarketsOpen(!marketsOpen)}
+	ondrawingtools={() => { drawingToolsOpen = true; }}
+	onindicatorschange={onIndicatorsChange}
+	onmarketindicatorschange={onMarketIndicatorsChange}
+	onexportdrawings={exportDrawings} onimportdrawings={openImportDrawings}
+/>
+
+<DrawingDataModal open={showDrawingDataModal} mode={drawingModalMode} bind:text={drawingDataText} error={drawingImportError}
+	onclose={() => (showDrawingDataModal = false)} onimport={importDrawings} />
+
+<MarketFooter browserEnabled={page.data.browserAnalyticsEnabled} serverEnabled={page.data.serverAnalyticsEnabled} />
 
 <style>
-	:global(body) {
-		margin: 0;
-		font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-		background: radial-gradient(circle at 12% 8%, #10203f 0%, #050b18 48%, #02050d 100%);
-		color: #e2e8f0;
-		overflow: hidden;
-	}
-
-	.page {
-		width: 100%;
-		height: 100vh;
-		padding: 0.6rem;
-		display: flex;
+	.chart-layout {
+		flex: 1;
+		min-width: 0;
 		min-height: 0;
-		box-sizing: border-box;
-	}
-
-	.app-shell {
-		width: 100%;
-		height: 100%;
 		display: grid;
-		grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
-		gap: 0.6rem;
-		min-height: 0;
+		grid-template: "plot" minmax(0, 1fr) / minmax(0, 1fr);
 	}
-
-	@media (max-width: 1080px) {
-		:global(body) {
-			overflow: auto;
-		}
-
-		.page {
-			height: auto;
-			min-height: 100vh;
-		}
-
-		.app-shell {
-			grid-template-columns: 1fr;
-			grid-template-rows: auto minmax(62vh, 1fr);
-		}
-	}
+	.chart-layout.with-markets { grid-template: "plot markets" minmax(0, 1fr) / minmax(0, 1fr) clamp(15rem, 22vw, 19rem); }
+	.drawing-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
 </style>

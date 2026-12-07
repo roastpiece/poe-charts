@@ -14,10 +14,10 @@
 
 	let {
 		points,
-		up
+		change
 	}: {
 		points: Array<{ time: number; value?: number }>;
-		up: boolean;
+		change: number;
 	} = $props();
 
 	let container: HTMLDivElement | undefined = $state();
@@ -68,7 +68,7 @@
 		const half = Math.max(highest - lowest, Math.abs(mid) * SPARKLINE_MIN_SPAN) / 2;
 
 		const options = {
-			color: up ? '#22c55e' : '#ef4444',
+			color: change > 0 ? '#65e4a3' : change < 0 ? '#ff817d' : '#bdb3a3',
 			lineWidth: 2 as const,
 			priceLineVisible: false,
 			lastValueVisible: false,
@@ -119,7 +119,7 @@
 
 	.spark {
 		display: inline-block;
-		width: 6.5rem;
+		width: clamp(2rem, 5vw, 6.5rem);
 		height: 1.75rem;
 		pointer-events: none;
 		vertical-align: middle;

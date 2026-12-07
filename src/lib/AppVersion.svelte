@@ -7,7 +7,7 @@
 <style>
 	.version {
 		margin: 0.35rem 0 0;
-		color: #64748b;
+		color: var(--muted);
 		font-size: 0.68rem;
 		font-weight: 600;
 		letter-spacing: 0.04em;

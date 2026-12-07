@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import {
 		CandlestickSeries,
 		ColorType,
@@ -38,16 +38,29 @@
 	let {
 		loading,
 		error,
+		toolbar,
+		identity,
+		mobile,
+		drawingToolsOpen,
+		drawingActions,
+		onclosedrawingtools,
 		onvisiblechange,
 		ondrawingchange
 	}: {
 		loading: boolean;
 		error: string;
+		toolbar: Snippet;
+		identity: Snippet;
+		mobile: boolean;
+		drawingToolsOpen: boolean;
+		drawingActions: Snippet;
+		onclosedrawingtools: () => void;
 		onvisiblechange?: (range: { start: number; end: number; panningRight: boolean; atRightEdge: boolean }) => void;
 		ondrawingchange?: (raw: string) => void;
 	} = $props();
 
 	let priceChartContainer: HTMLDivElement | undefined = $state();
+	let plotLegend: HTMLElement;
 	let priceChart: IChartApi | null = null;
 	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
 	let midpointSeries: ISeriesApi<'Line'> | null = null;
@@ -143,7 +156,7 @@
 	};
 
 	const getChartHeight = (): number =>
-		Math.max(420, priceChartContainer?.clientHeight || Math.floor(window.innerHeight - 250));
+		priceChartContainer?.clientHeight || 420;
 
 	const clearIndicatorSeries = () => {
 		if (!priceChart) return;
@@ -170,7 +183,7 @@
 		for (let paneIndex = 2; paneIndex < panes.length; paneIndex += 1) {
 			panes[paneIndex].setStretchFactor(2);
 			priceChart.priceScale('right', paneIndex).applyOptions({
-				borderColor: '#334155',
+				borderColor: '#625b50',
 				scaleMargins: { top: 0.08, bottom: 0.08 }
 			});
 		}
@@ -284,8 +297,8 @@
 						createHLCAreaSeries(chart, {
 							title: config.currency === 'both' ? 'Base stock' : 'Stock range',
 							priceFormat: { type: 'custom', formatter: formatRawStock },
-							highLineColor: '#38bdf8',
-							lowLineColor: '#0284c7',
+							highLineColor: '#f3c891',
+							lowLineColor: '#5ac2f5',
 							closeLineColor: '#e0f2fe',
 							highAreaColor: 'rgba(56, 189, 248, 0.18)',
 							lowAreaColor: 'rgba(14, 165, 233, 0.10)',
@@ -301,7 +314,7 @@
 							title: config.currency === 'both' ? 'Quote stock' : 'Stock range',
 							priceFormat: { type: 'custom', formatter: formatRawStock },
 							highLineColor: '#a78bfa',
-							lowLineColor: '#7c3aed',
+							lowLineColor: '#b999ff',
 							closeLineColor: '#ede9fe',
 							highAreaColor: 'rgba(167, 139, 250, 0.16)',
 							lowAreaColor: 'rgba(124, 58, 237, 0.10)',
@@ -382,7 +395,7 @@
 	};
 
 	const drawPrices = ({ priceSeries, midpointSeries, highSeries, lowSeries }: PriceLines,
-		candles: CandlePoint[], up?: string, down?: string) => {
+		candles: CandlePoint[]) => {
 		if (showsFullOhlc() || activeChartMode === 'synthetic-candles') {
 			priceSeries.applyOptions({ visible: true });
 			midpointSeries.applyOptions({ visible: false });
@@ -397,7 +410,8 @@
 			midpointSeries.applyOptions({ visible: false });
 			highSeries.applyOptions({ visible: false });
 			lowSeries.applyOptions({ visible: false });
-			priceSeries.setData(toRawRangeCandles(candles, up, down));
+			const { upColor, downColor } = priceSeries.options();
+			priceSeries.setData(toRawRangeCandles(candles, upColor, downColor));
 			midpointSeries.setData([]);
 			highSeries.setData([]);
 			lowSeries.setData([]);
@@ -426,8 +440,8 @@
 
 	export function drawComparison(name: string, hue: number, candles: CandlePoint[], volumes: VolumePoint[], fit: boolean) {
 		if (!priceChart) return;
-		const up = `hsl(${hue}, 85%, 72%)`;
-		const down = `hsl(${hue}, 70%, 45%)`;
+		const up = `hsl(${hue}, 89%, 76%)`;
+		const down = `hsl(${hue}, 79%, 56%)`;
 		let group = comparisons.get(name);
 		if (!group && !candles.length && !volumes.length) return;
 		if (!group) {
@@ -440,7 +454,7 @@
 					wickUpColor: up, wickDownColor: down, borderVisible: false, priceLineVisible: false }),
 				midpointSeries: line(true), highSeries: line(false), lowSeries: line(false),
 				volume: priceChart.addSeries(HistogramSeries, { title: name, priceFormat: { type: 'volume' },
-					priceLineVisible: false, color: `hsla(${hue}, 80%, 65%, 0.48)` }, 1)
+					priceLineVisible: false, color: `hsla(${hue}, 80%, 68%, 0.68)` }, 1)
 			};
 			comparisons.set(name, group);
 			priceChart.priceScale('right').applyOptions({ autoScale: true });
@@ -450,7 +464,7 @@
 		const { shiftVisibleRangeOnNewBar } = timeScale.options();
 		timeScale.applyOptions({ shiftVisibleRangeOnNewBar: false });
 		try {
-			drawPrices(group, candles, up, down);
+			drawPrices(group, candles);
 			group.volume.setData(volumes.map(({ time, value }) => ({ time, value })));
 		} finally {
 			timeScale.applyOptions({ shiftVisibleRangeOnNewBar });
@@ -592,30 +606,38 @@
 		if (!priceChartContainer) return;
 
 		activeTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+		const container = priceChartContainer;
+		const styles = getComputedStyle(container);
+		const themeColor = (name: string) => styles.getPropertyValue(name).trim();
+		const border = themeColor('--border');
+		const valueMarker = themeColor('--control-border');
+		const grid = themeColor('--chart-grid');
+		const up = themeColor('--positive');
+		const down = themeColor('--negative');
 
-		priceChart = createChart(priceChartContainer, {
+		priceChart = createChart(container, {
 			height: getChartHeight(),
 			crosshair: {
 				mode: CrosshairMode.Normal,
 			},
 			layout: {
-				background: { type: ColorType.Solid, color: '#0f172a' },
-				textColor: '#cbd5e1',
+				background: { type: ColorType.Solid, color: themeColor('--chart-background') },
+				textColor: themeColor('--muted'),
 				panes: {
 					enableResize: true,
-					separatorColor: '#1f2937',
-					separatorHoverColor: 'rgba(100, 116, 139, 0.35)'
+					separatorColor: border,
+					separatorHoverColor: 'rgba(167, 143, 101, 0.35)'
 				}
 			},
 			grid: {
-				vertLines: { color: '#1e293b' },
-				horzLines: { color: '#1e293b' }
+				vertLines: { color: grid },
+				horzLines: { color: grid }
 			},
 			rightPriceScale: {
-				borderColor: '#334155'
+				borderColor: border
 			},
 			timeScale: {
-				borderColor: '#334155',
+				borderColor: border,
 				timeVisible: true,
 				rightOffset: INITIAL_RIGHT_OFFSET_BARS
 			},
@@ -625,15 +647,16 @@
 		});
 
 		priceSeries = priceChart.addSeries(CandlestickSeries, {
-			upColor: '#22c55e',
-			downColor: '#ef4444',
-			wickUpColor: '#22c55e',
-			wickDownColor: '#ef4444',
+			upColor: up,
+			downColor: down,
+			wickUpColor: up,
+			wickDownColor: down,
+			priceLineColor: valueMarker,
 			borderVisible: false
 		});
 
 		highSeries = priceChart.addSeries(LineSeries, {
-			color: 'rgba(125, 211, 252, 0.42)',
+			color: '#bd9f7a',
 			lineWidth: 1,
 			lastValueVisible: false,
 			priceLineVisible: false,
@@ -641,7 +664,7 @@
 		});
 
 		lowSeries = priceChart.addSeries(LineSeries, {
-			color: 'rgba(125, 211, 252, 0.42)',
+			color: '#bd9f7a',
 			lineWidth: 1,
 			lastValueVisible: false,
 			priceLineVisible: false,
@@ -649,9 +672,10 @@
 		});
 
 		midpointSeries = priceChart.addSeries(LineSeries, {
-			color: '#7dd3fc',
+			color: '#ffdbab',
 			lineWidth: 2,
 			lastValueVisible: true,
+			priceLineColor: valueMarker,
 			priceLineVisible: false,
 			title: 'Midpoint',
 			visible: true
@@ -664,6 +688,7 @@
 			{
 				priceFormat: { type: 'volume' },
 				priceScaleId: 'right',
+				priceLineColor: valueMarker,
 				title: 'Volume'
 			},
 			1
@@ -674,7 +699,7 @@
 			panes[0].setStretchFactor(0.74);
 			panes[1].setStretchFactor(0.26);
 			priceChart.priceScale('right', 1).applyOptions({
-				borderColor: '#334155',
+				borderColor: border,
 				scaleMargins: {
 					top: 0.08,
 					bottom: 0.08
@@ -683,14 +708,28 @@
 		}
 		reflowPaneSizes();
 
-		const resizeObserver = new ResizeObserver(() => {
-			priceChart?.applyOptions({
-				width: priceChartContainer?.clientWidth,
-				height: getChartHeight()
-			});
+		const pricePane = panes[0];
+		const priceScale = priceChart.priceScale('right');
+		const plotTitle = plotLegend.querySelector('h1');
+		const reserveLegendSpace = () => {
+			const height = pricePane.getHeight();
+			if (!height) return;
+			const margins = priceScale.options().scaleMargins;
+			const top = Math.min(0.45, Math.max(0.1, ((plotTitle?.offsetHeight ?? 0) + 24) / height));
+			if (Math.abs(top - margins.top) >= 0.005) {
+				priceScale.applyOptions({ scaleMargins: { ...margins, top } });
+			}
+		};
+		const resizeObserver = new ResizeObserver((entries) => {
+			if (entries.some(({ target }) => target === container) && container.clientWidth && container.clientHeight) {
+				priceChart?.resize(container.clientWidth, container.clientHeight);
+			}
+			reserveLegendSpace();
 		});
-		resizeObserver.observe(priceChartContainer);
-		priceChart.applyOptions({ width: priceChartContainer.clientWidth, height: getChartHeight() });
+		resizeObserver.observe(container);
+		if (plotTitle) resizeObserver.observe(plotTitle);
+		const pricePaneElement = pricePane.getHTMLElement();
+		if (pricePaneElement) resizeObserver.observe(pricePaneElement);
 
 		const timeScale = priceChart.timeScale();
 		let previousRightOffset = timeScale.scrollPosition();
@@ -733,39 +772,61 @@
 </script>
 
 <div class="chart-zone">
-	<DrawingToolbar bind:this={drawingToolbar} getChartRoot={() => priceChartContainer ?? null} />
-	<div class="chart-stage">
-	<div class="chart chart-main" bind:this={priceChartContainer}></div>
-	{#if loading}
-		<div class="chart-loading" role="status">
-			<span class="chart-spinner" aria-hidden="true"></span>
-			<span>Loading chart</span>
+	{@render toolbar()}
+	<div class="plot-area">
+		<DrawingToolbar bind:this={drawingToolbar} getChartRoot={() => priceChartContainer ?? null}
+			{mobile} open={drawingToolsOpen} actions={drawingActions} onclose={onclosedrawingtools} />
+		<div class="chart-stage">
+			<div class="plot-overlay">
+				<header class="plot-legend" bind:this={plotLegend}>
+					{@render identity()}
+				</header>
+				{#if error}<p class="chart-error" role="alert">{error}</p>{/if}
+			</div>
+			<div class="chart" role="img" aria-labelledby="active-pair-title" aria-describedby="active-pair-rate" bind:this={priceChartContainer}></div>
+			{#if loading}
+				<div class="chart-loading" role="status">
+					<span class="chart-spinner" aria-hidden="true"></span>
+					<span>Loading chart</span>
+				</div>
+			{/if}
 		</div>
-	{/if}
-	{#if error}
-		<p class="error chart-error">{error}</p>
-	{/if}
 	</div>
 </div>
 
 <style>
 	.chart-zone {
-		position: relative;
+		grid-area: plot;
+		flex-direction: column;
 		min-height: 0;
 		min-width: 0;
 		display: flex;
 		overflow: hidden;
-		border: 1px solid #263b5f;
-		border-radius: 0.72rem;
-		background: rgba(3, 8, 20, 0.86);
-		box-shadow: inset 0 0 0 1px rgba(70, 96, 136, 0.16);
+		border: 1px solid var(--border);
+		background: var(--chart-background);
 	}
+
+	.plot-area { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 
 	.chart-stage {
 		position: relative;
 		flex: 1;
 		min-width: 0;
 		min-height: 0;
+	}
+
+	.plot-overlay {
+		position: absolute;
+		z-index: 5;
+		inset: 0.4rem auto auto 0.45rem;
+		max-width: min(28rem, calc(100% - 4.4rem));
+		display: grid;
+		justify-items: start;
+		pointer-events: none;
+	}
+	.plot-legend {
+		min-width: 0;
+		max-width: 100%;
 	}
 
 	.chart {
@@ -777,10 +838,6 @@
 		cursor: crosshair;
 	}
 
-	.chart-main {
-		height: 100%;
-	}
-
 	.chart-loading {
 		position: absolute;
 		inset: 0;
@@ -790,16 +847,16 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.75rem;
-		background: #0f172a;
-		color: #cbd5e1;
+		background: var(--chart-background);
+		color: var(--muted);
 		font-size: 0.9rem;
 	}
 
 	.chart-spinner {
 		width: 1.7rem;
 		height: 1.7rem;
-		border: 2px solid #334155;
-		border-top-color: #38bdf8;
+		border: 2px solid var(--border);
+		border-top-color: var(--accent);
 		border-radius: 50%;
 		animation: chart-spin 0.7s linear infinite;
 	}
@@ -811,17 +868,10 @@
 	}
 
 	.chart-error {
-		position: absolute;
-		top: 0.5rem;
-		left: 0.5rem;
-		margin: 0;
+		margin: 0.3rem 0 0;
 		padding: 0.3rem 0.44rem;
 		border-radius: 0.34rem;
-		background: rgba(127, 29, 29, 0.34);
-		border: 1px solid rgba(248, 113, 113, 0.45);
-	}
-
-	.error {
-		color: #fca5a5;
+		background: var(--surface-raised);
+		border: 1px solid var(--border);
 	}
 </style>

@@ -1,739 +1,454 @@
 <script lang="ts">
-	import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { REALM_LABELS, REALMS } from '#lib/common/realm.ts';
-	import AnalyticsFooter from '#lib/analytics/AnalyticsFooter.svelte';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
-	import AppVersion from '#lib/AppVersion.svelte';
 	import DataAsOf from '#lib/DataAsOf.svelte';
-	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 	import Hint from '#lib/Hint.svelte';
-	import SiteHeading from '#lib/SiteHeading.svelte';
+	import MarketFooter from '#lib/MarketFooter.svelte';
+	import MarketHeader from '#lib/MarketHeader.svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import Sparkline from '#lib/chart/Sparkline.svelte';
 	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
+	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
+	import { formatMarketChange, formatMarketNumber, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
-	import { readOverviewInput, type OverviewPoint } from '#lib/overviewPage.ts';
+	import { readOverviewInput } from '#lib/overviewPage.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
 	import { readOverviewScroll, saveOverviewScroll } from '#lib/overviewScroll.ts';
 	import { onMount, tick } from 'svelte';
 
 	let { data } = $props();
-
-	let scrollBody: HTMLElement;
-	let filtersForm = $state<HTMLFormElement | undefined>();
+	let filtersForm: HTMLFormElement;
+	let filtersOpen = $state(false);
 	let itemInput = $state('');
 	let selectedItem = $state('');
+	let draftCategory = $state('');
+	let draftSort = $state('divine');
+	let refreshFailed = $state(false);
+	let refreshing = $state(false);
+	let showTrends = $state(false);
 
-	$effect(() => {
-		selectedItem = data.item;
-		itemInput = data.items.find((item) => item.id === data.item)?.label ?? '';
-	});
-
+	const sortLabels = { divine: 'Value traded', base: 'Base traded', quote: 'Quote traded' } as const;
 	const selectedItemLabel = $derived(data.items.find((item) => item.id === data.item)?.label ?? '');
 	const itemChoices = $derived<ComboboxOption[]>(
-		(() => {
-			const query = itemInput.trim().toLowerCase();
-			const matches = query
-				? data.items.filter((item) => item.label.toLowerCase().includes(query))
-				: data.items;
-			return matches.slice(0, 120).map((item) => ({ id: item.id, primary: item.label }));
-		})()
+		data.items.filter((item) => item.label.toLowerCase().includes(itemInput.trim().toLowerCase()))
+			.slice(0, 120).map((item) => ({ id: item.id, primary: item.label }))
 	);
 	const pageCount = $derived(Math.max(1, Math.ceil(data.total / data.pageSize)));
 	const rangeStart = $derived(data.total === 0 ? 0 : (data.page - 1) * data.pageSize + 1);
 	const rangeEnd = $derived(Math.min(data.page * data.pageSize, data.total));
+	const loading = $derived(navigating.to != null || refreshing);
+	const chartHref = $derived(`/chart?${new URLSearchParams({ realm: data.realm, league: data.league })}`);
+
+	$effect(() => {
+		selectedItem = data.item;
+		itemInput = selectedItemLabel;
+		draftCategory = data.category;
+		draftSort = data.sort;
+		refreshFailed = false;
+	});
 
 	const refreshOverview = async () => {
 		const input = readOverviewInput(page.url);
 		const key = overviewCacheKey(input);
 		const overview = getOverview(input);
-		await overview.refresh();
-		const refreshed = await overview;
-		writeOverviewCache(key, refreshed);
-		if (overviewCacheKey(readOverviewInput(page.url)) === key) {
-			await withOverviewRefreshResult(key, refreshed, () => invalidate('market:overview'));
+		refreshing = true;
+		try {
+			await overview.refresh();
+			const refreshed = await overview;
+			writeOverviewCache(key, refreshed);
+			if (overviewCacheKey(readOverviewInput(page.url)) === key) {
+				await withOverviewRefreshResult(key, refreshed, () => invalidate('market:overview'));
+				refreshFailed = false;
+			}
+		} catch {
+			if (overviewCacheKey(readOverviewInput(page.url)) === key) refreshFailed = true;
+		} finally {
+			refreshing = false;
 		}
 	};
 
-	onMount(() => startHourlyRefresh(() => {
-		void refreshOverview().catch(() => {});
-	}));
+	onMount(() => {
+		const viewport = matchMedia('(min-width: 800px)');
+		const updateTrends = () => { showTrends = viewport.matches; };
+		updateTrends();
+		viewport.addEventListener('change', updateTrends);
+		const stopRefresh = startHourlyRefresh(() => { void refreshOverview(); });
+		return () => {
+			viewport.removeEventListener('change', updateTrends);
+			stopRefresh();
+		};
+	});
 
-	const loading = $derived(navigating.to != null);
-	const overviewHref = () => `${location.pathname}${location.search}`;
-
-	const volumeFormat = new Intl.NumberFormat('en-US');
-	const divineFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-
-	const submitForm = (event: Event) => {
-		const form = (event.currentTarget as HTMLSelectElement).form;
-		form?.requestSubmit();
+	const submitFilters = async () => {
+		await tick();
+		filtersForm.requestSubmit();
 	};
 
-	const onItemChange = async (id: string | null) => {
-		selectedItem = id ?? '';
-		if (id) itemInput = data.items.find((item) => item.id === id)?.label ?? itemInput;
-		await tick();
-		filtersForm?.requestSubmit();
+	const onItemChange = (id: string | null) => {
+		const exact = data.items.find((item) => item.label.toLowerCase() === itemInput.trim().toLowerCase());
+		if (id || exact) {
+			selectedItem = id ?? exact?.id ?? '';
+			itemInput = data.items.find((item) => item.id === selectedItem)?.label ?? '';
+			void submitFilters();
+		} else if (!itemInput.trim()) {
+			clearItem();
+		}
+	};
+
+	const clearItem = () => {
+		itemInput = '';
+		if (!selectedItem) return;
+		selectedItem = '';
+		void submitFilters();
+	};
+
+	const changeRealm = (event: Event) => {
+		const realm = (event.currentTarget as HTMLSelectElement).value;
+		void goto(`/?${new URLSearchParams({ realm, sort: data.sort })}`);
 	};
 
 	const hrefWithPage = (pageNumber: number): string => {
 		const params = new URLSearchParams(page.url.search);
 		if (pageNumber <= 1) params.delete('page');
 		else params.set('page', String(pageNumber));
-		const query = params.toString();
-		return query ? `/?${query}` : '/';
-	};
-
-	const formatChange = (value: number): string => {
-		const rounded = Math.round(value * 10) / 10;
-		return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
-	};
-
-	const firstPricedPoint = (points: OverviewPoint[]) => points.find((point) => point.value != null);
-
-	const lastPricedPoint = (points: OverviewPoint[]) => {
-		for (let index = points.length - 1; index >= 0; index -= 1) {
-			if (points[index].value != null) return points[index];
-		}
-		return undefined;
-	};
-
-	const formatQuotePrice = (value: number): string => {
-		const abs = Math.abs(value);
-		if (abs >= 1000) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
-		if (abs >= 1) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
-		return new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 }).format(value);
+		return params.size ? `/?${params}` : '/';
 	};
 
 	beforeNavigate((navigation) => {
-		if (navigation.shallow && navigation.type === 'goto') return;
-		if (navigation.to?.url.pathname !== '/chart') return;
-		saveOverviewScroll(overviewHref(), scrollBody.scrollTop);
+		if (navigation.shallow || navigation.to?.url.pathname !== '/chart') return;
+		const input = { ...readOverviewInput(page.url), realm: data.realm, league: data.league };
+		saveOverviewScroll(`${page.url.pathname}${page.url.search}`, window.scrollY, input);
+		if (!data.marketLoadError) writeOverviewCache(overviewCacheKey(input), data);
 	});
 
 	afterNavigate((navigation) => {
-		if (navigation.shallow && navigation.type === 'goto') return;
-
+		if (navigation.shallow) return;
 		if (!navigation.from || navigation.from.url.pathname === '/chart') {
 			trackPageView(data.browserAnalyticsEnabled, { path: '/', realm: data.realm, league: data.league });
 		}
-		if (navigation.from?.url.pathname !== '/chart') {
-			scrollBody.scrollTop = 0;
-			return;
-		};
-		const top = readOverviewScroll(overviewHref());
-		if (top == null) return;
-		scrollBody.scrollTop = top;
+		if (navigation.from?.url.pathname === '/chart') {
+			const top = readOverviewScroll(`${page.url.pathname}${page.url.search}`);
+			if (top != null) window.scrollTo(0, top);
+		}
 	});
 </script>
 
 <svelte:head>
-	<title>{data.league ? `${data.league} Market Overview` : 'Market Overview'} | PoE Charts</title>
+	<title>{data.league ? `${data.league} Markets` : 'Markets'} | PoE Charts</title>
 </svelte:head>
 
-<main class="page" bind:this={scrollBody}>
-	<section class="panel">
-		<header class="panel-header">
-			<div class="panel-header-top">
-				<SiteHeading title="Market overview" />
-				<a class="panel-link" href={`/chart?realm=${data.realm}${data.league ? `&league=${encodeURIComponent(data.league)}` : ''}`}>Chart</a>
-			</div>
-			<div class="panel-header-split">
-				<p>
-					{#if data.item}
-						Every pair that includes {selectedItemLabel} over the last 24 hours.
-					{:else}
-						Top pairs over the last 24 hours, {data.pageSize} per page.
-					{/if}
-					Quoted in chaos, then divine, otherwise in the more valuable item.
-				</p>
-				<DataAsOf ts={data.latestTs} align="end" />
-			</div>
-		</header>
+<MarketHeader active="markets" marketsHref={page.url.pathname + page.url.search} {chartHref}>
+	<label class="realm-choice">
+		<span class="sr-only">Realm</span>
+		<select form="overview-filters" name="realm" value={data.realm} disabled={loading} onchange={changeRealm}>
+			{#each REALMS as realm (realm)}
+				<option value={realm} selected={realm === data.realm}>{REALM_LABELS[realm]}</option>
+			{/each}
+		</select>
+	</label>
+	<label class="league-choice">
+		<span class="sr-only">League</span>
+		<select form="overview-filters" name="league" value={data.league} disabled={loading} onchange={() => void submitFilters()}>
+			{#if !data.league}<option value="">No leagues</option>{/if}
+			{#each data.leagues as league (league)}
+				<option value={league} selected={league === data.league}>{league}</option>
+			{/each}
+		</select>
+	</label>
+</MarketHeader>
 
-		<form class="filters" method="GET" bind:this={filtersForm}>
-			{#if selectedItem}
-				<input type="hidden" name="item" value={selectedItem} />
-				<input type="hidden" name="category" value={data.category} />
-			{/if}
-			<label>
-				Realm
-				<select name="realm" value={data.realm} disabled={loading} onchange={submitForm}>
-					{#each REALMS as realm (realm)}
-						<option value={realm} selected={realm === data.realm}>{REALM_LABELS[realm]}</option>
-					{/each}
-				</select>
-			</label>
+{#snippet unavailable(label: string)}
+	<span title={label}><span aria-hidden="true">—</span><span class="sr-only">{label}</span></span>
+{/snippet}
 
-			<label>
-				League
-				<select name="league" value={data.league} disabled={loading} onchange={submitForm}>
-					{#each data.leagues as league (league)}
-						<option value={league} selected={league === data.league}>{league}</option>
-					{/each}
-				</select>
-			</label>
+{#snippet filterFields(mobile: boolean)}
+	<label>
+		Base category
+		<select bind:value={draftCategory} disabled={loading || !!selectedItem} onchange={() => { if (!mobile) void submitFilters(); }}>
+			<option value="">All categories</option>
+			{#each data.categories as category (category)}
+				<option value={category}>{category}</option>
+			{/each}
+		</select>
+	</label>
+	<label>
+		Sort
+		<select bind:value={draftSort} disabled={loading} onchange={() => { if (!mobile) void submitFilters(); }}>
+			{#each Object.entries(sortLabels) as [id, label] (id)}
+				<option value={id}>{label}</option>
+			{/each}
+		</select>
+	</label>
+{/snippet}
 
-			<div class="item-filter">
-				<label for="overview-search">Search</label>
-				<SearchCombobox
-					id="overview-search"
-					clearable
-					onclear={() => void onItemChange(null)}
-					bind:value={itemInput}
-					disabled={loading || data.items.length === 0}
-					options={itemChoices}
-					onchange={(id) => void onItemChange(id)}
-				/>
-			</div>
+<main class="markets-page">
+	<div class="page-title">
+		<h1>Markets</h1>
+		<DataAsOf ts={data.latestTs} />
+	</div>
 
-			<label>
-				Base category
-				<select name="category" value={data.category} disabled={loading || selectedItem !== ''} onchange={submitForm}>
-					<option value="" selected={data.category === ''}>Any</option>
-					{#each data.categories as category (category)}
-						<option value={category} selected={category === data.category}>{category}</option>
-					{/each}
-				</select>
-			</label>
-
-			<label>
-				Sort
-				<select name="sort" value={data.sort} disabled={loading} onchange={submitForm}>
-					<option value="base" selected={data.sort === 'base'}>Base volume</option>
-					<option value="quote" selected={data.sort === 'quote'}>Quote volume</option>
-					<option value="divine" selected={data.sort === 'divine'}>Divine volume</option>
-				</select>
-			</label>
-		</form>
-
-		<div class="results" aria-busy={loading}>
-			{#if loading}
-				<p class="loading" role="status">
-					<span class="spinner" aria-hidden="true"></span>
-					Loading
-				</p>
-			{/if}
-			{#if data.pairs.length === 0}
-			<p class="empty">{data.item ? 'No pairs for this item.' : data.category ? 'No pairs in this category.' : 'No pairs.'}</p>
-			{:else}
-				<table>
-					<thead>
-						<tr>
-							<th class="rank">#</th>
-							<th class="pair">Pair</th>
-							<th class="change">24h</th>
-							<th class="volume">Base volume (24h)</th>
-							<th class="volume">Quote volume (24h)</th>
-							<th class="volume volume-divine">
-								<span class="volume-label">
-									Divine volume (24h)
-									<Hint
-										label="How divine volume is calculated"
-										text="Calculated from the base volume and the exchange rate."
-									/>
-								</span>
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.pairs as pair (pair.href)}
-							<tr>
-								<td class="rank">{pair.rank}</td>
-								<td class="pair">
-									<a href={pair.href}>
-										{#if pair.baseIcon}
-											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
-										{/if}
-										<span class="pair-name">{pair.label}</span>
-									</a>
-								</td>
-								<td class="change">
-									<span class="change-row">
-										{#if pair.changePercent != null}
-											<span class="spark-slot">
-												{#key `${pair.href}:${firstPricedPoint(pair.points)?.time}:${lastPricedPoint(pair.points)?.time}:${pair.points.filter((point) => point.value == null).length}:${pair.changePercent}`}
-													<Sparkline points={pair.points} up={pair.changePercent >= 0} />
-												{/key}
-											</span>
-										<span class="quote-price">{formatQuotePrice(lastPricedPoint(pair.points)?.value ?? 0)}</span>
-											<span class="quote-icon-slot">
-												{#if pair.quoteIcon}
-												<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
-												{/if}
-											</span>
-										{/if}
-										<span
-											class="pct"
-											class:up={pair.changePercent != null && pair.changePercent >= 0}
-											class:down={pair.changePercent != null && pair.changePercent < 0}
-										>
-											{pair.changePercent == null ? '—' : `(${formatChange(pair.changePercent)})`}
-										</span>
-									</span>
-								</td>
-								<td class="volume">
-									<span class="volume-value">
-										<span>{volumeFormat.format(pair.baseVolume)}</span>
-										<span class="volume-icon-slot">
-											{#if pair.baseIcon}
-											<img class="item-icon" src={pair.baseIcon} alt="" title={pair.baseLabel} width={26} height={26} />
-											{/if}
-										</span>
-									</span>
-								</td>
-								<td class="volume">
-									<span class="volume-value">
-										<span>{volumeFormat.format(pair.quoteVolume)}</span>
-										<span class="volume-icon-slot">
-											{#if pair.quoteIcon}
-											<img class="item-icon" src={pair.quoteIcon} alt="" title={pair.quoteLabel} width={26} height={26} />
-											{/if}
-										</span>
-									</span>
-								</td>
-								<td class="volume volume-divine">
-									<span class="volume-value">
-									<span>{pair.divineVolume == null ? '—' : divineFormat.format(pair.divineVolume)}</span>
-										<span class="volume-icon-slot">
-											{#if data.divineIcon}
-											<img class="item-icon" src={data.divineIcon} alt="" title="Divine Orb" width={26} height={26} />
-											{/if}
-										</span>
-									</span>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			{/if}
-			{#if data.total > 0}
-				<nav class="pager" aria-label="Pages">
-					<p>{rangeStart}–{rangeEnd} of {data.total}</p>
-					{#if pageCount > 1}
-						{#if data.page > 1}
-							<a href={hrefWithPage(1)}>First</a>
-							<a href={hrefWithPage(data.page - 1)}>Previous</a>
-						{:else}
-							<span class="pager-disabled">First</span>
-							<span class="pager-disabled">Previous</span>
-						{/if}
-						<span>Page {data.page} of {pageCount}</span>
-						{#if data.page < pageCount}
-							<a href={hrefWithPage(data.page + 1)}>Next</a>
-							<a href={hrefWithPage(pageCount)}>Last</a>
-						{:else}
-							<span class="pager-disabled">Last</span>
-							<span class="pager-disabled">Next</span>
-						{/if}
-					{/if}
-				</nav>
-			{/if}
-			{#if data.browserAnalyticsEnabled || data.serverAnalyticsEnabled}
-			<AnalyticsFooter browserEnabled={data.browserAnalyticsEnabled} serverEnabled={data.serverAnalyticsEnabled} />
-			{/if}
-			<AppVersion />
+	<form id="overview-filters" method="GET" bind:this={filtersForm} onsubmit={() => { filtersOpen = false; }}>
+		<input type="hidden" name="item" value={selectedItem} />
+		<input type="hidden" name="category" value={draftCategory} />
+		<input type="hidden" name="sort" value={draftSort} />
+		<div class="item-filter">
+			<label for="overview-search">Search items</label>
+			<SearchCombobox
+				id="overview-search"
+				clearable
+				onclear={clearItem}
+				bind:value={itemInput}
+				disabled={loading || data.items.length === 0}
+				options={itemChoices}
+				onchange={onItemChange}
+			/>
 		</div>
-	</section>
+		<div class="desktop-filters">{@render filterFields(false)}</div>
+		<button type="button" class="filters-button" aria-haspopup="dialog" aria-expanded={filtersOpen}
+			onclick={() => {
+				draftCategory = data.category;
+				draftSort = data.sort;
+				filtersOpen = true;
+			}}>
+			Filters <span>{data.item ? 'Category paused' : data.category || 'All categories'} · {sortLabels[data.sort]}</span>
+		</button>
+	</form>
+	<Sheet open={filtersOpen} title="Market filters" onclose={() => { filtersOpen = false; }}>
+		<div class="sheet-fields">{@render filterFields(true)}</div>
+		{#if data.item}<p class="filter-note">Item search includes every base category. Clear the search to use the category filter.</p>{/if}
+		<button type="submit" form="overview-filters" class="apply">Apply filters</button>
+	</Sheet>
+
+	<div class="results-meta">
+		{#if data.item}
+			<span>Showing pairs with <strong>{selectedItemLabel}</strong> · All base categories</span>
+		{:else}
+			<span>Trading activity over the last 24 hours</span>
+		{/if}
+		{#if data.item}
+			<Hint label="Base category paused" text="Clear item search to use the base category filter." />
+		{/if}
+		{#if loading}<span class="loading" role="status">Loading markets…</span>{/if}
+	</div>
+	{#if itemInput.trim() && itemChoices.length === 0 && !loading}
+		<p class="status" role="status">No items match “{itemInput.trim()}”.</p>
+	{/if}
+	{#if refreshFailed || data.marketLoadError}
+		<div class="status" role="alert">
+			{refreshFailed && !data.marketLoadError ? 'Could not refresh markets. Showing the last loaded data.' : 'Could not load markets.'}
+			<button type="button" onclick={() => void refreshOverview()}>Retry</button>
+		</div>
+	{/if}
+
+	<div class="results" aria-busy={loading}>
+		{#if data.pairs.length === 0}
+			{#if !data.marketLoadError && !loading}
+				<p class="status">{data.item ? 'No pairs traded for this item in this period.' : 'No pairs traded in this period.'}</p>
+			{/if}
+		{:else}
+			<!-- svelte-ignore a11y_no_redundant_roles (mobile CSS changes the native table display) -->
+			<table role="table" aria-label="Markets over the last 24 hours">
+				<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
+				<thead role="rowgroup">
+					<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
+					<tr role="row">
+						<th role="columnheader" scope="col">Pair</th>
+						<th role="columnheader" scope="col">Price</th>
+						<th role="columnheader" scope="col">24h change</th>
+						<th role="columnheader" scope="col">24h trend</th>
+						<th role="columnheader" scope="col" aria-sort={data.sort === 'base' ? 'descending' : undefined}>Base traded</th>
+						<th role="columnheader" scope="col" aria-sort={data.sort === 'divine' ? 'descending' : undefined}>
+							Value traded (divine)
+							<Hint label="Divine-equivalent value" text="Trading activity valued in Divine Orbs. Chaos-quoted pairs use the amount of Chaos traded. Other pairs use base quantity and available exchange rates." />
+						</th>
+					</tr>
+				</thead>
+				<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
+				<tbody role="rowgroup">
+					{#each data.pairs as pair (pair.href)}
+						{@const price = pair.points.findLast((point) => point.value != null)?.value}
+						<!-- svelte-ignore a11y_no_redundant_roles (mobile rows use CSS grid) -->
+						<tr role="row">
+							<td class="pair" role="cell">
+								<a href={pair.href}>
+									{#if pair.baseIcon}<img src={pair.baseIcon} alt="" width="26" height="26" />{/if}
+									<span>{pair.label}</span>
+								</a>
+							</td>
+							<td class="price" role="cell">
+								{#if price != null}
+									<span class="sr-only">Price, </span><strong>{formatMarketNumber(price)}</strong>
+									{#if pair.quoteIcon}
+										<img class="unit-icon" src={pair.quoteIcon} alt={rateUnit(pair.quoteLabel, price)} title={pair.quoteLabel} width="19" height="19" />
+									{:else}
+										<span class="sr-only">{rateUnit(pair.quoteLabel, price)}</span>
+									{/if}
+									<span class="sr-only"> per {pair.baseLabel}</span>
+								{:else}
+									{@render unavailable('Price unavailable')}
+								{/if}
+							</td>
+							<td class="change" role="cell">
+								{#if pair.changePercent != null}
+									<span class:up={pair.changePercent > 0} class:down={pair.changePercent < 0}>
+										<span class="sr-only">24-hour change, </span>{formatMarketChange(pair.changePercent)}
+									</span>
+								{:else}
+									{@render unavailable('24-hour change unavailable')}
+								{/if}
+							</td>
+							<td class="trend" role="cell">
+								{#if showTrends && pair.changePercent != null}
+									{#key JSON.stringify(pair.points)}
+										<Sparkline points={pair.points} change={pair.changePercent} />
+									{/key}
+								{:else}
+									{@render unavailable('Trend unavailable')}
+								{/if}
+							</td>
+							<td class="base" role="cell">
+								<span class="mobile-label">Base traded</span>
+								<strong>{formatMarketNumber(pair.baseVolume)}</strong>
+								{#if pair.baseIcon}
+									<img class="unit-icon" src={pair.baseIcon} alt={rateUnit(pair.baseLabel, pair.baseVolume)} title={pair.baseLabel} width="19" height="19" />
+								{:else}
+									<span class="sr-only">{rateUnit(pair.baseLabel, pair.baseVolume)}</span>
+								{/if}
+							</td>
+							<td class="value" role="cell">
+								<span class="mobile-label">Value traded</span>
+								{#if pair.divineVolume != null}
+									<strong>{formatMarketNumber(pair.divineVolume)}</strong> <abbr class="unit" title="Divine Orbs">div</abbr>
+								{:else}
+									{@render unavailable('Divine valuation unavailable')}
+								{/if}
+								<details class="quote-details">
+									<summary aria-label={`Quote traded for ${pair.label}`} title="Quote traded">···</summary>
+									<div>
+										<span class="unit">Quote traded</span>
+										<strong>{formatMarketNumber(pair.quoteVolume)}</strong>
+										<span class="unit">{rateUnit(pair.quoteLabel, pair.quoteVolume)}</span>
+									</div>
+								</details>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</div>
+
+	{#if data.total > 0}
+		<nav class="pager" aria-label="Pages">
+			<span>{rangeStart}–{rangeEnd} of {data.total}</span>
+			{#if pageCount > 1}
+				<div class="page-links">
+					{#if data.page > 1}
+						<a href={hrefWithPage(1)}>First</a>
+						<a href={hrefWithPage(data.page - 1)}>Previous</a>
+					{/if}
+					<span>Page {data.page} of {pageCount}</span>
+					{#if data.page < pageCount}
+						<a href={hrefWithPage(data.page + 1)}>Next</a>
+						<a href={hrefWithPage(pageCount)}>Last</a>
+					{/if}
+				</div>
+			{/if}
+		</nav>
+	{/if}
 </main>
 
+<MarketFooter browserEnabled={data.browserAnalyticsEnabled} serverEnabled={data.serverAnalyticsEnabled} />
+
 <style>
-	:global(body) {
-		margin: 0;
-		font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-		background: radial-gradient(circle at 12% 8%, #10203f 0%, #050b18 48%, #02050d 100%);
-		color: #e2e8f0;
-		overflow: hidden;
-	}
-
-	.page {
-		height: 100vh;
-		padding: 0.6rem;
-		box-sizing: border-box;
-		display: flex;
-		flex-direction: column;
-		overflow: auto;
-		scrollbar-width: thin;
-	}
-
-	.panel {
-		flex: 1 1 auto;
-		min-height: fit-content;
-		width: 100%;
-		max-width: 90rem;
-		margin: 0 auto;
-		padding: 0.75rem;
-		box-sizing: border-box;
-		display: flex;
-		flex-direction: column;
-		border-radius: 0.72rem;
-		border: 1px solid #21304e;
-		background: #0a1426;
-	}
-
-	.panel-header,
-	.filters {
-		flex: none;
-	}
-
-	.panel-header-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.6rem;
-	}
-
-	.panel-header p {
-		margin: 0.2rem 0 0;
-		font-size: 0.74rem;
-		line-height: 1.35;
-		color: #89a7d2;
-	}
-
-	.panel-header-split {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 0.75rem;
-		align-items: start;
-		margin-top: 0.2rem;
-	}
-
-	.panel-header-split > p {
-		margin: 0;
-	}
-
-	.panel-link {
-		color: #7dd3fc;
-		font-size: 0.78rem;
-		font-weight: 600;
-		text-decoration: none;
-	}
-
-	.panel-link:hover {
-		text-decoration: underline;
-	}
-
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.55rem;
-		margin: 0.75rem 0;
-	}
-
-	.item-filter {
-		display: grid;
-		gap: 0.28rem;
-		flex: 1 1 16rem;
-		min-width: 12rem;
-	}
-
-	.pager {
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 0.9rem;
-		margin-top: 0.55rem;
-		color: #89a7d2;
-		font-size: 0.78rem;
-	}
-
-	.pager p {
-		margin: 0 auto 0 0;
-	}
-
-	.pager a {
-		color: #7dd3fc;
-		font-weight: 600;
-	}
-
-	.pager a:hover {
-		text-decoration: underline;
-	}
-
-	.pager-disabled {
-		color: #475569;
-	}
-
-	@media (max-width: 720px) {
-		.filters {
-			grid-template-columns: 1fr 1fr;
-		}
-	}
-
-	label {
-		display: grid;
-		gap: 0.28rem;
-		font-size: 0.74rem;
-		color: #89a7d2;
-	}
-
-	select {
-		display: block;
-		width: 100%;
-		box-sizing: border-box;
-		background: #0f172a;
-		color: #e2e8f0;
-		border: 1px solid #334155;
-		border-radius: 0.42rem;
-		padding: 0.44rem 0.52rem;
-		font-size: 0.82rem;
-	}
-
-	select:disabled {
-		opacity: 0.7;
-	}
-
-	.results {
-		position: relative;
-		flex: 1 1 auto;
-		min-height: fit-content;
-		display: flex;
-		flex-direction: column;
-	}
-
-	.results[aria-busy="true"] table,
-	.results[aria-busy="true"] .empty {
-		opacity: 0.35;
-	}
-
-	.loading {
+	.markets-page { width: min(100%, 94rem); margin: 0 auto; padding: 1.2rem var(--page-gutter) 0; }
+	.realm-choice { flex: none; }
+	.league-choice { min-width: 0; }
+	.league-choice select { width: 100%; max-width: 16rem; text-overflow: ellipsis; }
+	.page-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; }
+	h1 { margin: 0; font: 700 clamp(1.8rem, 3.2vw, 2.5rem)/1.12 var(--heading-font); }
+	form, .desktop-filters, .sheet-fields { display: flex; align-items: end; gap: 0.7rem; }
+	form { margin-top: 1rem; }
+	label, .item-filter { display: flex; flex-direction: column; gap: 0.28rem; min-width: 0; }
+	form label, .sheet-fields label { color: var(--muted); font-size: 0.8rem; }
+	.item-filter { width: min(24rem, 48vw); }
+	.filters-button { display: none; }
+	.sheet-fields > label { flex: 1; }
+	.apply { margin-top: 0.8rem; }
+	.filter-note, .results-meta { color: var(--muted); font-size: 0.8rem; }
+	.results-meta { display: flex; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0.55rem; }
+	.loading { margin-inline-start: auto; color: var(--accent); }
+	.status { margin: 0.5rem 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.4rem; }
+	.status button { margin-left: 0.5rem; }
+	table { width: 100%; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+	th, td { text-align: right; padding: 0.34rem 0.65rem; border-bottom: 1px solid var(--border); }
+	th { background: var(--surface-raised); color: var(--muted); font-size: 0.78rem; font-weight: 650; }
+	th:first-child { width: 31%; text-align: left; }
+	th:nth-child(2) { width: 16%; }
+	th:nth-child(3) { width: 9%; }
+	th:nth-child(4) { width: 10%; }
+	th:nth-child(5) { width: 17%; }
+	td { background: var(--surface); font-size: 0.85rem; overflow-wrap: anywhere; }
+	td.trend { height: 2.5rem; }
+	tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
+	tbody tr:hover td, tbody tr:focus-within td { background: var(--surface-hover); }
+	.pair { text-align: left; }
+	.pair a { display: flex; align-items: center; min-height: 1.65rem; gap: 0.55rem; color: var(--text); text-decoration: none; font-weight: 650; }
+	.pair a:hover { color: var(--accent); }
+	.pair img { flex: none; object-fit: contain; }
+	.unit-icon { vertical-align: middle; object-fit: contain; margin-left: 0.15rem; }
+	.unit { color: var(--muted); font-size: 0.77rem; }
+	abbr { text-decoration: none; }
+	.up { color: var(--positive); }
+	.down { color: var(--negative); }
+	.mobile-label { display: none; }
+	.value { position: relative; padding-right: 2rem; }
+	.quote-details { position: absolute; right: 0.45rem; top: 50%; transform: translateY(-50%); }
+	.quote-details summary { list-style: none; padding: 0.15rem 0.2rem; color: var(--accent); font-weight: 700; line-height: 1; }
+	.quote-details summary::-webkit-details-marker { display: none; }
+	.quote-details[open] { z-index: 1; }
+	.quote-details div {
 		position: absolute;
-		inset: 0;
-		z-index: 1;
-		display: flex;
-		align-items: flex-start;
-		justify-content: center;
-		gap: 0.5rem;
-		margin: 0;
-		padding-top: 0.85rem;
-		color: #e2e8f0;
-		font-size: 0.84rem;
-		font-weight: 600;
+		right: 0;
+		top: calc(100% + 0.25rem);
+		width: max-content;
+		max-width: min(13rem, 70vw);
+		padding: 0.55rem;
+		border: 1px solid var(--border);
+		border-radius: 0.4rem;
+		background: var(--surface-raised);
+		box-shadow: 0 8px 20px #0005;
 	}
+	.quote-details div span:first-child { display: block; }
+	.pager, .page-links { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.85rem; }
+	.pager { justify-content: space-between; margin-top: 0.75rem; color: var(--muted); font-size: 0.82rem; }
+	.page-links a { padding: 0.25rem; }
 
-	.spinner {
-		width: 1rem;
-		height: 1rem;
-		border: 2px solid #334155;
-		border-top-color: #7dd3fc;
-		border-radius: 50%;
-		animation: spin 0.7s linear infinite;
-	}
-
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-
-	.empty {
-		margin: 0.4rem 0 0.2rem;
-		color: #89a7d2;
-		font-size: 0.84rem;
-	}
-
-	table {
-		flex: 1 1 auto;
-		width: 100%;
-		height: 100%;
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-		font-size: 0.84rem;
-	}
-
-	thead,
-	tbody {
-		scrollbar-width: thin;
-	}
-
-	thead {
-		flex: none;
-		display: block;
-		position: sticky;
-		background: #0a1426;
-		top: -0.6rem;
-		z-index: 10;
-	}
-
-	tbody {
-		flex: 1 1 auto;
-		min-height: 0;
-		display: block;
-		/*overflow-y: auto;*/
-		scrollbar-color: #334155 transparent;
-	}
-
-	thead tr,
-	tbody tr {
-		display: table;
-		width: 100%;
-		table-layout: fixed;
-	}
-
-	th {
-		text-align: left;
-		font-size: 0.72rem;
-		font-weight: 600;
-		letter-spacing: 0.03em;
-		text-transform: uppercase;
-		color: #89a7d2;
-		padding: 0.35rem 0.4rem;
-		border-bottom: 1px solid #21304e;
-		box-sizing: border-box;
-	}
-
-	td {
-		padding: 0.38rem 0.4rem;
-		border-bottom: 1px solid rgba(33, 48, 78, 0.7);
-		box-sizing: border-box;
-	}
-
-	tr:hover td {
-		background: rgba(15, 23, 42, 0.55);
-	}
-
-	.rank,
-	.volume {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.rank {
-		width: 3rem;
-		color: #94a3b8;
-	}
-
-	.pair {
-		overflow: hidden;
-	}
-
-	.pair a {
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		min-width: 0;
-	}
-
-	.pair-name {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.change {
-		width: 18rem;
-	}
-
-	.change-row {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		min-width: 0;
-	}
-
-	.spark-slot {
-		flex: none;
-	}
-
-	.quote-price {
-		flex: 1 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		color: #e2e8f0;
-	}
-
-	.quote-icon-slot {
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.65rem;
-	}
-
-	.quote-icon-slot .item-icon {
-		max-width: 100%;
-		max-height: 100%;
-	}
-
-	.item-icon {
-		flex: none;
-		height: 1.65rem;
-		width: auto;
-		max-width: 2.4rem;
-		object-fit: contain;
-	}
-
-	.volume {
-		width: 9rem;
-		white-space: nowrap;
-	}
-
-	.volume-divine {
-		width: 10.5rem;
-	}
-
-	.volume-label {
-		display: inline-flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 0.25rem;
-	}
-
-	.volume-value {
-		display: inline-flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 0.35rem;
-		width: 100%;
-	}
-
-	.volume-icon-slot {
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.65rem;
-	}
-
-	.volume-icon-slot .item-icon {
-		max-width: 100%;
-		max-height: 100%;
-	}
-
-	.pct {
-		flex: none;
-		width: 3.35rem;
-		margin-left: 0;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		font-weight: 600;
-		color: #94a3b8;
-	}
-
-	.pct.up {
-		color: #22c55e;
-	}
-
-	.pct.down {
-		color: #ef4444;
-	}
-
-	a {
-		color: #e2e8f0;
-		text-decoration: none;
-	}
-
-	td a:hover {
-		color: #7dd3fc;
+	@media (max-width: 799px) {
+		.markets-page { padding-top: 0.85rem; }
+		.page-title { align-items: flex-start; flex-direction: column; }
+		form { align-items: stretch; gap: 0.55rem; }
+		.item-filter { width: auto; flex: 1; }
+		.desktop-filters { display: none; }
+		.filters-button { display: flex; flex-direction: column; justify-content: center; max-width: 45%; text-align: left; }
+		.filters-button span { color: var(--muted); font-size: 0.68rem; }
+		table, tbody { display: block; }
+		thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+		tbody tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.3rem 0.6rem; background: var(--surface); padding: 0.62rem 0.7rem; border-bottom: 1px solid var(--border); }
+		tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
+		tbody tr td, tbody tr:nth-child(even) td, tbody tr:hover td, tbody tr:focus-within td { border: 0; padding: 0; background: transparent; }
+		.pair { grid-column: 1 / -1; }
+		.pair a { margin-right: 1.6rem; }
+		.price, .base, .value { text-align: left; }
+		.price { grid-column: 1 / -1; grid-row: 2; margin-right: 5rem; }
+		.change { grid-column: 2; grid-row: 2; justify-self: end; }
+		.trend { display: none; }
+		.base, .value { grid-row: 3; }
+		.value { position: static; }
+		.mobile-label { display: block; color: var(--muted); font-size: 0.72rem; }
+		.quote-details { top: 0.6rem; right: 0.65rem; transform: none; }
+		.quote-details summary { padding: 0.35rem; }
 	}
 </style>

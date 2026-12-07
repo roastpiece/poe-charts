@@ -1,162 +1,123 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { REALM_LABELS, REALMS, type Realm } from '#lib/common/realm.ts';
-	import AppVersion from '#lib/AppVersion.svelte';
+	import { formatMarketNumber, rateUnit } from '#lib/marketFormat.ts';
 	import DataAsOf from '#lib/DataAsOf.svelte';
 	import Hint from '#lib/Hint.svelte';
-	import SiteHeading from '#lib/SiteHeading.svelte';
-	import { readOverviewHref } from '#lib/overviewScroll.ts';
-	import {
-		INDICATOR_SOURCES,
-		INDICATOR_TYPES
-	} from './constants';
-	import { indicatorNeedsComparison, indicatorNeedsLength } from './indicators';
-	import {
-		getBookmarkedPairsForLeague,
-		getFilteredBaseCurrencyOptions,
-		getFilteredQuoteCurrencyOptions,
-		getReverseQuoteOptionsFromPairs,
-		resolveQuoteOptionFromInput as resolveQuoteOption
-	} from './pairs';
-	import { isPairBookmarked as isPairBookmarkedEntry } from './persistence';
-	import {
-		BAR_SIZE_OPTIONS,
-		RANGE_OPTIONS,
-		filterLeagueOptions,
-		leagueIsListed,
-		leagueStaleHint,
-		type RangeValue,
-		staleDataMessage
-	} from './ranges';
+	import MarketHeader from '#lib/MarketHeader.svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import SearchCombobox, { type ComboboxOption } from './SearchCombobox.svelte';
+	import { BAR_SIZE_OPTIONS, RANGE_OPTIONS, filterLeagueOptions, leagueStaleHint, type RangeValue } from './ranges.ts';
+	import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants.ts';
+	import { indicatorNeedsComparison, indicatorNeedsLength } from './indicators.ts';
 	import type {
-		ChartMode,
-		CurrencyOption,
-		IndicatorConfig,
-		IndicatorPlacement,
-		IndicatorSource,
-		IndicatorType,
-		LeagueOption,
-		MarketIndicatorConfig,
-		MarketIndicatorCurrency,
-		MarketIndicatorNormalization,
-		MarketIndicatorSmoothing,
-		MarketIndicatorType,
-		MarketPairOption,
-		PairBookmark
-	} from './types';
-	import { resolveCurrencyKeyFromInput } from './utils';
-
-	let overviewHref = $state('/');
-
-	onMount(() => {
-		overviewHref = readOverviewHref() ?? '/';
-	});
+		ChartMode, IndicatorConfig, IndicatorPlacement, IndicatorSource, IndicatorType, LeagueOption, MarketIndicatorConfig,
+		MarketIndicatorCurrency, MarketIndicatorNormalization, MarketIndicatorSmoothing, MarketIndicatorType, MarketPairOption
+	} from './types.ts';
+	import type { Snippet } from 'svelte';
 
 	let {
-		comparisonControls, comparisonOptions, comparisonHint, onaddcomparison,
-		realm = $bindable(),
-		league = $bindable(),
-		leagueInput = $bindable(),
-		showStaleLeagues = $bindable(),
-		range = $bindable(),
-		barSizeHours,
-		baseCurrencyKey = $bindable(),
-		quoteCurrencyKey = $bindable(),
-		baseCurrencyInput = $bindable(),
-		quoteCurrencyInput = $bindable(),
-		selectedTimeZone = $bindable(),
-		chartMode = $bindable(),
-		forcePairReverse = $bindable(),
-		autoReverseIfQuoteLower = $bindable(),
-		pendingIndicatorType = $bindable(),
-		pendingIndicatorPlacement = $bindable(),
-		indicatorConfigs = $bindable(),
-		marketIndicatorConfigs = $bindable(),
-		pairBookmarks,
-		leagueOptions,
-		marketPairs,
-		baseCurrencyOptions,
-		quoteCurrencyOptions,
-		leagueLatest,
-		loading,
-		loadingOptions,
-		optionError,
-		autoPairReversed,
-		timeZoneOptions,
-		onrealmchange,
-		onleaguechange,
-		onbasechange,
-		onquotechange,
-		onrangechange,
-		onbarsizechange,
-		ontimezonechange,
-		onchartmodechange,
-		onrefresh,
-		ontogglebookmark,
-		onselectbookmark,
-		onvisualizationchange,
-		onindicatorschange,
-		onmarketindicatorschange,
-		onexportdrawings,
-		onimportdrawings
+		comparisonControls, comparisonOptions, comparisonHint, comparisonCount, onaddcomparison,
+		realm, league, leagueOptions, leagueLatest, marketsHref, chartHref, range, barSizeHours,
+		selectedPair, marketPairs, rate, reversed, bookmarked, loading, loadingOptions, optionError, autoReverse,
+		timeZone, timeZoneOptions, chartMode, marketsOpen, mobile, workspace,
+		indicatorConfigs = $bindable(), marketIndicatorConfigs = $bindable(),
+		onrealmchange, onleaguechange, onretryoptions, onselectpair, onrangechange, onbarsizechange, ontimechange,
+		onmodechange, onrefresh, onbookmark, onreverse, onautoreverse, onmarkets, ondrawingtools, onexportdrawings,
+		onimportdrawings, onindicatorschange, onmarketindicatorschange
 	}: {
+		comparisonControls: Snippet;
 		comparisonOptions: string[];
 		comparisonHint: string;
+		comparisonCount: number;
 		onaddcomparison: (name: string) => void;
-		comparisonControls: import('svelte').Snippet;
 		realm: Realm;
 		league: string;
-		leagueInput: string;
-		showStaleLeagues: boolean;
+		leagueOptions: LeagueOption[];
+		leagueLatest: number | null;
+		marketsHref: string;
+		chartHref: string;
 		range: RangeValue;
 		barSizeHours: number;
-		baseCurrencyKey: string;
-		quoteCurrencyKey: string;
-		baseCurrencyInput: string;
-		quoteCurrencyInput: string;
-		selectedTimeZone: string;
-		chartMode: ChartMode;
-		forcePairReverse: boolean;
-		autoReverseIfQuoteLower: boolean;
-		pendingIndicatorType: IndicatorType;
-		pendingIndicatorPlacement: IndicatorPlacement;
-		indicatorConfigs: IndicatorConfig[];
-		marketIndicatorConfigs: MarketIndicatorConfig[];
-		pairBookmarks: PairBookmark[];
-		leagueOptions: LeagueOption[];
+		selectedPair: MarketPairOption | undefined;
 		marketPairs: MarketPairOption[];
-		baseCurrencyOptions: CurrencyOption[];
-		quoteCurrencyOptions: CurrencyOption[];
-		leagueLatest: number | null;
+		rate: number | null;
+		reversed: boolean;
+		bookmarked: boolean;
 		loading: boolean;
 		loadingOptions: boolean;
 		optionError: string;
-		autoPairReversed: boolean;
+		autoReverse: boolean;
+		timeZone: string;
 		timeZoneOptions: string[];
-		onrealmchange: () => void | Promise<void>;
-		onleaguechange: () => void | Promise<void>;
-		onbasechange: () => void;
-		onquotechange: () => void | Promise<void>;
+		chartMode: ChartMode;
+		marketsOpen: boolean;
+		mobile: boolean;
+		workspace: Snippet<[Snippet, Snippet]>;
+		indicatorConfigs: IndicatorConfig[];
+		marketIndicatorConfigs: MarketIndicatorConfig[];
+		onrealmchange: (realm: Realm) => void;
+		onleaguechange: (league: string) => void;
+		onretryoptions: () => void;
+		onselectpair: (pair: MarketPairOption) => void;
 		onrangechange: (range: RangeValue) => void;
 		onbarsizechange: (hours: number) => void;
-		ontimezonechange: (timeZone: string) => void;
-		onchartmodechange: (mode: ChartMode) => void;
-		onrefresh: () => void | Promise<void>;
-		ontogglebookmark: () => void;
-		onselectbookmark: (pair: MarketPairOption) => void | Promise<void>;
-		onvisualizationchange: (next: { forcePairReverse: boolean; autoReverseIfQuoteLower: boolean }) => void;
-		onindicatorschange: () => void;
-		onmarketindicatorschange: () => void;
+		ontimechange: (zone: string) => void;
+		onmodechange: (mode: ChartMode) => void;
+		onrefresh: () => void;
+		onbookmark: () => void;
+		onreverse: () => void;
+		onautoreverse: (active: boolean) => void;
+		onmarkets: () => void;
+		ondrawingtools: () => void;
 		onexportdrawings: () => void;
 		onimportdrawings: () => void;
+		onindicatorschange: () => void;
+		onmarketindicatorschange: () => void;
 	} = $props();
 
-	const overviewLink = $derived.by(() => {
-		const url = new URL(overviewHref, 'http://local');
-		url.searchParams.set('realm', realm);
-		return `${url.pathname}${url.search}`;
+	let sheet = $state<'compare' | 'indicators' | 'settings' | 'pair' | null>(null);
+	let showPastLeagues = $state(false);
+	let leagueInput = $state('');
+	let pairQuery = $state('');
+	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
+	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
+	const closeSheet = () => { sheet = null; };
+
+	$effect(() => { leagueInput = league; });
+
+	const leagueChoices = $derived<ComboboxOption[]>(
+		filterLeagueOptions(leagueOptions, leagueInput, league, showPastLeagues).map((option) => {
+			const hint = leagueStaleHint(option.latest);
+			return { id: option.name, primary: option.name, secondary: hint || undefined, tone: hint ? 'stale' : undefined };
+		})
+	);
+	const pairChoices = $derived.by(() => {
+		const terms = pairQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+		return marketPairs.filter((pair) => terms.every((term) => pair.label.toLowerCase().includes(term)))
+			.slice(0, 120).map((pair) => ({ id: pair.value, primary: pair.label }));
 	});
+	const base = $derived(reversed ? selectedPair?.quote.label : selectedPair?.base.label);
+	const quote = $derived(reversed ? selectedPair?.base.label : selectedPair?.quote.label);
+	const baseIcon = $derived(reversed ? selectedPair?.quote.icon : selectedPair?.base.icon);
+	let titleHovered = $state(false);
+	let titlePinned = $state(false);
+	let titleButton: HTMLButtonElement;
+	const titleExpanded = $derived(titleHovered || titlePinned);
+	const pairTitle = $derived(base && quote ? `${base} / ${quote}` : 'Chart');
+	const rateText = $derived(base && quote && rate != null
+		? `1 ${base} = ${formatMarketNumber(rate)} ${rateUnit(quote, rate)}`
+		: loading ? 'Loading exchange rate…' : 'Exchange rate unavailable');
+	const chooseLeague = (id: string | null) => {
+		const selected = id ?? leagueChoices.find((entry) => entry.primary.toLowerCase() === leagueInput.trim().toLowerCase())?.id;
+		leagueInput = selected ?? league;
+		if (selected && selected !== league) onleaguechange(selected);
+	};
+	const choosePair = (id: string | null) => {
+		const pair = marketPairs.find((entry) => entry.value === id);
+		if (!pair) return;
+		onselectpair(pair);
+		closeSheet();
+	};
 
 	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
 	const indicatorDisplayName = (type: IndicatorType): string => indicatorLabelByType.get(type) ?? type;
@@ -174,148 +135,6 @@
 		'Turnover: traded volume relative to available stock; higher values mean inventory changed hands faster.\n\n' +
 		'Stock Imbalance: price-normalized difference between the two currencies’ stock. It is experimental, not a directional signal.\n\n' +
 		'All values are historical hourly aggregates and should be read as market-state context, not predictions.';
-
-	const comparisonDisabled = $derived(loadingOptions || !comparisonOptions.length || !quoteCurrencyKey);
-	const filteredLeagues = $derived(filterLeagueOptions(leagueOptions, leagueInput, league, showStaleLeagues));
-	const leagueChoices = $derived<ComboboxOption[]>(
-		filteredLeagues.map((option) => {
-			const hint = leagueStaleHint(option.latest);
-			return {
-				id: option.name,
-				primary: option.name,
-				secondary: hint || undefined,
-				tone: hint ? 'stale' : undefined
-			};
-		})
-	);
-	const filteredBase = $derived(
-		getFilteredBaseCurrencyOptions(baseCurrencyInput, baseCurrencyOptions, marketPairs)
-	);
-	const baseChoices = $derived<ComboboxOption[]>(
-		filteredBase.map((option) => ({
-			id: option.option.key,
-			primary: option.option.label,
-			tone: 'muted'
-		}))
-	);
-	const filteredQuote = $derived(
-		getFilteredQuoteCurrencyOptions(quoteCurrencyInput, quoteCurrencyOptions, marketPairs, baseCurrencyKey)
-	);
-	const quoteChoices = $derived<ComboboxOption[]>(
-		filteredQuote.map((option) => ({
-			id: option.option.key,
-			primary: option.option.label,
-			tone: 'muted'
-		}))
-	);
-	const bookmarkedPairs = $derived(getBookmarkedPairsForLeague(pairBookmarks, marketPairs));
-	const pairBookmarked = $derived(isPairBookmarkedEntry(pairBookmarks, baseCurrencyKey, quoteCurrencyKey));
-	const staleWarning = $derived(staleDataMessage(leagueLatest, selectedTimeZone));
-	const quoteMenuDisabled = $derived(
-		loadingOptions ||
-			(quoteCurrencyOptions.length === 0 &&
-				getReverseQuoteOptionsFromPairs(marketPairs, baseCurrencyKey).length === 0)
-	);
-	let baseCurrencyInputRef: SearchCombobox;
-	let quoteCurrencyInputRef: SearchCombobox;
-
-	const syncInputs = () => {
-		const selectedBase = baseCurrencyOptions.find((entry) => entry.key === baseCurrencyKey);
-		const selectedQuote = quoteCurrencyOptions.find((entry) => entry.key === quoteCurrencyKey);
-		baseCurrencyInput = selectedBase ? selectedBase.label : baseCurrencyKey;
-		quoteCurrencyInput = selectedQuote ? selectedQuote.label : quoteCurrencyKey;
-		leagueInput = league;
-	};
-
-	const selectLeague = async (value: string) => {
-		league = value;
-		leagueInput = value;
-		await onleaguechange();
-	};
-
-	const onLeagueInputChange = async (id: string | null) => {
-		if (id) {
-			await selectLeague(id);
-			return;
-		}
-
-		const normalized = leagueInput.trim();
-		if (!normalized) {
-			leagueInput = league;
-			return;
-		}
-
-		const matched = leagueOptions.find((entry) => entry.name.toLowerCase() === normalized.toLowerCase());
-		if (!matched || !leagueIsListed(leagueOptions, matched.name, showStaleLeagues)) {
-			leagueInput = league;
-			return;
-		}
-
-		await selectLeague(matched.name);
-	};
-
-	const selectBase = (id: string) => {
-		const option = filteredBase.find((entry) => entry.option.key === id);
-		if (!option) return;
-		baseCurrencyKey = option.option.key;
-		baseCurrencyInput = option.option.label;
-		onbasechange();
-		
-		if (quoteCurrencyKey == '') {
-			quoteCurrencyInputRef.focus();
-		}
-	};
-
-	const onBaseCurrencyInputChange = (id: string | null) => {
-		if (id) {
-			selectBase(id);
-			return;
-		}
-
-		const resolvedKey = resolveCurrencyKeyFromInput(baseCurrencyInput, baseCurrencyOptions);
-		if (!resolvedKey) {
-			syncInputs();
-			return;
-		}
-
-		baseCurrencyKey = resolvedKey;
-		onbasechange();
-	};
-
-	const selectQuote = (id: string) => {
-		const option = filteredQuote.find((entry) => entry.option.key === id);
-		if (!option) return;
-		if (option.reverseMatch) {
-			const currentBaseKey = baseCurrencyKey;
-			baseCurrencyKey = option.option.key;
-			quoteCurrencyKey = currentBaseKey;
-		} else {
-			quoteCurrencyKey = option.option.key;
-		}
-		quoteCurrencyInput = option.option.label;
-		void onquotechange();
-	};
-
-	const onQuoteCurrencyInputChange = (id: string | null) => {
-		if (id) {
-			selectQuote(id);
-			return;
-		}
-
-		const resolvedOption = resolveQuoteOption(quoteCurrencyInput, filteredQuote);
-		if (!resolvedOption) {
-			syncInputs();
-			return;
-		}
-		selectQuote(resolvedOption.option.key);
-	};
-
-	const onBarSizeChange = (event: Event) => {
-		const next = Number((event.currentTarget as HTMLSelectElement).value);
-		if (!Number.isFinite(next) || next === barSizeHours) return;
-		onbarsizechange(next);
-	};
-
 	const addIndicator = () => {
 		const needsLength = indicatorNeedsLength(pendingIndicatorType);
 		const indicator: IndicatorConfig = {
@@ -381,242 +200,170 @@
 	};
 </script>
 
-<aside class="control-panel">
-	<header class="panel-header">
-		<div class="panel-header-top">
-			<SiteHeading title="POE Currency Chart" />
-			<a class="panel-link" href={overviewLink}>Overview</a>
+<MarketHeader active="chart" {marketsHref} {chartHref}>
+	<label class="realm-choice">
+		<span class="sr-only">Realm</span>
+		<select value={realm} disabled={loadingOptions} onchange={(event) => onrealmchange(event.currentTarget.value as Realm)}>
+			{#each REALMS as value (value)}<option {value}>{REALM_LABELS[value]}</option>{/each}
+		</select>
+	</label>
+	<div class="league-choice">
+		<label class="sr-only" for="chart-league-input">League</label>
+		<SearchCombobox id="chart-league-input" bind:value={leagueInput} disabled={loadingOptions || !leagueOptions.length}
+			options={leagueChoices} onchange={chooseLeague} />
+	</div>
+</MarketHeader>
+
+{#snippet actions()}
+	<div class="chart-actions">
+		<button type="button" id="chart-markets-toggle" aria-expanded={marketsOpen}
+			aria-haspopup={mobile ? 'dialog' : undefined} aria-controls={mobile ? undefined : 'chart-markets'} onclick={onmarkets}>Markets</button>
+		<button type="button" aria-haspopup="dialog" onclick={() => { pairQuery = ''; sheet = 'pair'; }} disabled={!marketPairs.length}>Find pair</button>
+		<button type="button" aria-haspopup="dialog" onclick={() => { sheet = 'indicators'; }} disabled={!selectedPair || loading}>Indicators</button>
+		<button type="button" aria-haspopup="dialog" onclick={() => { sheet = 'settings'; }}>Chart settings</button>
+		{#if mobile}<button type="button" aria-haspopup="dialog" onclick={ondrawingtools}>Drawings</button>{/if}
+	</div>
+{/snippet}
+
+{#snippet chartIdentity()}
+	<div class="pair-card" role="group" aria-label="Pair details" class:expanded={titleExpanded}
+		onpointerenter={(event) => { if (event.pointerType === 'mouse') titleHovered = true; }}
+		onpointerleave={() => { titleHovered = false; }}
+		onfocusout={(event) => {
+			if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+				if (event.relatedTarget !== titleButton) titlePinned = true;
+				return;
+			}
+			titlePinned = false;
+		}}>
+		<div class="pair-title-row">
+			<h1 id="active-pair-title">
+				<button type="button" class="pair-title" bind:this={titleButton}
+					aria-expanded={titleExpanded} aria-controls="active-pair-details"
+					onclick={() => { titlePinned = !titlePinned; }}
+					onkeydown={(event) => {
+						if (event.key === 'Escape') { titlePinned = false; titleHovered = false; }
+					}}>
+					{#if baseIcon}<img src={baseIcon} alt="" width="20" height="20" />{/if}
+					{pairTitle}
+				</button>
+			</h1>
+			{#if selectedPair}
+				<button type="button" class="bookmark" aria-label={bookmarked ? 'Remove pair bookmark' : 'Bookmark pair'}
+					aria-pressed={bookmarked} onclick={onbookmark}>{bookmarked ? '★' : '☆'}</button>
+			{/if}
 		</div>
-		<p>Local market files with live indicators and drawing tools.</p>
-	</header>
-
-	<div class="panel-body">
-	<form
-		class="controls"
-		onsubmit={(event) => {
-			event.preventDefault();
-			void onrefresh();
-		}}
-	>
-		<div class="flex">
-			<label>
-				Realm
-				<select bind:value={realm} disabled={loadingOptions} onchange={() => void onrealmchange()}>
-					{#each REALMS as value (value)}
-						<option {value}>{REALM_LABELS[value]}</option>
-					{/each}
-				</select>
-			</label>
-
-			<div class="search-field">
-				<label for="chart-league-input">League</label>
-				<SearchCombobox
-					id="chart-league-input"
-					bind:value={leagueInput}
-					disabled={loadingOptions}
-					options={leagueChoices}
-					onchange={(id) => void onLeagueInputChange(id)}
-				/>
-			</div>
+		<div class="rate-row" id="active-pair-details" hidden={!titleExpanded}>
+			<p id="active-pair-rate">{rateText}</p>
+			{#if selectedPair}
+				<button type="button" onclick={onreverse} disabled={rate == null} title="Reverse the displayed exchange rate">Reverse</button>
+			{/if}
 		</div>
+	</div>
+{/snippet}
 
-		<label class="checkbox-label">
-			<input type="checkbox" bind:checked={showStaleLeagues} />
-			Show past leagues
-		</label>
-
-		{#if staleWarning}
-			<p class="stale-warning">{staleWarning}</p>
+{#snippet chartToolbar()}
+	<div class="plot-toolbar">
+		{#if optionError}
+			<div class="option-error" role="alert">{optionError} <button type="button" onclick={onretryoptions}>Retry</button></div>
 		{/if}
-
-		<div class="flex">
-			<label>
-				Date range
-				<select
-					bind:value={range}
-					onchange={(event) => {
-						const next = (event.currentTarget as HTMLSelectElement).value as RangeValue;
-						range = next;
-						onrangechange(next);
-					}}
-					disabled={loading || loadingOptions}
-				>
-					{#each RANGE_OPTIONS as option}
-						<option value={option.value}>{option.label}</option>
-					{/each}
-				</select>
-			</label>
-
-			<label>
-				Bars
-				<select value={barSizeHours} onchange={onBarSizeChange}>
-					{#each BAR_SIZE_OPTIONS as option}
-						<option value={option.value}>{option.label}</option>
-					{/each}
-				</select>
-			</label>
-		</div>
-
-		<div class="search-field">
-			<span class="field-label-row">
-				<label for="base-currency-input">Base Currency</label>
-				<button
-					type="button"
-					class="bookmark-toggle"
-					onclick={() => ontogglebookmark()}
-					aria-pressed={pairBookmarked}
-					title={pairBookmarked ? 'Remove pair bookmark' : 'Bookmark base/quote pair'}
-					tabindex={-1}
-				>
-					{pairBookmarked ? '★' : '☆'}
+		<div class="plot-controls">
+			<div class="time-controls">
+				<label>Range
+					<select value={range} disabled={!selectedPair || loading || loadingOptions} onchange={(event) => onrangechange(event.currentTarget.value as RangeValue)}>
+						{#each RANGE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+					</select>
+				</label>
+				<label>Bar interval
+					<select value={barSizeHours} disabled={!selectedPair} onchange={(event) => onbarsizechange(Number(event.currentTarget.value))}>
+						{#each BAR_SIZE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+					</select>
+				</label>
+				<button type="button" aria-haspopup="dialog" onclick={() => { sheet = 'compare'; }}>
+					Compare leagues{comparisonCount ? ` (${comparisonCount})` : ''}
 				</button>
-			</span>
-			<SearchCombobox
-				id="base-currency-input"
-				clearable
-				bind:value={baseCurrencyInput}
-				bind:this={baseCurrencyInputRef}
-				disabled={loadingOptions || baseCurrencyOptions.length === 0}
-				options={baseChoices}
-				onchange={onBaseCurrencyInputChange}
-			/>
+			</div>
+			{#if !mobile}
+				<div class="desktop-actions">
+					<DataAsOf ts={leagueLatest} />
+					{@render actions()}
+				</div>
+			{/if}
 		</div>
+	</div>
+{/snippet}
 
-		<div class="search-field">
-			<span class="field-label-row">
-				<label for="quote-currency-input">Quote Currency</label>
-				<button
-					type="button"
-					class="bookmark-toggle"
-					onclick={() => ontogglebookmark()}
-					aria-pressed={pairBookmarked}
-					title={pairBookmarked ? 'Remove pair bookmark' : 'Bookmark base/quote pair'}
-					tabindex={-1}
-				>
-					{pairBookmarked ? '★' : '☆'}
-				</button>
-			</span>
-			<SearchCombobox
-				id="quote-currency-input"
-				clearable
-				bind:value={quoteCurrencyInput}
-				bind:this={quoteCurrencyInputRef}
-				disabled={quoteMenuDisabled}
-				options={quoteChoices}
-				onchange={onQuoteCurrencyInputChange}
-			/>
+<main class="chart-page">
+	<div class="workspace">
+		{@render workspace(chartToolbar, chartIdentity)}
+	</div>
+	{#if mobile}
+		<div class="mobile-actions">
+			{@render actions()}
+			<DataAsOf ts={leagueLatest} />
 		</div>
+	{/if}
+</main>
 
-		<label>Compare leagues
-			<select class="comparison-picker" aria-describedby={comparisonHint ? 'comparison-hint' : undefined} disabled={comparisonDisabled} value="" onchange={(event) => {
+<Sheet open={sheet === 'pair'} title="Find a pair" onclose={closeSheet}>
+	<div class="pair-search">
+		<label for="chart-pair-search">Search by item or pair name</label>
+		<SearchCombobox id="chart-pair-search" clearable bind:value={pairQuery} options={pairChoices} onchange={choosePair} />
+	</div>
+	{#if pairQuery.trim() && !pairChoices.length}<p role="status">No pairs match this search.</p>{/if}
+</Sheet>
+
+<Sheet open={sheet === 'compare'} title="Compare leagues" onclose={closeSheet}>
+	<label>Add a league
+		<select disabled={!comparisonOptions.length || loadingOptions} value="" aria-describedby={comparisonHint ? 'comparison-hint' : undefined}
+			onchange={(event) => {
 				const name = event.currentTarget.value;
 				if (name) onaddcomparison(name);
 				event.currentTarget.value = '';
 			}}>
-				<option value="">{comparisonDisabled ? 'Unavailable' : 'Add a league…'}</option>
-				{#each comparisonOptions as name}
-					<option value={name}>{name}</option>
-				{/each}
+			<option value="">{comparisonOptions.length ? 'Choose a league…' : 'Unavailable'}</option>
+			{#each comparisonOptions as name (name)}<option value={name}>{name}</option>{/each}
+		</select>
+	</label>
+	{#if comparisonHint}<p class="note" id="comparison-hint">{comparisonHint}</p>{/if}
+	<div class="comparison-list">{@render comparisonControls()}</div>
+</Sheet>
+
+<Sheet open={sheet === 'settings'} title="Chart settings" onclose={closeSheet}>
+	<div class="settings-grid">
+		<label>Timezone
+			<select value={timeZone} onchange={(event) => ontimechange(event.currentTarget.value)}>
+				{#each timeZoneOptions as zone (zone)}<option value={zone}>{zone}</option>{/each}
 			</select>
 		</label>
-		{#if comparisonHint}
-			<p id="comparison-hint">{comparisonHint}</p>
-		{/if}
-		<div class="comparison-list">{@render comparisonControls()}</div>
-
-		<label>
-			Timezone
-			<select
-				bind:value={selectedTimeZone}
-				onchange={(event) => {
-					const next = (event.currentTarget as HTMLSelectElement).value;
-					selectedTimeZone = next;
-					ontimezonechange(next);
-				}}
-			>
-				{#each timeZoneOptions as zone}
-					<option value={zone}>{zone}</option>
-				{/each}
-			</select>
-		</label>
-
-		<label>
-			Chart Style
-			<select
-				bind:value={chartMode}
-				onchange={(event) => {
-					const next = (event.currentTarget as HTMLSelectElement).value as ChartMode;
-					chartMode = next;
-					onchartmodechange(next);
-				}}
-			>
+		<label>Chart style
+			<select value={chartMode} onchange={(event) => onmodechange(event.currentTarget.value as ChartMode)}>
 				<option value="midpoint-range">Midpoint + Range</option>
 				<option value="synthetic-candles">Synthetic Candles</option>
 				<option value="raw-range-candles">Raw High/Low Candles</option>
 			</select>
 		</label>
-
-		<button disabled={loading} type="submit" class="primary-action">
-			{loading ? 'Loading...' : 'Refresh chart'}
-		</button>
-	</form>
-
-	{#if pairBookmarks.length > 0}
-		<div class="bookmark-panel">
-			<div class="bookmark-group">
-				<span class="toolbar-label">Bookmarked Pairs</span>
-				<div class="bookmark-chip-row">
-					{#if bookmarkedPairs.length === 0}
-						<span class="bookmark-empty">No bookmarked pairs in this league</span>
-					{/if}
-					{#each bookmarkedPairs as pair}
-						<button type="button" class="bookmark-chip" onclick={() => void onselectbookmark(pair)}>
-							{pair.base.label} / {pair.quote.label}
-						</button>
-					{/each}
-				</div>
-			</div>
-		</div>
-	{/if}
-
-	<div class="viz-options">
 		<label class="checkbox-label">
-			<input
-				type="checkbox"
-				bind:checked={forcePairReverse}
-				onchange={(event) => {
-					forcePairReverse = (event.currentTarget as HTMLInputElement).checked;
-					onvisualizationchange({
-						forcePairReverse,
-						autoReverseIfQuoteLower
-					});
-				}}
-			/>
-			Reverse base/quote
+			<input type="checkbox" checked={autoReverse} onchange={(event) => onautoreverse(event.currentTarget.checked)} />
+			Automatically reverse rates below 1
 		</label>
-		<label class="checkbox-label">
-			<input
-				type="checkbox"
-				bind:checked={autoReverseIfQuoteLower}
-				onchange={(event) => {
-					autoReverseIfQuoteLower = (event.currentTarget as HTMLInputElement).checked;
-					onvisualizationchange({
-						forcePairReverse,
-						autoReverseIfQuoteLower
-					});
-				}}
-			/>
-			Auto reverse
-		</label>
-		{#if autoPairReversed}
-			<span class="viz-note">Auto reverse active</span>
+		<label class="checkbox-label"><input type="checkbox" bind:checked={showPastLeagues} /> Show past leagues in the league picker</label>
+	</div>
+	<div class="settings-actions">
+		<button type="button" disabled={loading || !selectedPair} onclick={onrefresh}>Refresh chart</button>
+		{#if !mobile}
+			<button type="button" disabled={loading || !selectedPair} onclick={onimportdrawings}>Import drawings</button>
+			<button type="button" disabled={loading || !selectedPair} onclick={onexportdrawings}>Export drawings</button>
 		{/if}
 	</div>
+</Sheet>
 
+<Sheet open={sheet === 'indicators'} title="Indicators" onclose={closeSheet}>
+	<div class="indicators">
 	<section class="indicator-toolbar market-toolbar">
 		<div class="indicator-toolbar-main">
 			<div class="toolbar-label-row">
-				<span class="toolbar-label">Market data</span>
+				<h3 class="toolbar-label">Market measures</h3>
 				<Hint
 					label="How to interpret market data indicators"
 					text={MARKET_DATA_HINT}
@@ -730,7 +477,7 @@
 								{/if}
 							</div>
 						</details>
-						<button type="button" class="chip-remove" onclick={() => removeMarketIndicator(indicator.id)}>x</button>
+						<button type="button" class="chip-remove" aria-label={`Remove ${marketIndicatorLabels[indicator.type]}`} onclick={() => removeMarketIndicator(indicator.id)}>×</button>
 					</div>
 				{/each}
 			</div>
@@ -739,14 +486,14 @@
 
 	<section class="indicator-toolbar">
 		<div class="indicator-toolbar-main indicator-toolbar-group">
-			<span class="toolbar-label">Indicators</span>
+			<h3 class="toolbar-label">Technical indicators</h3>
 			<div class="toolbar-fields indicator-fields">
-				<select class="indicator-select" bind:value={pendingIndicatorType}>
+				<select class="indicator-select" aria-label="Indicator type" bind:value={pendingIndicatorType}>
 					{#each INDICATOR_TYPES as item}
 						<option value={item.value}>{item.label}</option>
 					{/each}
 				</select>
-				<select class="indicator-select indicator-placement" bind:value={pendingIndicatorPlacement}>
+				<select class="indicator-select indicator-placement" aria-label="Indicator placement" bind:value={pendingIndicatorPlacement}>
 					<option value="overlay">Overlay</option>
 					<option value="pane">Pane</option>
 				</select>
@@ -841,485 +588,89 @@
 								{/if}
 							</div>
 						</details>
-						<button type="button" class="chip-remove" onclick={() => removeIndicator(indicator.id)}>x</button>
+						<button type="button" class="chip-remove" aria-label={`Remove ${indicatorDisplayName(indicator.type)}`} onclick={() => removeIndicator(indicator.id)}>×</button>
 					</div>
 				{/each}
 			</div>
 		{/if}
 	</section>
 
-	{#if optionError}
-		<p class="error panel-error">{optionError}</p>
-	{/if}
 	</div>
-
-	<div class="panel-freshness">
-		<DataAsOf ts={leagueLatest} />
-	</div>
-	<AppVersion />
-</aside>
+</Sheet>
 
 <style>
-	.comparison-picker:disabled {
-		background: #202733;
-		color: #b8c1cf;
-		border: 1px dashed #738095;
-		cursor: not-allowed;
-		opacity: 1;
-	}
-
-	#comparison-hint {
-		margin: -0.2rem 0 0;
-		color: #b8c7dc;
-		font-size: 0.78rem;
-		line-height: 1.4;
-	}
-
-	.comparison-list { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-	.comparison-list:empty { display: none; }
-	.flex {
-		display: flex;
-		gap: 0.55rem;
-		&>*{
-			flex: 1 1 auto;
-		}
-	}
-	.control-panel {
+	.realm-choice { flex: none; }
+	.league-choice { width: clamp(8rem, 22vw, 16rem); }
+	.chart-page {
+		height: max(33rem, calc(100dvh - 3.55rem));
 		display: flex;
 		flex-direction: column;
-		gap: 0.55rem;
-		height: 100%;
-		min-height: 0;
-		overflow: hidden;
-		padding: 0.65rem;
-		box-sizing: border-box;
-		border-radius: 0.72rem;
-		border: 1px solid #21304e;
-		background: linear-gradient(165deg, rgba(10, 20, 38, 0.96), rgba(7, 15, 30, 0.95));
 	}
-
-	.panel-body {
-		flex: 1 1 auto;
-		min-height: 0;
-		height: 100%;
-		overflow-y: auto;
+	.plot-toolbar { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); background: var(--surface); }
+	.time-controls, .chart-actions, .settings-actions, .desktop-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; }
+	.desktop-actions { gap: 0.55rem 0.8rem; }
+	h1 { margin: 0; }
+	.pair-title-row { display: flex; align-items: center; gap: 0.35rem; }
+	.pair-title-row h1 { min-width: 0; }
+	.pair-card { border: 1px solid transparent; padding: 0.25rem 0.4rem; pointer-events: auto; }
+	.pair-card.expanded { border-color: var(--control-border); border-radius: 0.45rem; background: var(--chart-background); }
+	.pair-title {
 		display: flex;
-		flex-direction: column;
-		gap: 0.55rem;
-	}
-
-	.panel-header-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.panel-link {
-		color: #7dd3fc;
-		font-size: 0.78rem;
-		font-weight: 600;
-		text-decoration: none;
-	}
-
-	.panel-link:hover {
-		text-decoration: underline;
-	}
-
-	.panel-header p {
-		margin: 0.2rem 0 0;
-		font-size: 0.74rem;
-		line-height: 1.35;
-		color: #89a7d2;
-	}
-
-	.controls {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 0.45rem;
-		align-items: end;
-	}
-
-	.viz-options {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
 		gap: 0.35rem;
-		padding: 0.4rem 0.45rem;
-		border: 1px solid #2b3d61;
-		border-radius: 0.5rem;
-		background: rgba(11, 18, 33, 0.72);
-	}
-
-	.checkbox-label {
-		display: inline-flex;
-		flex-direction: row;
 		align-items: center;
-		gap: 0.34rem;
-		font-size: 0.75rem;
-		color: #bad4ff;
-	}
-
-	.checkbox-label input {
-		width: 0.95rem;
-		height: 0.95rem;
-	}
-
-	.viz-note {
-		font-size: 0.72rem;
-		color: #8ed8ff;
-		padding: 0.14rem 0.42rem;
-		border: 1px solid #355175;
-		border-radius: 999px;
-		background: rgba(8, 22, 42, 0.75);
-	}
-
-	label,
-	.search-field {
-		display: flex;
-		flex-direction: column;
-		gap: 0.24rem;
-		font-size: 0.72rem;
-		letter-spacing: 0.025em;
-		text-transform: uppercase;
-		color: #9eb6dc;
-		position: relative;
-	}
-
-	.field-label-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.4rem;
-	}
-
-	.bookmark-toggle {
-		padding: 0.08rem 0.38rem;
-		font-size: 0.86rem;
-		line-height: 1;
-		border-radius: 0.28rem;
-		background: #1d4ed8;
-		border: 1px solid #3b82f6;
-	}
-
-	input,
-	select {
-		display: block;
-		width: 100%;
-		height: 2rem;
-		box-sizing: border-box;
-		background: #0f172a;
-		color: #e2e8f0;
-		border: 1px solid #334155;
-		border-radius: 0.42rem;
-		padding: 0.44rem 0.52rem;
-		font-size: 0.82rem;
-	}
-
-	button {
-		background: #0369a1;
-		color: white;
-		border: none;
-		border-radius: 0.42rem;
-		padding: 0.45rem 0.58rem;
-		font-size: 0.8rem;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.primary-action {
-		margin-top: 0.15rem;
-	}
-
-	.bookmark-panel {
-		display: flex;
-		flex-direction: column;
-		gap: 0.36rem;
-		padding: 0.42rem;
-		border: 1px solid #2f436a;
-		border-radius: 0.5rem;
-		background: rgba(11, 18, 32, 0.75);
-	}
-
-	.bookmark-group {
-		display: flex;
-		flex-direction: column;
-		gap: 0.22rem;
-	}
-
-	.bookmark-chip-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.28rem;
-	}
-
-	.bookmark-chip {
-		padding: 0.2rem 0.44rem;
-		font-size: 0.71rem;
-		line-height: 1.2;
-		border-radius: 999px;
-		background: #1e3a8a;
-		border: 1px solid #3b82f6;
-	}
-
-	.bookmark-empty {
-		font-size: 0.68rem;
-		color: #7f9abf;
-	}
-
-	button[disabled] {
-		opacity: 0.7;
-		cursor: progress;
-	}
-
-	.indicator-toolbar {
-		display: flex;
-		flex-direction: column;
-		gap: 0.42rem;
+		border: 0;
 		min-height: 0;
+		padding: 0;
+		font: 700 1rem/1.2 var(--heading-font);
+		background: transparent;
+		text-align: left;
+		overflow-wrap: anywhere;
 	}
-
-	.market-toolbar {
-		padding-top: 0.1rem;
+	.pair-title:hover:not(:disabled) { background: transparent; }
+	.pair-title img { flex: none; object-fit: contain; }
+	.bookmark { color: var(--accent); background: transparent; flex: none; min-height: 1.6rem; padding: 0.1rem 0.4rem; font-size: 1.05rem; line-height: 1; }
+	.pair-card:not(.expanded) .bookmark { border-color: transparent; }
+	.rate-row { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+	.rate-row[hidden] { display: none; }
+	.rate-row p { margin: 0; font-size: 0.85rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.rate-row button { margin-left: 0.1rem; min-height: 1.5rem; padding: 0.1rem 0.35rem; font-size: 0.75rem; }
+	.plot-controls { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.6rem; }
+	.time-controls label { flex-direction: row; align-items: center; }
+	.time-controls button, .time-controls select, .chart-actions button { min-height: 1.85rem; padding: 0.2rem 0.45rem; font-size: 0.79rem; }
+	.chart-actions button[aria-expanded="true"] { background: var(--accent-surface); color: var(--text); }
+	.workspace { flex: 1; min-width: 0; min-height: 0; display: flex; }
+	.option-error { color: var(--text); font-size: 0.8rem; margin-bottom: 0.4rem; }
+	.settings-grid, .indicators { display: grid; gap: 0.8rem; }
+	.settings-actions { margin-top: 0.9rem; }
+	label, .pair-search { display: flex; flex-direction: column; gap: 0.25rem; color: var(--muted); font-size: 0.82rem; min-width: 0; }
+	label select { max-width: 100%; }
+	.checkbox-label { flex-direction: row; align-items: center; }
+	.pair-search { padding-bottom: 12rem; }
+	.comparison-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+	.note { color: var(--muted); font-size: 0.82rem; }
+	.indicator-toolbar, .indicator-toolbar-main, .indicator-chip-row { display: grid; gap: 0.42rem; min-width: 0; }
+	.indicator-toolbar-main, .indicator-chip { background: var(--surface-raised); border: 1px solid var(--border); padding: 0.5rem; border-radius: 0.45rem; }
+	.toolbar-label-row, .toolbar-fields, .market-quick-actions, .market-add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+	.toolbar-label { margin: 0; font-size: 0.83rem; color: var(--muted); }
+	.indicator-chip { display: flex; align-items: flex-start; gap: 0.35rem; }
+	.indicator-chip details { flex: 1; min-width: 0; }
+	.indicator-chip summary { padding: 0.3rem; }
+	.indicator-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; padding: 0.5rem 0.3rem 0.2rem; }
+	.indicator-settings-grid input:not([type="checkbox"]) { width: 100%; min-height: 2rem; padding: 0.35rem; }
+	.market-quick-actions button.active, .chip-meta { color: var(--accent); }
+	.chip-meta { margin-left: 0.4rem; font-size: 0.72rem; }
+	.chip-remove { min-height: 1.8rem; }
+	@media (max-width: 899px) {
+		.league-choice { flex: 1; width: auto; min-width: 0; max-width: 17rem; }
+		.chart-page { height: auto; }
+		.workspace { height: clamp(32rem, 74dvh, 46rem); flex: none; }
+		.plot-toolbar { padding-inline: var(--page-gutter); }
+		.mobile-actions { display: grid; gap: 0.55rem; padding: 0.6rem var(--page-gutter) 0; }
 	}
-
-	.market-quick-actions,
-	.market-add-actions {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.34rem;
-	}
-
-	.market-add-actions {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-	}
-
-	.market-quick-actions button,
-	.market-add-actions button {
-		padding: 0.32rem 0.3rem;
-		font-size: 0.7rem;
-		background: #164e63;
-		border: 1px solid #0e7490;
-	}
-
-	.market-quick-actions button.active {
-		background: #0284c7;
-		border-color: #38bdf8;
-	}
-
-	.indicator-toolbar-main {
-		display: flex;
-		align-items: stretch;
-		flex-direction: column;
-		gap: 0.32rem;
-		padding: 0.42rem;
-		border: 1px solid #2f436a;
-		border-radius: 0.5rem;
-		background: rgba(11, 18, 32, 0.82);
-	}
-
-	.indicator-toolbar-group {
-		border-color: #2e4b6f;
-	}
-
-	.toolbar-label {
-		font-size: 0.67rem;
-		letter-spacing: 0.03em;
-		text-transform: uppercase;
-		color: #84a9d8;
-		padding: 0.05rem 0.1rem;
-	}
-
-	.toolbar-label-row {
-		display: flex;
-		align-items: center;
-		gap: 0.3rem;
-	}
-
-	.toolbar-fields {
-		display: grid;
-		gap: 0.34rem;
-		width: 100%;
-		min-width: 0;
-	}
-
-	.indicator-fields {
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	}
-
-	.indicator-select {
-		padding: 0.3rem 0.42rem;
-		font-size: 0.76rem;
-		border-radius: 0.34rem;
-		min-width: 0;
-		width: 100%;
-		max-width: 100%;
-		flex: initial;
-	}
-
-	.indicator-placement {
-		max-width: 100%;
-	}
-
-	.indicator-add-button {
-		margin-left: 0;
-		padding: 0.3rem 0.52rem;
-		font-size: 0.75rem;
-		border-radius: 0.34rem;
-		background: #0ea5e9;
-	}
-
-	.indicator-fields .indicator-add-button {
-		grid-column: 1 / -1;
-	}
-
-	.draw-help {
-		margin: 0.12rem 0 0;
-		font-size: 0.7rem;
-		line-height: 1.35;
-		color: #93b4dd;
-	}
-
-	.indicator-chip-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		max-height: 28vh;
-		overflow-y: auto;
-		padding-right: 0.1rem;
-	}
-
-	.indicator-chip {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.32rem;
-		padding: 0.2rem;
-		background: rgba(10, 18, 33, 0.9);
-		border: 1px solid #2f456d;
-		border-radius: 0.5rem;
-		width: 100%;
-	}
-
-	.indicator-chip details {
-		min-width: 0;
-		width: 100%;
-	}
-
-	.indicator-chip summary {
-		list-style: none;
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		cursor: pointer;
-		font-size: 0.84rem;
-		line-height: 1.2;
-		color: #dbeafe;
-		padding: 0.22rem 0.34rem;
-		border-radius: 0.36rem;
-	}
-
-	.indicator-chip summary::-webkit-details-marker {
-		display: none;
-	}
-
-	.indicator-chip summary:hover {
-		background: #111f38;
-	}
-
-	.chip-meta {
-		font-size: 0.73rem;
-		padding: 0.05rem 0.32rem;
-		border-radius: 999px;
-		border: 1px solid #475569;
-		color: #93c5fd;
-	}
-
-	.indicator-settings-grid {
-		margin-top: 0.38rem;
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.42rem;
-		padding: 0.38rem;
-		border-top: 1px solid #1f2937;
-	}
-
-	.indicator-settings-grid label {
-		font-size: 0.75rem;
-		gap: 0.2rem;
-	}
-
-	.indicator-settings-grid input,
-	.indicator-settings-grid select {
-		padding: 0.33rem 0.42rem;
-		font-size: 0.8rem;
-		border-radius: 0.34rem;
-	}
-
-	.chip-remove {
-		padding: 0.22rem 0.44rem;
-		border-radius: 0.34rem;
-		font-size: 0.8rem;
-		line-height: 1;
-		background: #7f1d1d;
-	}
-
-	.panel-error {
-		margin: 0.12rem 0 0;
-		font-size: 0.75rem;
-	}
-
-	.panel-freshness {
-		flex: none;
-		padding-top: 0.15rem;
-	}
-
-	.stale-warning {
-		margin: 0;
-		padding: 0.38rem 0.46rem;
-		border: 1px solid #a16207;
-		border-radius: 0.42rem;
-		background: rgba(120, 53, 15, 0.45);
-		color: #fde68a;
-		font-size: 0.75rem;
-		line-height: 1.35;
-		letter-spacing: 0;
-		text-transform: none;
-	}
-
-	.error {
-		color: #fca5a5;
-	}
-
-	@media (max-width: 1080px) {
-		.control-panel {
-			max-height: 42vh;
-		}
-
-		.indicator-chip-row {
-			max-height: 16vh;
-		}
-	}
-
-	@media (max-width: 720px) {
-		.controls {
-			grid-template-columns: 1fr;
-		}
-
-		.indicator-fields {
-			grid-template-columns: 1fr;
-		}
-
-		.indicator-select,
-		.indicator-placement,
-		.indicator-add-button {
-			width: 100%;
-			max-width: none;
-		}
-	}
-
-	@media (max-width: 560px) {
-		.indicator-settings-grid {
-			grid-template-columns: 1fr;
-		}
+	@media (max-width: 499px) {
+		.time-controls { gap: 0.38rem; }
+		.time-controls label { flex-direction: column; align-items: flex-start; }
+		.time-controls button { align-self: end; }
+		.indicator-settings-grid { grid-template-columns: 1fr; }
 	}
 </style>

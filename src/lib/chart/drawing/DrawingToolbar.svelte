@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import {
 		cacheImage,
 		decodeImage,
@@ -15,7 +16,18 @@
 
 	type FlyoutKind = 'group' | 'emoji' | 'magnet' | 'eye' | 'trash';
 
-	let { getChartRoot }: { getChartRoot: () => HTMLElement | null } = $props();
+	let { getChartRoot, mobile, open, actions, onclose }: {
+		getChartRoot: () => HTMLElement | null;
+		mobile: boolean;
+		open: boolean;
+		actions: Snippet;
+		onclose: () => void;
+	} = $props();
+
+	const closeSheet = () => {
+		closeFlyout();
+		onclose();
+	};
 
 	const EMOJIS = [
 		'🚀', '📈', '📉', '💰', '💵', '🔥', '⚡', '🎯', '✅', '❌', '⚠️', '⭐', '🔔', '⏰', '💡', '📌',
@@ -139,7 +151,7 @@
 		flyoutReady = false;
 		flyoutOpen = true;
 		await tick();
-		positionFlyout(btn);
+		if (!mobile) positionFlyout(btn);
 		flyoutReady = true;
 	};
 
@@ -151,6 +163,7 @@
 			return;
 		}
 		manager.setTool(kind as DrawingKind);
+		if (mobile) closeSheet();
 	};
 
 	const selectCursor = () => {
@@ -171,6 +184,7 @@
 	const placeEmoji = (glyph: string) => {
 		closeFlyout();
 		manager?.setTool('font-icon', { glyph });
+		if (mobile) closeSheet();
 	};
 
 	const toolTitle = (kind: string) => TOOLS.get(kind)?.title ?? kind;
@@ -196,6 +210,7 @@
 			const name = `${Date.now().toString(36)}-${file.name}`;
 			cacheImage(name, image);
 			manager.addImage({ name, width: image.width, height: image.height });
+			if (mobile) closeSheet();
 		} finally {
 			imageFile.value = '';
 		}
@@ -359,7 +374,8 @@
 	});
 </script>
 
-<nav class="draw-rail" aria-label="Drawing tools">
+{#snippet tools()}
+<nav class="draw-rail" class:mobile aria-label="Drawing tools">
 	<button type="button" class="tool" class:active={!activeTool} title="Cursor" onclick={selectCursor}>
 		{@html ICONS.cursor}
 	</button>
@@ -440,11 +456,14 @@
 		<span class="more"></span>
 	</button>
 </nav>
+{/snippet}
 
-<div class="draw-overlay" bind:this={overlayEl}>
+{#snippet menu()}
+
 	{#if flyoutOpen}
 		<div
 			class="draw-flyout"
+			class:mobile
 			class:ready={flyoutReady}
 			style:left="{flyoutLeft}px"
 			style:top="{flyoutTop}px"
@@ -552,6 +571,20 @@
 			{/if}
 		</div>
 	{/if}
+{/snippet}
+
+{#if mobile}
+	<Sheet {open} title="Drawing tools" onclose={closeSheet}>
+		{@render tools()}
+		{@render menu()}
+		{@render actions()}
+	</Sheet>
+{:else}
+	{@render tools()}
+{/if}
+
+<div class="draw-overlay" bind:this={overlayEl}>
+	{#if !mobile}{@render menu()}{/if}
 
 	{#if selection.length > 0}
 		<div class="draw-selbar">
@@ -624,15 +657,35 @@
 		gap: 2px;
 		padding: 6px 0;
 		overflow-y: auto;
-		background: #0b1220;
-		border-right: 1px solid #1e293b;
+		background: var(--surface);
+		border-right: 1px solid var(--surface-hover);
 		z-index: 2;
 	}
+
+	.draw-rail.mobile {
+		width: 100%;
+		flex-direction: row;
+		flex-wrap: wrap;
+		border: 0;
+		overflow: visible;
+	}
+
+	.draw-rail.mobile .rail-sep { display: none; }
+
+	.draw-flyout.mobile {
+		position: static;
+		margin-top: 0.6rem;
+		min-width: 0;
+		max-height: min(32dvh, 18rem);
+	}
+
+	.draw-flyout.mobile .fly-item { white-space: normal; min-height: 34px; height: auto; }
+	.draw-flyout.mobile .emoji-grid { grid-template-columns: repeat(auto-fit, minmax(32px, 1fr)); }
 
 	.rail-sep {
 		width: 32px;
 		height: 1px;
-		background: #334155;
+		background: var(--border);
 		margin: 6px 0;
 		flex: none;
 	}
@@ -648,18 +701,18 @@
 		border: 0;
 		border-radius: 4px;
 		background: none;
-		color: #dbdbdb;
+		color: var(--text);
 		cursor: pointer;
 		padding: 0;
 	}
 
 	.tool:hover,
 	.tool.open {
-		background: #1e293b;
+		background: var(--surface-hover);
 	}
 
 	.tool.active {
-		color: #5b8def;
+		color: var(--accent);
 	}
 
 	.tool :global(svg) {
@@ -682,12 +735,12 @@
 		right: 2px;
 		bottom: 2px;
 		border-left: 4px solid transparent;
-		border-bottom: 4px solid #8c8c8c;
+		border-bottom: 4px solid var(--muted);
 		pointer-events: none;
 	}
 
 	.tool:hover .more::after {
-		border-bottom-color: #dbdbdb;
+		border-bottom-color: var(--text);
 	}
 
 	.draw-overlay {
@@ -704,7 +757,7 @@
 		max-height: calc(100% - 12px);
 		overflow-y: auto;
 		padding: 6px 0;
-		background: #131c2e;
+		background: var(--surface-raised);
 		border-radius: 6px;
 		box-shadow:
 			0 2px 4px rgba(0, 0, 0, 0.2),
@@ -722,7 +775,7 @@
 		font-size: 11px;
 		letter-spacing: 0.4px;
 		text-transform: uppercase;
-		color: #8c8c8c;
+		color: var(--muted);
 	}
 
 	.fly-head:first-child {
@@ -739,7 +792,7 @@
 		border: 0;
 		border-radius: 0;
 		background: none;
-		color: #dbdbdb;
+		color: var(--text);
 		text-align: left;
 		cursor: pointer;
 		white-space: nowrap;
@@ -748,17 +801,17 @@
 	}
 
 	.fly-item:hover {
-		background: #1e293b;
+		background: var(--surface-hover);
 	}
 
 	.fly-item.active {
-		color: #5b8def;
+		color: var(--accent);
 	}
 
 	.fly-item .hint {
 		margin-left: auto;
 		font-size: 11px;
-		color: #8c8c8c;
+		color: var(--muted);
 	}
 
 	.emoji-grid {
@@ -780,7 +833,7 @@
 	}
 
 	.emoji-grid button:hover {
-		background: #1e293b;
+		background: var(--surface-hover);
 	}
 
 	.draw-selbar {
@@ -793,7 +846,7 @@
 		align-items: center;
 		gap: 2px;
 		padding: 3px;
-		background: #131c2e;
+		background: var(--surface-raised);
 		border-radius: 6px;
 		box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 		pointer-events: auto;
@@ -801,7 +854,7 @@
 
 	.draw-selbar .title {
 		padding: 0 10px;
-		color: #8c8c8c;
+		color: var(--muted);
 		white-space: nowrap;
 		font-size: 13px;
 	}
@@ -817,9 +870,9 @@
 		min-width: 140px;
 		min-height: 30px;
 		padding: 4px 6px;
-		background: #131c2e;
-		color: #dbdbdb;
-		border: 1px solid #5b8def;
+		background: var(--surface-raised);
+		color: var(--text);
+		border: 1px solid var(--accent);
 		border-radius: 4px;
 		outline: none;
 		font: 14px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;

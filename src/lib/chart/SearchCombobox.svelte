@@ -28,8 +28,11 @@
 		onchange: (id: string | null) => void;
 	} = $props();
 
+	const uid = $props.id();
+	const listId = `${uid}-options`;
 	let open = $state(false);
 	let focusedOptionId = $state<string | undefined>(undefined);
+	const focusedIndex = $derived(options.findIndex((option) => option.id === focusedOptionId));
 	let valueOnOpen = '';
 	// A pick, Enter, or Escape writes the field itself. Ignore the change event blur would emit for that write.
 	let ignoreChange = false;
@@ -50,7 +53,7 @@
 		ignoreChange = true;
 		onchange(optionId);
 		rememberValue();
-		inputRef.blur();
+		focusedOptionId = undefined;
 	};
 
 	const commitText = () => {
@@ -83,60 +86,35 @@
 	};
 
 	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.isComposing) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
-			event.stopPropagation();
-			if (open && options.length > 0) {
-				if (focusedOptionId == null) {
-					focusedOptionId = options[0].id;
-				} else {
-					const index = options.findIndex((option) => option.id === focusedOptionId);
-					focusedOptionId = options[index + 1]?.id;
-				}
-				pick(focusedOptionId);
-				return;
-			}
+			if (open && options.length > 0) pick(options[Math.max(0, focusedIndex)].id);
+			else if (value !== valueOnOpen) commitText();
+			return;
 		}
 
 		if (event.key === 'Escape' && open) {
 			event.preventDefault();
+			event.stopPropagation();
 			open = false;
+			focusedOptionId = undefined;
 			if (value !== valueOnOpen) {
 				ignoreChange = true;
 				value = valueOnOpen;
 			}
-			inputRef.blur();
+			return;
 		}
-		
-		if ((
-			 event.key === 'ArrowDown'
-			 || (event.key === 'Tab' && !showClear)
-			 || (event.ctrlKey && event.key === 'n')
-			) && open && options.length > 0
-		) {
-			event.preventDefault();
-			if (focusedOptionId == null) {
-				focusedOptionId = options[0].id;
-			} else {
-				const index = options.findIndex((option) => option.id === focusedOptionId);
-				focusedOptionId = options[index + 1]?.id;
-			}
-		}
-		
-		if ((
-			 event.key === 'ArrowUp'
-			 || (event.key === 'Tab' && event.shiftKey && !showClear)
-			 || (event.ctrlKey && event.key === 'p')
-			) && open && options.length > 0
-		) {
-			event.preventDefault();
-			if (focusedOptionId == null) {
-				focusedOptionId = options[options.length - 1].id;
-			} else {
-				const index = options.findIndex((option) => option.id === focusedOptionId);
-				focusedOptionId = options[index - 1]?.id;
-			}
-		}
+
+		const down = event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'n');
+		const up = event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'p');
+		if ((!down && !up) || options.length === 0) return;
+		event.preventDefault();
+		open = true;
+		const index = focusedIndex < 0 ? (down ? 0 : options.length - 1)
+			: (focusedIndex + (down ? 1 : -1) + options.length) % options.length;
+		focusedOptionId = options[index].id;
+		requestAnimationFrame(() => document.getElementById(`${listId}-${index}`)?.scrollIntoView({ block: 'nearest' }));
 	};
 </script>
 
@@ -144,6 +122,12 @@
 	<input
 		{id}
 		type="search"
+		role="combobox"
+		aria-autocomplete="list"
+		aria-expanded={open && options.length > 0}
+		aria-controls={open && options.length > 0 ? listId : undefined}
+		aria-activedescendant={open && focusedIndex >= 0 ? `${listId}-${focusedIndex}` : undefined}
+		autocomplete="off"
 		class:clearable
 		bind:this={inputRef}
 		bind:value
@@ -159,6 +143,7 @@
 			}
 		}}
 		oninput={() => {
+			focusedOptionId = undefined;
 			showOptions();
 			ignoreChange = false;
 		}}
@@ -180,16 +165,18 @@
 		>×</button>
 	{/if}
 	{#if open && options.length > 0}
-		<div class="search-menu">
-			{#each options as option (option.id)}
+		<div class="search-menu" id={listId} role="listbox">
+			{#each options as option, index (option.id)}
 				<button
 					type="button"
 					class="search-item"
+					id={`${listId}-${index}`}
+					role="option"
+					tabindex="-1"
+					aria-selected={option.id === focusedOptionId}
 					class:focused={option.id === focusedOptionId}
-					onmousedown={(event) => {
-						event.preventDefault();
-						pick(option.id);
-					}}
+					onmousedown={(event) => event.preventDefault()}
+					onclick={() => pick(option.id)}
 				>
 					<span>{option.primary}</span>
 					{#if option.secondary}
@@ -206,7 +193,7 @@
 <style>
 	.search-combobox {
 		position: relative;
-		height: 2rem;
+		height: 2.15rem;
 	}
 
 	input {
@@ -214,16 +201,16 @@
 		width: 100%;
 		height: 100%;
 		box-sizing: border-box;
-		background: #0f172a;
-		color: #e2e8f0;
-		border: 1px solid #334155;
+		background: var(--input);
+		color: var(--text);
+		border: 1px solid var(--control-border);
 		border-radius: 0.42rem;
 		padding: 0.44rem 0.52rem;
 		font-size: 0.82rem;
 	}
 
 	button {
-		background: #0369a1;
+		background: var(--accent);
 		color: white;
 		border: none;
 		border-radius: 0.42rem;
@@ -246,19 +233,20 @@
 		inset-block: 0.2rem;
 		inset-inline-end: 0.2rem;
 		width: 1.6rem;
+		min-height: 0;
 		padding: 0;
 		background: transparent;
-		color: #e2e8f0;
+		color: var(--text);
 		font-size: 1.1rem;
 	}
 
 	.search-clear:hover:not(:disabled) {
-		background: #172036;
+		background: var(--surface-hover);
 	}
 	
 	.search-item.focused {
-		background: #172036;
-		outline: 2px solid #0369a1;
+		background: var(--surface-hover);
+		outline: 2px solid var(--accent);
 	}
 
 	.search-menu {
@@ -270,8 +258,8 @@
 		overflow-y: auto;
 		overflow-x: hidden;
 		z-index: 50;
-		background: #0b1220;
-		border: 1px solid #334155;
+		background: var(--surface);
+		border: 1px solid var(--border);
 		border-radius: 0.46rem;
 		padding: 0.25rem;
 		box-shadow: 0 8px 18px rgba(2, 6, 23, 0.55);
@@ -288,17 +276,17 @@
 		border: none;
 		border-radius: 0.4rem;
 		background: transparent;
-		color: #e2e8f0;
+		color: var(--text);
 		font-size: 0.77rem;
 		cursor: pointer;
 	}
 
 	.search-item:hover {
-		background: #172036;
+		background: var(--surface-hover);
 	}
 
 	.search-item-key {
-		color: #94a3b8;
+		color: var(--muted);
 		font-size: 0.68rem;
 		white-space: nowrap;
 		max-width: 40%;
@@ -307,7 +295,7 @@
 	}
 
 	.search-item-stale {
-		color: #fcd34d;
+		color: var(--accent);
 		font-size: 0.68rem;
 		font-weight: 500;
 		letter-spacing: 0;

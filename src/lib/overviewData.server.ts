@@ -7,6 +7,7 @@ import {
 	listTopPairsByCategory,
 	type OverviewSort
 } from '#lib/common/db/overview.ts';
+import { DIVINE_ORB } from '#lib/common/marketQuote.ts';
 import { parseRealm, type Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '#lib/items.ts';
 import type { OverviewInput, OverviewItemOption, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
@@ -14,7 +15,6 @@ import { remember } from '#lib/responseCache.ts';
 
 const pairCache = new Map<string, Promise<{ pairs: OverviewPairRow[]; total: number; page: number }>>();
 const itemCache = new Map<string, Promise<OverviewItemOption[]>>();
-const DIVINE_ORB = 'Metadata/Items/Currency/CurrencyModValues';
 
 const overviewPage = (value: string | null): number => {
 	const parsed = Number(value);
@@ -84,11 +84,13 @@ const buildPairs = async (
 
 export const loadOverview = async (input: OverviewInput): Promise<OverviewPageData> => {
 	const realm = parseRealm(input.realm);
-	const leagueSummaries = activeLeagueSummaries(await listLeagues(realm));
+	const allLeagues = await listLeagues(realm);
+	const leagueSummaries = activeLeagueSummaries(allLeagues);
 	const leagues = leagueSummaries.map((entry) => entry.league);
 	const requestedLeague = input.league;
-	const league =
-		requestedLeague && leagues.includes(requestedLeague) ? requestedLeague : pickDefaultLeague(leagueSummaries);
+	const requested = allLeagues.find((entry) => entry.league === requestedLeague);
+	const league = requested?.league ?? pickDefaultLeague(leagueSummaries);
+	if (requested && !leagues.includes(requested.league)) leagues.push(requested.league);
 
 	const categories = league ? await listCategories(realm, league) : [];
 	const requestedCategory = input.category;
@@ -103,7 +105,7 @@ export const loadOverview = async (input: OverviewInput): Promise<OverviewPageDa
 
 	const requestedSort = input.sort;
 	const sort: OverviewSort = requestedSort === 'base' || requestedSort === 'quote' ? requestedSort : 'divine';
-	const endTs = leagueSummaries.find((entry) => entry.league === league)?.latestTs ?? null;
+	const endTs = allLeagues.find((entry) => entry.league === league)?.latestTs ?? null;
 
 	const [items, icons] = await Promise.all([
 		league && endTs != null
