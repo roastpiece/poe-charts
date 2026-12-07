@@ -8,6 +8,22 @@ const signed = new Intl.NumberFormat('en-US', {
 
 export const formatMarketNumber = (value: number) =>
 	Math.abs(value) < 1 ? small.format(value) : quantity.format(value);
+
+const reciprocalDecimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const reciprocalTenths = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+const reciprocalWhole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+/** Prices under half a unit read more clearly as how many items one unit buys. */
+export const formatOverviewPrice = (value: number) => {
+	if (!(value > 0 && value < 0.5)) return formatMarketNumber(value);
+	const reciprocal = 1 / value;
+	const formatted = reciprocal >= 100
+		? reciprocalWhole.format(reciprocal)
+		: reciprocal >= 10
+			? reciprocalTenths.format(reciprocal)
+			: reciprocalDecimals.format(reciprocal);
+	return `1 / ${formatted}`;
+};
 	
 export const formatVolume = (value: number) =>
 	new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, notation: 'compact' }).format(value);

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { preferredMarketQuote } from '#lib/common/marketQuote.ts';
 	import Sheet from '#lib/Sheet.svelte';
-	import { formatMarketNumber, rateUnit } from '#lib/marketFormat.ts';
+	import { formatOverviewPrice, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
 	import type { OverviewInput, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
@@ -112,7 +112,7 @@
 					<span>
 						<span class="pair-label">{row?.label ?? savedLabel(pair)}</span>
 						{#if price != null && row}
-							<span class="row-price">{formatMarketNumber(price)}
+							<span class="row-price">{formatOverviewPrice(price)}
 								{#if row.quoteIcon}<img src={row.quoteIcon} alt={rateUnit(row.quoteLabel, price)} title={row.quoteLabel} width="16" height="16" />
 								{:else}<span class="sr-only">{rateUnit(row.quoteLabel, price)}</span>{/if}
 							</span>

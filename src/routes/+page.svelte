@@ -11,7 +11,7 @@
 	import Sparkline from '#lib/chart/Sparkline.svelte';
 	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
-	import { formatMarketChange, formatMarketNumber, formatVolume, rateUnit } from '#lib/marketFormat.ts';
+	import { formatMarketChange, formatMarketNumber, formatOverviewPrice, formatVolume, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { readOverviewInput } from '#lib/overviewPage.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
@@ -279,7 +279,7 @@
 							</td>
 							<td class="price" role="cell">
 								{#if price != null}
-									<span class="sr-only">Price, </span><strong>{formatMarketNumber(price)}</strong>
+									<span class="sr-only">Price, </span><strong>{formatOverviewPrice(price)}</strong>
 									{#if pair.quoteIcon}
 										<img class="unit-icon" src={pair.quoteIcon} alt={rateUnit(pair.quoteLabel, price)} title={pair.quoteLabel} width="19" height="19" />
 									{:else}
@@ -394,6 +394,7 @@
 	td.trend { height: 2.5rem; }
 	tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
 	tbody tr:hover td, tbody tr:focus-within td { background: var(--surface-hover); }
+	.price strong { white-space: nowrap; }
 	.pair { text-align: left; }
 	.pair a { display: flex; align-items: center; min-height: 1.65rem; gap: 0.55rem; color: var(--text); text-decoration: none; font-weight: 650; }
 	.pair a:hover { color: var(--accent); }
