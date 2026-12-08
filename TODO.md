@@ -25,6 +25,12 @@
   - [x] auto choose default location: pane/overlay based on indicator type
 - [ ] hovering the pair title should not move the chart. currently it rescales the price axis
 - [ ] make volume an indicator, that is shown by default
+- [ ] chart -> markets side view:
+  - should fetch exchange rate for saved pairs
+  - add filters for category
+  - add paging
+  - improve ui
+    - consistent height, handle long names better
 
 
 ## Next
