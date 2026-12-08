@@ -9,9 +9,9 @@ const usage = 'Usage: bun scripts/filterMarkets.ts [--realm pc|poe2] [--league l
 
 await runCommand(log, async () => {
 	const options: FilterOptions = { league: 'Standard' };
-	for (let i = 2; i < process.argv.length; i++) {
-		const flag = process.argv[i];
-		const value = process.argv[i + 1];
+	for (let i = 2; i < Bun.argv.length; i++) {
+		const flag = Bun.argv[i];
+		const value = Bun.argv[i + 1];
 		if (flag === '--reverseOrder') {
 			options.reverseOrder = true;
 			continue;

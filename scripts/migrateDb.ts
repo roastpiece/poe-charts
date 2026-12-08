@@ -1,7 +1,6 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { runner } from 'node-pg-migrate';
-import { closePool, query } from '../src/lib/common/db/pool.ts';
+import type { SQL } from 'bun';
+import { closePool, getPool } from '../src/lib/common/db/pool.ts';
 import { createLogger } from '../src/lib/common/logger.ts';
 import { CommandUsageError, runCommand } from './runCommand.ts';
 
@@ -9,7 +8,8 @@ const log = createLogger('migrate_database');
 
 const usage = 'Usage: bun scripts/migrateDb.ts [up|down|status] [count]';
 
-const MIGRATIONS_TABLE = 'pgmigrations';
+// Reuse node-pg-migrate's lock so both runners coordinate during rollout.
+const MIGRATION_LOCK = 7241865325823964n;
 const migrationsDir = path.join(import.meta.dirname, 'migrations');
 
 type HistoryRow = {
@@ -17,10 +17,11 @@ type HistoryRow = {
 	runOn: Date | string;
 };
 
-const getDatabaseUrl = (): string => {
-	const url = process.env.DATABASE_URL;
-	if (!url) throw new CommandUsageError('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
-	return url;
+type Migration = {
+	name: string;
+	up?: string;
+	down?: string;
+	single?: string;
 };
 
 const migrationPrefix = (name: string): number => {
@@ -31,16 +32,16 @@ const migrationPrefix = (name: string): number => {
 	return value;
 };
 
-const listMigrationNames = async (): Promise<string[]> => {
+const listMigrations = async (): Promise<Migration[]> => {
 	let entries: string[];
 	try {
-		entries = await fs.readdir(migrationsDir);
+		entries = await Array.fromAsync(new Bun.Glob('*').scan({ cwd: migrationsDir }));
 	} catch (error) {
 		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
 		throw error;
 	}
 
-	const groups = new Map<string, { up: boolean; down: boolean; single: boolean }>();
+	const groups = new Map<string, Migration>();
 	for (const file of entries) {
 		if (file.startsWith('.') || !file.toLowerCase().endsWith('.sql')) continue;
 
@@ -55,38 +56,32 @@ const listMigrationNames = async (): Promise<string[]> => {
 			kind = 'down';
 		}
 
-		const group = groups.get(id) ?? { up: false, down: false, single: false };
+		const group = groups.get(id) ?? { name: id };
 		if (group[kind]) throw new Error(`Duplicate ${kind} SQL migration for ${id}`);
-		group[kind] = true;
+		group[kind] = path.join(migrationsDir, file);
 		groups.set(id, group);
 	}
 
-	const names: string[] = [];
-	for (const [id, group] of groups) {
-		if (group.single && (group.up || group.down)) {
-			throw new Error(`Conflicting SQL migration files for ${id}: cannot mix .sql with .up/.down`);
+	for (const { name, single, up, down } of groups.values()) {
+		if (single && (up || down)) {
+			throw new Error(`Conflicting SQL migration files for ${name}: cannot mix .sql with .up/.down`);
 		}
-		if (group.down && !group.up) throw new Error(`Found .down.sql without matching .up.sql for ${id}`);
-		names.push(id);
+		if (down && !up) throw new Error(`Found .down.sql without matching .up.sql for ${name}`);
 	}
 
-	names.sort((a, b) => migrationPrefix(a) - migrationPrefix(b) || a.localeCompare(b));
-	return names;
-};
-
-const loadHistory = async (): Promise<HistoryRow[]> => {
-	const [table] = await query<{ rel: string | null }>(`SELECT to_regclass('public.${MIGRATIONS_TABLE}')::text AS rel`);
-	if (table?.rel == null) return [];
-
-	const rows = await query<{ name: string; run_on: Date | string }>(
-		`SELECT name, run_on FROM ${MIGRATIONS_TABLE} ORDER BY run_on, id`
+	return [...groups.values()].sort((a, b) =>
+		migrationPrefix(a.name) - migrationPrefix(b.name) || a.name.localeCompare(b.name)
 	);
-	return rows.map((row) => ({ name: row.name, runOn: row.run_on }));
 };
 
-const marketsExist = async (): Promise<boolean> => {
-	const [row] = await query<{ markets: string | null }>(`SELECT to_regclass('public.markets')::text AS markets`);
-	return row?.markets != null;
+const loadHistory = async (client: SQL = getPool()): Promise<HistoryRow[]> => {
+	const [table] = await client`SELECT to_regclass('public.pgmigrations')::text AS rel`;
+	if (table.rel == null) return [];
+
+	const rows = await client<{ name: string; run_on: Date | string }[]>`
+		SELECT name, run_on FROM public.pgmigrations ORDER BY run_on, id
+	`;
+	return rows.map((row) => ({ name: row.name, runOn: row.run_on }));
 };
 
 const formatRunOn = (runOn: Date | string): string => {
@@ -94,7 +89,7 @@ const formatRunOn = (runOn: Date | string): string => {
 };
 
 const printStatus = async (): Promise<void> => {
-	const names = await listMigrationNames();
+	const names = (await listMigrations()).map(({ name }) => name);
 	const history = await loadHistory();
 	if (names.length === 0 && history.length === 0) {
 		log.info('migration.empty', 'No migrations found');
@@ -121,42 +116,93 @@ const parseCount = (value: string): number => {
 	return parsed;
 };
 
-await runCommand(log, async () => {
-	const migrationOptions = {
-		databaseUrl: getDatabaseUrl(),
-		dir: migrationsDir,
-		migrationsTable: MIGRATIONS_TABLE,
-		migrationLoaderStrategies: [{ extensions: ['.sql'], loader: 'sql' as const }],
-		checkOrder: true,
-		logger: {
-			info: (message: string) => log.info('migration.progress', message),
-			warn: () => log.warn('migration.warning', 'Migration runner reported a warning'),
-			error: () => log.error('migration.error', 'Migration runner reported an error')
-		}
-	};
+async function readMigration(migration: Migration, direction: 'up' | 'down'): Promise<string> {
+	const file = migration[direction];
+	if (file) return Bun.file(file).text();
 
-	const [command = 'up', countArg, extra] = process.argv.slice(2);
+	if (migration.single) {
+		const sql = await Bun.file(migration.single).text();
+		const up = sql.search(/^\s*--[\s-]*up\s+migration/im);
+		const down = sql.search(/^\s*--[\s-]*down\s+migration/im);
+		if (direction === 'up') return up < 0 ? sql : sql.slice(up, down > up ? down : undefined);
+		if (down >= 0) return sql.slice(down, up > down ? up : undefined);
+	}
+	throw new Error(`Migration ${migration.name} has no ${direction} SQL`);
+}
+
+async function migrate(direction: 'up' | 'down', count: number): Promise<void> {
+	const migrations = await listMigrations();
+	const client = await getPool().reserve();
+	try {
+		const [lock] = await client`SELECT pg_try_advisory_lock(${MIGRATION_LOCK}::bigint) AS acquired`;
+		if (!lock.acquired) throw new CommandUsageError('Another database migration is already running.');
+
+		try {
+			await client`
+				CREATE TABLE IF NOT EXISTS public.pgmigrations (
+					id serial PRIMARY KEY,
+					name varchar(255) NOT NULL,
+					run_on timestamp NOT NULL
+				)
+			`;
+			const history = await loadHistory(client);
+			for (let i = 0; i < Math.min(history.length, migrations.length); i++) {
+				if (history[i].name !== migrations[i].name) {
+					throw new CommandUsageError(`Migration ${migrations[i].name} precedes applied migration ${history[i].name}.`);
+				}
+			}
+
+			const byName = new Map(migrations.map((migration) => [migration.name, migration]));
+			const applied = new Set(history.map(({ name }) => name));
+			const selected = direction === 'up'
+				? migrations.filter(({ name }) => !applied.has(name))
+				: history.slice(-count).reverse().map(({ name }) => {
+					const migration = byName.get(name);
+					if (!migration) throw new CommandUsageError(`Applied migration ${name} is missing its SQL files.`);
+					return migration;
+				});
+
+			const [schema] = await client`SELECT to_regclass('public.markets') IS NOT NULL AS initialized`;
+			const baseline = direction === 'up' && history.length === 0 && schema.initialized ? selected[0] : undefined;
+			for (const migration of selected) {
+				const sql = migration === baseline ? null : await readMigration(migration, direction);
+				await client.begin(async (tx) => {
+					if (sql?.trim()) await tx.unsafe(sql).simple();
+					if (direction === 'up') {
+						await tx`INSERT INTO public.pgmigrations (name, run_on) VALUES (${migration.name}, NOW())`;
+					} else {
+						await tx`DELETE FROM public.pgmigrations WHERE name = ${migration.name}`;
+					}
+				});
+				if (migration === baseline) {
+					log.info('migration.baselined', 'Recorded baseline for existing schema', { migration: migration.name });
+				} else {
+					log.info('migration.progress', 'Ran migration', { migration: migration.name, direction });
+				}
+			}
+		} finally {
+			await client`SELECT pg_advisory_unlock(${MIGRATION_LOCK}::bigint)`;
+		}
+	} finally {
+		client.release();
+	}
+}
+
+await runCommand(log, async () => {
+	const [command = 'up', countArg, extra] = Bun.argv.slice(2);
 	if (command !== 'up' && command !== 'down' && command !== 'status') {
 		throw new CommandUsageError(usage);
 	}
-	if (extra != null) throw new CommandUsageError(usage);
-	if (command !== 'down' && countArg != null) throw new CommandUsageError(usage);
+	if (extra != null || (command !== 'down' && countArg != null)) {
+		throw new CommandUsageError(usage);
+	}
+	if (!Bun.env.DATABASE_URL) {
+		throw new CommandUsageError('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
+	}
 
 	if (command === 'status') {
 		await printStatus();
-	} else if (command === 'down') {
-		await runner({
-			...migrationOptions,
-			direction: 'down',
-			count: countArg == null ? 1 : parseCount(countArg)
-		});
 	} else {
-		const names = await listMigrationNames();
-		const history = await loadHistory();
-		if (history.length === 0 && names.length > 0 && (await marketsExist())) {
-			log.info('migration.baselined', 'Recording baseline for existing schema', { migration: names[0] });
-			await runner({ ...migrationOptions, direction: 'up', count: 1, fake: true });
-		}
-		await runner({ ...migrationOptions, direction: 'up' });
+		await migrate(command, countArg == null ? 1 : parseCount(countArg));
 	}
 }).finally(closePool);

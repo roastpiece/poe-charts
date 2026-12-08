@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { MarketSeries } from '../src/lib/common/interfaces.ts';
 import { closePool, getPool } from '../src/lib/common/db/pool.ts';
@@ -30,18 +30,18 @@ const importMarkets = async (): Promise<void> => {
 	try {
 		await client.unsafe('BEGIN');
 
-		const leagues = await fs.readdir(MARKETS_PATH, { withFileTypes: true });
+		const leagues = await readdir(MARKETS_PATH, { withFileTypes: true });
 		for (const league of leagues) {
 			if (!league.isDirectory()) continue;
 			if (isPrivateLeague(league.name)) continue;
 
 			const leaguePath = path.join(MARKETS_PATH, league.name);
-			const files = await fs.readdir(leaguePath, { withFileTypes: true });
+			const files = await readdir(leaguePath, { withFileTypes: true });
 			for (const file of files) {
 				if (!file.isFile()) continue;
 				const filePath = path.join(leaguePath, file.name);
 
-				const series = JSON.parse(await fs.readFile(filePath, { encoding: 'utf8' })) as MarketSeries;
+				const series = await Bun.file(filePath).json() as MarketSeries;
 				if (isPrivateLeague(series.league)) {
 					skipped += 1;
 					continue;
@@ -87,12 +87,10 @@ const importMarkets = async (): Promise<void> => {
 		client.release();
 	}
 
-	const lastId = JSON.parse(await fs.readFile(path.join(MARKETS_PATH, 'lastId.json'), { encoding: 'utf8' })) as {
+	const lastId = await Bun.file(path.join(MARKETS_PATH, 'lastId.json')).json() as {
 		lastId: number;
 	};
-	const snapshot = JSON.parse(
-		await fs.readFile(path.join(CACHE_PATH, `${lastId.lastId}.json`), { encoding: 'utf8' })
-	) as { next_change_id: number };
+	const snapshot = await Bun.file(path.join(CACHE_PATH, `${lastId.lastId}.json`)).json() as { next_change_id: number };
 	await setNextChangeId(REALM, snapshot.next_change_id);
 	await refreshRealm(REALM);
 

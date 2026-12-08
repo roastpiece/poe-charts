@@ -14,7 +14,7 @@ const maxAgeUntilNextHour = (nowMs = Date.now()): number => {
 export const GET: RequestHandler = async ({ params }) => {
 	if (!isRealm(params.realm)) error(404, 'Unknown realm.');
 	const body = await marketOptionsJson(params.realm, params.league);
-	return new Response(new Uint8Array(body), {
+	return new Response(body, {
 		headers: {
 			'content-type': 'application/json',
 			'cache-control': `public, max-age=${maxAgeUntilNextHour()}`

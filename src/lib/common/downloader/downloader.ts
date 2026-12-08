@@ -1,5 +1,4 @@
 import type { ExchangeResponse } from '../interfaces.ts';
-import fs from 'node:fs';
 import type { Realm } from '../realm.ts';
 import { getNextChangeId, saveExchangePage } from '../db/markets.ts';
 import { downloadBatchedData } from './batch.ts';
@@ -11,12 +10,11 @@ const log = createLogger('downloader');
 export const CACHE_PATH = 'static/cache';
 const HOUR_SECONDS = 3600;
 
-function getNextIdFromCache(): number | null {
+async function getNextIdFromCache(): Promise<number | null> {
 	try {
-		const files = fs.readdirSync(CACHE_PATH, {
-			withFileTypes: false,
-			recursive: false
-		});
+		const files = await Array.fromAsync(
+			new Bun.Glob('*').scan({ cwd: CACHE_PATH, dot: true, onlyFiles: false })
+		);
 
 		const ids = files
 			.filter((name) => name.indexOf('.json') !== -1)
@@ -27,11 +25,7 @@ function getNextIdFromCache(): number | null {
 		const lastId = ids[0];
 		if (lastId == null) return null;
 
-		const lastData: ExchangeResponse = JSON.parse(
-			fs.readFileSync(`${CACHE_PATH}/${lastId}.json`, {
-				encoding: 'utf8'
-			})
-		);
+		const lastData: ExchangeResponse = await Bun.file(`${CACHE_PATH}/${lastId}.json`).json();
 
 		return lastData.next_change_id;
 	} catch {
@@ -61,7 +55,7 @@ async function bootstrapRealm(realm: Realm): Promise<number> {
 
 export async function downloadLatestData(realm: Realm) {
 	const storedId = await getNextChangeId(realm);
-	const lastId = storedId ?? (realm === 'pc' ? getNextIdFromCache() : null);
+	const lastId = storedId ?? (realm === 'pc' ? await getNextIdFromCache() : null);
 	log.info('exchange.cursor', 'Loaded exchange cursor', { realm, cursor: lastId });
 
 	const startId = lastId ?? (await bootstrapRealm(realm));

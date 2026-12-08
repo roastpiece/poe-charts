@@ -2,25 +2,22 @@
 
 FROM oven/bun:1.4.5-alpine AS bun-runtime
 
-FROM node:22-alpine AS tooling
-RUN corepack enable && corepack prepare pnpm@12.22.0 --activate
+FROM bun-runtime AS dependencies
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY package.json bun.lock ./
 
-FROM tooling AS build
-COPY --from=bun-runtime /usr/local/bin/bun /usr/local/bin/bun
-RUN pnpm install --frozen-lockfile
-
+FROM dependencies AS build
 COPY . .
+RUN bun install --frozen-lockfile
 ARG GIT_SHA=
 ARG ORIGIN=
 ENV GIT_SHA=$GIT_SHA
 RUN bun scripts/compressItems.ts
-RUN pnpm build \
+RUN bun run build \
 	&& rm -rf build/client/markets build/client/cache build/client/base_items.json
 
-FROM tooling AS production-dependencies
-RUN pnpm install --frozen-lockfile --prod
+FROM dependencies AS production-dependencies
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 FROM bun-runtime AS runtime
 WORKDIR /app

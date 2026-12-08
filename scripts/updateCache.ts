@@ -9,7 +9,7 @@ const log = createLogger('update_cache');
 const usage = 'Usage: bun scripts/updateCache.ts [pc|poe2|all]';
 
 await runCommand(log, async () => {
-	const arg = process.argv[2];
+	const arg = Bun.argv[2];
 	let realms: Realm[];
 	if (arg == null || arg === 'pc') realms = ['pc'];
 	else if (arg === 'poe2') realms = ['poe2'];
@@ -17,7 +17,7 @@ await runCommand(log, async () => {
 	else if (isRealm(arg)) realms = [arg];
 	else throw new CommandUsageError(usage);
 
-	if (process.argv.length > 3) throw new CommandUsageError(usage);
+	if (Bun.argv.length > 3) throw new CommandUsageError(usage);
 
 	try {
 		await Promise.all(realms.map(async (realm) => {

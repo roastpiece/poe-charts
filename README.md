@@ -8,9 +8,7 @@ Series are stored in Postgres. The downloader reads the public currency-exchange
 
 ## Requirements
 
-- Node 22.17 or later
-- pnpm
-- Bun 1.4 or later, for the app and database commands
+- Bun 1.4.5 or later
 - Docker, for Postgres
 
 Set `DATABASE_URL` for Postgres. Copy [`.env.example`](.env.example) for local setup.
@@ -22,15 +20,15 @@ Set `DATABASE_URL` for Postgres. Copy [`.env.example`](.env.example) for local s
 ```sh
 docker compose up -d
 cp .env.example .env
-pnpm install
-pnpm db:migrate
-pnpm db:import
-pnpm dev
+bun install
+bun run db:migrate
+bun run db:import
+bun run dev
 ```
 
 ## Data
 
-`pnpm db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `pnpm fetch` (`scripts/updateCache.ts`) pulls newer PoE1 PC pages into Postgres.
+`bun run db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `bun run fetch` (`scripts/updateCache.ts`) pulls newer PoE1 PC pages into Postgres.
 
 ```sh
 bun scripts/updateCache.ts [pc|poe2|all]
@@ -49,8 +47,8 @@ bun scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]
 Other migration commands:
 
 ```sh
-pnpm db:migrate status
-pnpm db:migrate down
+bun run db:migrate status
+bun run db:migrate down
 ```
 
 `down` reverts one migration. If `markets` already exists and there is no migration history, the first migration is recorded without running it.
@@ -94,7 +92,7 @@ opt-out in a separate first-party cookie for up to one year. Turning browser
 analytics back on creates a new visitor ID on the next eligible view.
 The tracker is distributed under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
 
-Set `ANALYTICS_SERVER_COUNTS=true` after running `pnpm db:migrate` to enable
+Set `ANALYTICS_SERVER_COUNTS=true` after running `bun run db:migrate` to enable
 server counts for opted-out browsers. This is off by default. The app stores
 daily UTC totals in `analytics_daily_counts` for overview HTML requests that
 reach the server and for the first successful load of each chart pair
@@ -184,6 +182,6 @@ and include no visitor ID.
 ## Build
 
 ```sh
-pnpm build
-pnpm preview
+bun run build
+bun run preview
 ```

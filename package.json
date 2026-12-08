@@ -7,23 +7,22 @@
     "dev": "bun run --bun vite dev",
     "build": "bun run --bun vite build",
     "preview": "bun run --bun vite preview",
-    "prepare": "svelte-kit sync || echo ''",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "test:remote-functions": "node --test scripts/remoteFunctions.test.ts",
-    "test:market-indicators": "node --test scripts/marketIndicators.test.ts",
-    "test:logging": "node --test scripts/logger.test.ts",
+    "prepare": "bun run --bun svelte-kit sync",
+    "check": "bun run --bun svelte-kit sync && bun run --bun svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "bun run --bun svelte-kit sync && bun run --bun svelte-check --tsconfig ./tsconfig.json --watch",
+    "test:remote-functions": "bun test scripts/remoteFunctions.test.ts",
+    "test:market-indicators": "bun test scripts/marketIndicators.test.ts",
+    "test:logging": "bun test scripts/logger.test.ts",
     "fetch": "bun scripts/updateCache.ts",
     "db:migrate": "bun scripts/migrateDb.ts",
     "db:import": "bun scripts/importMarkets.ts",
-    "items:compress": "node scripts/compressItems.ts"
+    "items:compress": "bun scripts/compressItems.ts"
   },
   "devDependencies": {
     "@sveltejs/adapter-bun": "1.0.3",
     "@sveltejs/kit": "^3.0.0",
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@types/node": "^26.1.2",
-    "@types/pg": "^8.23.1",
     "bun-types": "1.4.5",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.5",
@@ -40,12 +39,13 @@
     "@tradingview/lwc-plugin-hlc-area-series": "1.0.1",
     "lightweight-charts": "^5.3.0",
     "lightweight-charts-drawing": "^0.11.1",
-    "node-pg-migrate": "^9.0.0",
-    "pg": "^8.23.1",
     "valibot": "^1.5.0"
   },
   "imports": {
     "#lib": "./src/lib/index.ts",
     "#lib/*": "./src/lib/*"
-  }
+  },
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

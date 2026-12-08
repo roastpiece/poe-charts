@@ -99,15 +99,16 @@ const buildPairs = async (
 		.toSorted((a, b) => a.label.localeCompare(b.label));
 };
 
-const asBody = (value: unknown): Buffer | null => {
+const encoder = new TextEncoder();
+
+const asBody = (value: unknown): Uint8Array<ArrayBuffer> | null => {
 	if (value == null) return null;
-	if (Buffer.isBuffer(value)) return value;
-	if (value instanceof Uint8Array) return Buffer.from(value);
-	if (typeof value === 'string') return Buffer.from(value);
+	if (value instanceof Uint8Array) return new Uint8Array(value);
+	if (typeof value === 'string') return encoder.encode(value);
 	return null;
 };
 
-const storeBody = async (realm: Realm, league: string, body: Buffer): Promise<void> => {
+const storeBody = async (realm: Realm, league: string, body: Uint8Array<ArrayBuffer>): Promise<void> => {
 	await query(
 		`UPDATE league_summary
 		 SET options_body = $3
@@ -116,7 +117,7 @@ const storeBody = async (realm: Realm, league: string, body: Buffer): Promise<vo
 	);
 };
 
-const readBody = async (realm: Realm, league: string): Promise<Buffer | null> => {
+const readBody = async (realm: Realm, league: string): Promise<Uint8Array<ArrayBuffer> | null> => {
 	const result = await query<{ options_body: unknown }>(
 		`SELECT options_body
 		 FROM league_summary
@@ -127,11 +128,11 @@ const readBody = async (realm: Realm, league: string): Promise<Buffer | null> =>
 };
 
 /** Serialized chart options for one league. Builds and stores the body when the row has none yet. */
-export const marketOptionsJson = async (realm: Realm, requestedLeague?: string): Promise<Buffer> => {
+export const marketOptionsJson = async (realm: Realm, requestedLeague?: string): Promise<Uint8Array<ArrayBuffer>> => {
 	const summaries = await listLeagues(realm);
 	const leagues = leagueOptions(summaries);
 	const league = resolveLeague(summaries, requestedLeague);
-	if (!league) return Buffer.from(JSON.stringify(emptyOptions()));
+	if (!league) return encoder.encode(JSON.stringify(emptyOptions()));
 
 	const stored = await readBody(realm, league);
 	if (stored) return stored;
@@ -140,7 +141,7 @@ export const marketOptionsJson = async (realm: Realm, requestedLeague?: string):
 	const items = await loadItems(realm);
 	const marketPairs = await buildPairs(realm, league, names, items);
 	const latest = summaries.find((entry) => entry.league === league)?.latestTs ?? null;
-	const body = Buffer.from(JSON.stringify({ leagues, league, latest, marketPairs } satisfies MarketOptions));
+	const body = encoder.encode(JSON.stringify({ leagues, league, latest, marketPairs } satisfies MarketOptions));
 	await storeBody(realm, league, body);
 	return body;
 };
@@ -155,7 +156,7 @@ export const refreshMarketOptionBodies = async (realm: Realm): Promise<void> => 
 	const items = await loadItems(realm);
 	for (const entry of summaries) {
 		const marketPairs = await buildPairs(realm, entry.league, names, items);
-		const body = Buffer.from(
+		const body = encoder.encode(
 			JSON.stringify({
 				leagues,
 				league: entry.league,

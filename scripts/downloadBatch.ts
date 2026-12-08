@@ -20,7 +20,7 @@ function parseArg(value: string | undefined, name: string): number {
 }
 
 await runCommand(log, async () => {
-	const args = process.argv.slice(2);
+	const args = Bun.argv.slice(2);
 
 	try {
 		if (args.length < 2 || args.length > 4) throw new CommandUsageError(usage);

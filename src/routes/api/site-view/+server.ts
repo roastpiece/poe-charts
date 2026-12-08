@@ -43,9 +43,10 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
 function upstreamErrorType(error: unknown): string {
 	if (!(error instanceof Error)) return 'network_error';
 	if (error.name === 'TimeoutError') return 'timeout';
-	const cause = error.cause;
-	if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') {
-		if (/^(?:E[A-Z_0-9]+|UND_ERR_[A-Z_0-9]+)$/.test(cause.code) && cause.code.length <= 40) return cause.code;
+	for (const source of [error, error.cause]) {
+		if (!source || typeof source !== 'object' || !('code' in source)) continue;
+		const { code } = source;
+		if (typeof code === 'string' && code.length <= 40 && /^(?:E[A-Z_0-9]+|UND_ERR_[A-Z_0-9]+)$/.test(code)) return code;
 	}
 	return 'network_error';
 }
@@ -60,7 +61,7 @@ function upstreamHeaders(request: Request, getClientAddress: () => string): Head
 	if (acceptLanguage !== null) headers.set('accept-language', acceptLanguage);
 
 	// Enable forwarding only when the adapter is configured to resolve a trusted proxy header.
-	if (!process.env.ADDRESS_HEADER?.trim()) return headers;
+	if (!Bun.env.ADDRESS_HEADER?.trim()) return headers;
 	try {
 		const address = getClientAddress();
 		if (isIP(address)) headers.set('x-forwarded-for', address);

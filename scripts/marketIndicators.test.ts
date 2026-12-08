@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import { expect, test } from 'bun:test';
 import { downsampleSeries } from '../src/lib/chart/downsample.ts';
 import {
 	calculateMarketIndicator,
@@ -45,8 +44,8 @@ test('coarse stock bars preserve envelopes, median state, and summed volume', ()
 		})
 	]);
 
-	assert.deepEqual(result.stocks[0].base, { low: 4, high: 20, midpoint: 11 });
-	assert.equal(result.stocks[0].baseVolume, 21);
+	expect(result.stocks[0].base).toEqual({ low: 4, high: 20, midpoint: 11 });
+	expect(result.stocks[0].baseVolume).toBe(21);
 });
 
 test('stock range uses log1p and preserves missing bars as whitespace', () => {
@@ -54,13 +53,13 @@ test('stock range uses log1p and preserves missing bars as whitespace', () => {
 		[bar(0), bar(3600, { base: null })],
 		config('stock-range', { currency: 'base' })
 	);
-	assert.deepEqual(result.baseRange[0], {
-		time: 0,
+	expect(result.baseRange[0]).toEqual({
+		time: 0 as StockBar['time'],
 		low: Math.log1p(8),
 		high: Math.log1p(12),
 		close: Math.log1p(10)
 	});
-	assert.deepEqual(result.baseRange[1], { time: 3600 });
+	expect(result.baseRange[1]).toEqual({ time: 3600 as StockBar['time'] });
 });
 
 test('activity is bounded and zero stock does not produce infinities', () => {
@@ -73,7 +72,7 @@ test('activity is bounded and zero stock does not produce infinities', () => {
 		],
 		config('stock-activity')
 	);
-	assert.equal(result.primary[0].value, 0);
+	expect(result.primary[0].value).toBe(0);
 });
 
 test('depth is reversal invariant and imbalance changes sign', () => {
@@ -88,20 +87,20 @@ test('depth is reversal invariant and imbalance changes sign', () => {
 
 	const directDepth = calculateMarketIndicator([direct], config('depth-index')).primary[0].value;
 	const reversedDepth = calculateMarketIndicator([reversed], config('depth-index')).primary[0].value;
-	assert.equal(directDepth, reversedDepth);
+	expect(directDepth).toBe(reversedDepth);
 
 	const directImbalance = calculateMarketIndicator([direct], config('stock-imbalance')).primary[0].value!;
 	const reversedImbalance = calculateMarketIndicator([reversed], config('stock-imbalance')).primary[0].value!;
-	assert.ok(Math.abs(directImbalance + reversedImbalance) < 1e-12);
+	expect(Math.abs(directImbalance + reversedImbalance) < 1e-12).toBeTruthy();
 });
 
 test('turnover uses the geometric combination of both legs', () => {
 	const result = calculateMarketIndicator([bar(0)], config('turnover'));
-	assert.equal(result.primary[0].value, 0.5);
+	expect(result.primary[0].value).toBe(0.5);
 });
 
 test('rolling calculations require a complete warm-up and do not bridge gaps', () => {
-	assert.deepEqual(rollingMedian([1, 3, 2, null, 8, 9, 10], 3), [
+	expect(rollingMedian([1, 3, 2, null, 8, 9, 10], 3)).toEqual([
 		null,
 		null,
 		2,
@@ -111,6 +110,6 @@ test('rolling calculations require a complete warm-up and do not bridge gaps', (
 		9
 	]);
 	const z = rollingRobustZScore([1, 2, 3], 3);
-	assert.deepEqual(z.slice(0, 2), [null, null]);
-	assert.ok(z[2] != null && z[2] > 0);
+	expect(z.slice(0, 2)).toEqual([null, null]);
+	expect(z[2] != null && z[2] > 0).toBeTruthy();
 });

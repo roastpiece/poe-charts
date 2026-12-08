@@ -1,5 +1,3 @@
-import { write } from 'node:fs';
-import process from 'node:process';
 import { isSpanContextValid, trace } from '@opentelemetry/api';
 
 const levels = { debug: 10, info: 20, warn: 30, error: 40 } as const;
@@ -9,57 +7,43 @@ type Fields = Record<string, LogValue>;
 type WriteLog = (event: string, message: string, fields?: Fields) => void;
 
 const maxPendingBytes = 1024 * 1024;
-const pending: Buffer[] = [];
+const encoder = new TextEncoder();
+const pending: Uint8Array[] = [];
 let pendingBytes = 0;
 let writing = false;
 let stdoutFailed = false;
+let stdout: ReturnType<typeof Bun.stdout.writer> | undefined;
 
-// Node's stdout stream can write synchronously to files and terminals.
-// Keep a single asynchronous write in flight and cap memory when stdout stalls.
-function writePending(): void {
-	const line = pending.shift();
-	if (!line) {
-		writing = false;
-		return;
-	}
-
+async function writePending(): Promise<void> {
 	writing = true;
-	let offset = 0;
-	const writeLine = (): void => {
-		write(1, line, offset, line.length - offset, null, (error, written) => {
-			if (error?.code === 'EAGAIN' || error?.code === 'EWOULDBLOCK' || error?.code === 'EINTR') {
-				setTimeout(writeLine, 10);
-				return;
-			}
-			if (error) {
-				stdoutFailed = true;
-				pending.length = 0;
-				pendingBytes = 0;
-				writing = false;
-				return;
-			}
-			offset += written;
-			if (offset < line.length) {
-				writeLine();
-				return;
-			}
-			pendingBytes -= line.length;
-			writePending();
-		});
-	};
-	writeLine();
+	try {
+		stdout ??= Bun.stdout.writer({ highWaterMark: maxPendingBytes + 1 });
+		stdout.ref();
+		for (let line = pending.shift(); line; line = pending.shift()) {
+			stdout.write(line);
+			await stdout.flush();
+			pendingBytes -= line.byteLength;
+		}
+	} catch {
+		stdoutFailed = true;
+		pending.length = 0;
+		pendingBytes = 0;
+	} finally {
+		stdout?.unref();
+		writing = false;
+	}
 }
 
-function enqueue(line: Buffer): void {
-	if (stdoutFailed || pendingBytes + line.length > maxPendingBytes) return;
+function enqueue(line: Uint8Array): void {
+	if (stdoutFailed || pendingBytes + line.byteLength > maxPendingBytes) return;
 	pending.push(line);
-	pendingBytes += line.length;
-	if (!writing) writePending();
+	pendingBytes += line.byteLength;
+	if (!writing) void writePending();
 }
 
 export function createLogger(component: string): Record<Level, WriteLog> {
 	const write = (level: Level): WriteLog => (event, message, fields) => {
-		const configured = process.env.LOG_LEVEL?.trim().toLowerCase();
+		const configured = Bun.env.LOG_LEVEL?.trim().toLowerCase();
 		const threshold = configured && Object.hasOwn(levels, configured) ? levels[configured as Level] : levels.info;
 		if (levels[level] < threshold) return;
 
@@ -70,12 +54,12 @@ export function createLogger(component: string): Record<Level, WriteLog> {
 			...correlation,
 			timestamp: new Date().toISOString(),
 			level,
-			service: process.env.OTEL_SERVICE_NAME?.trim() || 'poe-charts',
+			service: Bun.env.OTEL_SERVICE_NAME?.trim() || 'poe-charts',
 			component,
 			event,
 			message
 		};
-		enqueue(Buffer.from(JSON.stringify(record) + '\n'));
+		enqueue(encoder.encode(JSON.stringify(record) + '\n'));
 	};
 
 	return { debug: write('debug'), info: write('info'), warn: write('warn'), error: write('error') };
@@ -87,9 +71,11 @@ export function errorFields(error: unknown): Fields {
 	const code = 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code)
 		? error.code
 		: undefined;
+	const frames = error.stack?.split('\n').slice(error.message.split('\n').length)
+		.filter((line) => /^\s+at /.test(line)).join('\n');
 	return {
 		errorType: /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(error.name) ? error.name : 'Error',
 		errorCode: code,
-		stack: error.stack,
+		stack: frames || undefined,
 	};
 }

@@ -7,7 +7,7 @@ let pool: SQL | null = null;
 export const getPool = (): SQL => {
 	if (pool) return pool;
 
-	const url = process.env.DATABASE_URL;
+	const url = Bun.env.DATABASE_URL;
 	if (!url) {
 		throw new Error('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
 	}

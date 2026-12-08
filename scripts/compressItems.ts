@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '../src/lib/common/logger.ts';
 import { runCommand } from './runCommand.ts';
@@ -161,10 +160,10 @@ const decodeImageArt = (image: string): { art: string; penalty: number } | null 
 	const generatedAt = filePath.indexOf('/gen/image/');
 	if (generatedAt !== -1) {
 		const segment = filePath.slice(generatedAt + '/gen/image/'.length).split('/')[0];
-		const padded = segment + '='.repeat((4 - (segment.length % 4)) % 4);
+		const base64 = segment.replaceAll('-', '+').replaceAll('_', '/');
 		let payload: unknown;
 		try {
-			payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+			payload = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(base64)));
 		} catch {
 			return null;
 		}
@@ -276,9 +275,7 @@ const compress = async (
 	for (const itemPath of Object.keys(kept).sort((a, b) => a.localeCompare(b))) ordered[itemPath] = kept[itemPath];
 
 	const json = `${JSON.stringify(ordered)}\n`;
-	await fs.writeFile(outputPath, json);
-
-	const bytes = Buffer.byteLength(json);
+	const bytes = await Bun.write(outputPath, json, { createPath: false });
 	log.info('catalog.written', 'Wrote item catalog', {
 		catalog: label, bytes, keptCount, filteredCount, matchedCount, fallbackCount
 	});
@@ -297,8 +294,7 @@ const compress = async (
 };
 
 const loadJson = async (filePath: string): Promise<Record<string, BaseItem>> => {
-	const content = await fs.readFile(filePath, { encoding: 'utf8' });
-	return JSON.parse(content) as Record<string, BaseItem>;
+	return await Bun.file(filePath).json() as Record<string, BaseItem>;
 };
 
 const loadPoe2Items = async (): Promise<Record<string, BaseItem>> => {

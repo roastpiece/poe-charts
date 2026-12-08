@@ -3,7 +3,7 @@ import { relative, sep } from 'node:path';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
 
-const gitSha = process.env.GIT_SHA?.trim() ?? '';
+const gitSha = Bun.env.GIT_SHA?.trim() ?? '';
 
 export default defineConfig(({ mode }) => ({
 	plugins: [

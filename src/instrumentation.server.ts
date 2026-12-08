@@ -40,7 +40,7 @@ if (import.meta.env.PROD) {
 
 if (telemetryEnabled && (traceEndpoint || metricsEndpoint)) {
 	const sdk = new NodeSDK({
-		serviceName: process.env.OTEL_SERVICE_NAME?.trim() || 'poe-charts',
+		serviceName: Bun.env.OTEL_SERVICE_NAME?.trim() || 'poe-charts',
 		resource: defaultResource().merge(resourceFromAttributes({ 'service.version': appVersion })),
 		...(traceEndpoint ? { traceExporter: new OTLPTraceExporter({ url: traceEndpoint }) } : { spanProcessors: [] }),
 		metricReaders: metricsEndpoint ? [

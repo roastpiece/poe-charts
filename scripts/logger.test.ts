@@ -1,16 +1,14 @@
-import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
-import test from 'node:test';
+import { expect, test } from 'bun:test';
+const bun = Bun.argv[0];
+const decoder = new TextDecoder();
 
 function runLogger(script: string, level = '') {
-	const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
-		encoding: 'utf8',
-		env: { ...process.env, LOG_LEVEL: level, OTEL_SERVICE_NAME: '' }
+	const result = Bun.spawnSync([bun, '--eval', script], {
+		env: { LOG_LEVEL: level, OTEL_SERVICE_NAME: '' }
 	});
-	assert.equal(result.status, 0, result.stderr);
-	assert.equal(result.stderr, '');
-	return result.stdout.trimEnd().split('\n').map((line) => JSON.parse(line));
+	expect(result.exitCode).toBe(0);
+	expect(decoder.decode(result.stderr)).toBe('');
+	return decoder.decode(result.stdout).trimEnd().split('\n').map((line) => JSON.parse(line));
 }
 
 const writeLogs = `
@@ -24,9 +22,9 @@ const writeLogs = `
 
 test('logs JSON lines to stdout and includes safe error details', () => {
 	const [info, error, ...extra] = runLogger(writeLogs, 'invalid');
-	assert.equal(extra.length, 0);
-	assert.equal(new Date(info.timestamp).toISOString(), info.timestamp);
-	assert.deepEqual({ ...info, timestamp: undefined }, {
+	expect(extra.length).toBe(0);
+	expect(new Date(info.timestamp).toISOString()).toBe(info.timestamp);
+	expect({ ...info, timestamp: undefined }).toEqual({
 		timestamp: undefined,
 		level: 'info',
 		service: 'poe-charts',
@@ -36,14 +34,14 @@ test('logs JSON lines to stdout and includes safe error details', () => {
 		realm: 'pc',
 		count: 2
 	});
-	assert.equal(error.errorType, 'Error');
-	assert.equal(error.errorCode, 'ECONNREFUSED');
-	assert.doesNotMatch(JSON.stringify(error), /sensitive-input|private/);
+	expect(error.errorType).toBe('Error');
+	expect(error.errorCode).toBe('ECONNREFUSED');
+	expect(JSON.stringify(error)).not.toMatch(/sensitive-input|private/);
 });
 
 test('honors the configured minimum level', () => {
-	assert.deepEqual(runLogger(writeLogs, 'warn').map(({ level }) => level), ['error']);
-	assert.deepEqual(runLogger(writeLogs, 'debug').map(({ level }) => level), ['debug', 'info', 'error']);
+	expect(runLogger(writeLogs, 'warn').map(({ level }) => level)).toEqual(['error']);
+	expect(runLogger(writeLogs, 'debug').map(({ level }) => level)).toEqual(['debug', 'info', 'error']);
 });
 
 test('adds active OpenTelemetry span identifiers', () => {
@@ -55,42 +53,61 @@ test('adds active OpenTelemetry span identifiers', () => {
 		context.setGlobalContextManager({ active: () => active });
 		createLogger('test').info('test.traced', 'Traced event');
 	`);
-	assert.equal(record.traceId, '1'.repeat(32));
-	assert.equal(record.spanId, '2'.repeat(16));
+	expect(record.traceId).toBe('1'.repeat(32));
+	expect(record.spanId).toBe('2'.repeat(16));
 });
 
 test('CLI usage errors use stdout and set a failing exit status', () => {
-	const result = spawnSync('bun', ['scripts/downloadBatch.ts', 'invalid', '3600'], { encoding: 'utf8' });
-	assert.equal(result.status, 1);
-	assert.equal(result.stderr, '');
-	const record = JSON.parse(result.stdout);
-	assert.equal(record.level, 'error');
-	assert.equal(record.event, 'command.invalid_usage');
-	assert.match(record.message, /Usage: bun scripts\/downloadBatch\.ts/);
+	const result = Bun.spawnSync([bun, 'scripts/downloadBatch.ts', 'invalid', '3600']);
+	expect(result.exitCode).toBe(1);
+	expect(decoder.decode(result.stderr)).toBe('');
+	const record = JSON.parse(decoder.decode(result.stdout));
+	expect(record.level).toBe('error');
+	expect(record.event).toBe('command.invalid_usage');
+	expect(record.message).toMatch(/Usage: bun scripts\/downloadBatch\.ts/);
 });
 
-test('a stalled stdout leaves the event loop responsive and the log queue bounded', { timeout: 5000 }, async (t) => {
-	const child = spawn(process.execPath, ['--input-type=module', '--eval', `
+test('a stalled stdout leaves the event loop responsive and the log queue bounded', async () => {
+	const ready = Promise.withResolvers<unknown>();
+	const child = Bun.spawn([bun, '--eval', `
 		import { createLogger } from './src/lib/common/logger.ts';
 		const log = createLogger('test');
 		for (let i = 0; i < 256; i++) log.info('test.queue', 'x'.repeat(16384), { index: i });
-		setTimeout(() => {
-			process.send('responsive');
-			process.disconnect();
-		}, 100);
-	`], { stdio: ['ignore', 'pipe', 'inherit', 'ipc'], env: { ...process.env, LOG_LEVEL: 'info' } });
-	t.after(() => { if (child.exitCode === null) child.kill(); });
-	const closed = once(child, 'close');
+		process.once('message', () => process.disconnect());
+		setTimeout(() => process.send('responsive'), 100);
+	`], {
+		stdout: 'pipe',
+		stderr: 'inherit',
+		env: { LOG_LEVEL: 'info' },
+		ipc: ready.resolve,
+		timeout: 4000
+	});
 
-	const [message] = await once(child, 'message', { signal: AbortSignal.timeout(3000) });
-	assert.equal(message, 'responsive');
+	try {
+		const message = await Promise.race([ready.promise, child.exited]);
+		expect(message).toBe('responsive');
+		child.send('drain');
+		const bytes = await new Response(child.stdout).bytes();
+		expect(await child.exited).toBe(0);
+		expect(bytes.byteLength).toBeLessThanOrEqual(1024 * 1024);
+		const lines = decoder.decode(bytes).trimEnd().split('\n');
+		expect(lines.length).toBeGreaterThan(1);
+		expect(lines.length).toBeLessThan(256);
+		lines.forEach((line, index) => expect(JSON.parse(line).index).toBe(index));
+	} finally {
+		if (child.exitCode === null) child.kill();
+	}
+}, 5000);
 
-	let output = '';
-	child.stdout!.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
-	const [exitCode] = await closed;
-	assert.equal(exitCode, 0);
-	assert.ok(Buffer.byteLength(output) <= 1024 * 1024);
-	const lines = output.trimEnd().split('\n');
-	assert.ok(lines.length > 1 && lines.length < 256);
-	lines.forEach((line, index) => assert.equal(JSON.parse(line).index, index));
+test('logging tolerates a closed stdout pipe', async () => {
+	const child = Bun.spawn([bun, '--eval', `
+		import { createLogger } from './src/lib/common/logger.ts';
+		await Bun.sleep(100);
+		const log = createLogger('test');
+		log.info('test.closed', 'Stdout is closed');
+	`], { stdout: 'pipe', stderr: 'pipe', timeout: 3000 });
+
+	await child.stdout.cancel();
+	expect(await child.exited).toBe(0);
+	expect(await new Response(child.stderr).text()).toBe('');
 });
