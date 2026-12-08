@@ -40,6 +40,9 @@
 		color: var(--text); border: 1px solid transparent;
 		border-radius: 0.3rem; padding-inline: 0.3rem 0.1rem; font-size: 0.76rem;
 	}
+	.legend:not(:first-of-type) {
+		margin-top: -0.15rem;
+	}
 	.legend:hover, .legend:focus-within { background: var(--chart-background); border-color: var(--control-border); }
 	.name {
 		min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -47,7 +50,7 @@
 	.hidden .name { color: var(--muted); opacity: 0.65; }
 	.actions { display: flex; flex: none; gap: 0.15rem; }
 	.actions button {
-		display: grid; place-items: center; min-height: 1.5rem; min-width: 1.5rem;
+		display: grid; place-items: center; min-height: 1.25rem; min-width: 1.25rem;
 		padding: 0 0.2rem; line-height: 1; background: transparent; border-color: transparent;
 		opacity: 0; pointer-events: none;
 	}

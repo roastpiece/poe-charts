@@ -384,7 +384,7 @@
 	h1 { margin: 0; }
 	.pair-title-row { display: flex; align-items: center; gap: 0.35rem; }
 	.pair-title-row h1 { min-width: 0; }
-	.pair-card { display: flex; flex-direction: row; gap: 0.35rem; min-width: max-content; border: 1px solid transparent; padding: 0.25rem 0.4rem; pointer-events: auto; }
+	.pair-card { display: flex; flex-direction: row; gap: 0.35rem; min-width: max-content; border: 1px solid transparent; padding: 0.25rem 0.3rem; pointer-events: auto; }
 	.pair-card.expanded { border-color: var(--control-border); border-radius: 0.45rem; background: var(--chart-background); }
 	.pair-card button { border: 0; }
 	.pair-title {
@@ -393,7 +393,7 @@
 		align-items: center;
 		min-height: 0;
 		padding: 0;
-		font: 700 1rem/1.2 var(--heading-font);
+		font: 500 1rem/1.2 var(--heading-font);
 		background: transparent;
 		text-align: left;
 		overflow-wrap: anywhere;
