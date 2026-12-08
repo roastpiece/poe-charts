@@ -13,16 +13,19 @@
 - [ ] filter on mobile should appply on close. add cancel instead of apply
 - [ ] scroll behavoiour on mobile on chart page.
 - [ ] overhaul sidebar on chart & buttons.
-- [ ] persist pane layout & indicators across chart pairs.
-  - [ ] only drawings stay chart specific
-  - [ ] hide indicator name on price scale
-  - [ ] show overlay indicator legend below chart title
+- [x] persist pane layout & indicators across chart pairs.
+  - [x] only drawings stay chart specific
+  - [x] hide indicator name on price scale
+  - [x] show overlay indicator legend below chart title
     - legend should have a button to delte an indicator
     - a button to configure the indicator
     - a button to hide/show the indicator
-  - [ ] show indicator name title in pane, same as the legend for overview indicators
-  - [ ] extend settings: colour(s), custom settings
-  - [ ] auto choose default location: pane/overlay based on indicator type
+  - [x] show indicator name title in pane, same as the legend for overview indicators
+  - [x] extend settings: colour(s), custom settings
+  - [x] auto choose default location: pane/overlay based on indicator type
+- [ ] hovering the pair title should not move the chart. currently it rescales the price axis
+- [ ] make volume an indicator, that is shown by default
+
 
 ## Next
 
@@ -41,3 +44,5 @@
 ### Chart
 
 - [ ] show other exchange rates for pair (eg chaos rate when divine is quote)
+- [ ] research, overlay indicators with different price axis scale
+- [ ] Be able to move indicators to other panes (multiple indicators per pane)

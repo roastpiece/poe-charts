@@ -7,11 +7,10 @@
 	import Sheet from '#lib/Sheet.svelte';
 	import SearchCombobox, { type ComboboxOption } from './SearchCombobox.svelte';
 	import { BAR_SIZE_OPTIONS, RANGE_OPTIONS, filterLeagueOptions, leagueStaleHint, type RangeValue } from './ranges.ts';
-	import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants.ts';
-	import { indicatorNeedsComparison, indicatorNeedsLength } from './indicators.ts';
+	import IndicatorLegend from './IndicatorLegend.svelte';
+	import { INDICATOR_TYPES, type ChartIndicator } from './indicatorSettings';
 	import type {
-		ChartMode, IndicatorConfig, IndicatorPlacement, IndicatorSource, IndicatorType, LeagueOption, MarketIndicatorConfig,
-		MarketIndicatorCurrency, MarketIndicatorNormalization, MarketIndicatorSmoothing, MarketIndicatorType, MarketPairOption
+		ChartMode, IndicatorConfig, IndicatorType, LeagueOption, MarketIndicatorConfig, MarketIndicatorType, MarketPairOption
 	} from './types.ts';
 	import type { Snippet } from 'svelte';
 
@@ -20,10 +19,10 @@
 		realm, league, leagueOptions, leagueLatest, marketsHref, chartHref, range, barSizeHours,
 		selectedPair, marketPairs, rate, reversed, bookmarked, loading, loadingOptions, optionError, autoReverse,
 		timeZone, timeZoneOptions, chartMode, marketsOpen, mobile, workspace,
-		indicatorConfigs = $bindable(), marketIndicatorConfigs = $bindable(),
+		indicatorConfigs, marketIndicatorConfigs,
 		onrealmchange, onleaguechange, onretryoptions, onselectpair, onrangechange, onbarsizechange, ontimechange,
 		onmodechange, onrefresh, onbookmark, onreverse, onautoreverse, onmarkets, ondrawingtools, onexportdrawings,
-		onimportdrawings, onindicatorschange, onmarketindicatorschange
+		onimportdrawings, onaddindicator, onaddmarketindicator, onconfigureindicator, ontoggleindicator, onremoveindicator
 	}: {
 		comparisonControls: Snippet;
 		comparisonOptions: string[];
@@ -71,8 +70,11 @@
 		ondrawingtools: () => void;
 		onexportdrawings: () => void;
 		onimportdrawings: () => void;
-		onindicatorschange: () => void;
-		onmarketindicatorschange: () => void;
+		onaddindicator: (type: IndicatorType) => void;
+		onaddmarketindicator: (type: MarketIndicatorType) => void;
+		onconfigureindicator: (indicator: ChartIndicator) => void;
+		ontoggleindicator: (indicator: ChartIndicator) => void;
+		onremoveindicator: (indicator: ChartIndicator) => void;
 	} = $props();
 
 	let sheet = $state<'compare' | 'indicators' | 'settings' | 'pair' | null>(null);
@@ -80,7 +82,6 @@
 	let leagueInput = $state('');
 	let pairQuery = $state('');
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
-	let pendingIndicatorPlacement = $state<IndicatorPlacement>('overlay');
 	const closeSheet = () => { sheet = null; };
 
 	$effect(() => { leagueInput = league; });
@@ -119,15 +120,6 @@
 		closeSheet();
 	};
 
-	const indicatorLabelByType = new Map(INDICATOR_TYPES.map((entry) => [entry.value, entry.label]));
-	const indicatorDisplayName = (type: IndicatorType): string => indicatorLabelByType.get(type) ?? type;
-	const marketIndicatorLabels: Record<MarketIndicatorType, string> = {
-		'stock-range': 'Stock Range',
-		'stock-activity': 'Stock Activity',
-		'depth-index': 'Depth Index',
-		turnover: 'Turnover',
-		'stock-imbalance': 'Stock Imbalance (experimental)'
-	};
 	const MARKET_DATA_HINT =
 		'Stock Range: lowest to highest available stock observed during each completed hour; a wider band means more inventory movement, not a live order book.\n\n' +
 		'Stock Activity: that range relative to the hour’s midpoint; higher values mean stock changed more within the hour.\n\n' +
@@ -135,68 +127,10 @@
 		'Turnover: traded volume relative to available stock; higher values mean inventory changed hands faster.\n\n' +
 		'Stock Imbalance: price-normalized difference between the two currencies’ stock. It is experimental, not a directional signal.\n\n' +
 		'All values are historical hourly aggregates and should be read as market-state context, not predictions.';
-	const addIndicator = () => {
-		const needsLength = indicatorNeedsLength(pendingIndicatorType);
-		const indicator: IndicatorConfig = {
-			id: indicatorConfigs.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1,
-			type: pendingIndicatorType,
-			placement: pendingIndicatorPlacement,
-			source: 'close',
-			compareSource: 'volume',
-			length: needsLength ? 20 : 1
-		};
-		indicatorConfigs = [...indicatorConfigs, indicator];
-		onindicatorschange();
-	};
-
-	const removeIndicator = (indicatorId: number) => {
-		indicatorConfigs = indicatorConfigs.filter((entry) => entry.id !== indicatorId);
-		onindicatorschange();
-	};
-
-	const updateIndicator = (indicatorId: number, patch: Partial<IndicatorConfig>) => {
-		indicatorConfigs = indicatorConfigs.map((entry) => {
-			if (entry.id !== indicatorId) return entry;
-			const next = { ...entry, ...patch };
-			if (!indicatorNeedsLength(next.type)) next.length = 1;
-			return next;
-		});
-		onindicatorschange();
-	};
-
-	const addMarketIndicator = (type: MarketIndicatorType) => {
-		const indicator: MarketIndicatorConfig = {
-			id: marketIndicatorConfigs.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1,
-			type,
-			currency: type === 'depth-index' || type === 'stock-imbalance' ? 'both' : 'base',
-			normalization: 'raw',
-			smoothing: 'none',
-			length: 24,
-			compareVolume: false
-		};
-		marketIndicatorConfigs = [...marketIndicatorConfigs, indicator];
-		onmarketindicatorschange();
-	};
-
 	const toggleQuickMarketIndicator = (type: 'stock-range' | 'stock-activity') => {
-		if (marketIndicatorConfigs.some((entry) => entry.type === type)) {
-			marketIndicatorConfigs = marketIndicatorConfigs.filter((entry) => entry.type !== type);
-			onmarketindicatorschange();
-			return;
-		}
-		addMarketIndicator(type);
-	};
-
-	const updateMarketIndicator = (id: number, patch: Partial<MarketIndicatorConfig>) => {
-		marketIndicatorConfigs = marketIndicatorConfigs.map((entry) =>
-			entry.id === id ? { ...entry, ...patch } : entry
-		);
-		onmarketindicatorschange();
-	};
-
-	const removeMarketIndicator = (id: number) => {
-		marketIndicatorConfigs = marketIndicatorConfigs.filter((entry) => entry.id !== id);
-		onmarketindicatorschange();
+		const indicator = marketIndicatorConfigs.find((entry) => entry.type === type);
+		if (indicator) onremoveindicator(indicator);
+		else onaddmarketindicator(type);
 	};
 </script>
 
@@ -383,9 +317,9 @@
 				>
 			</div>
 			<div class="market-add-actions">
-				<button type="button" onclick={() => addMarketIndicator('depth-index')}>+ Depth</button>
-				<button type="button" onclick={() => addMarketIndicator('turnover')}>+ Turnover</button>
-				<button type="button" onclick={() => addMarketIndicator('stock-imbalance')}>+ Imbalance*</button>
+				<button type="button" onclick={() => onaddmarketindicator('depth-index')}>+ Depth</button>
+				<button type="button" onclick={() => onaddmarketindicator('turnover')}>+ Turnover</button>
+				<button type="button" onclick={() => onaddmarketindicator('stock-imbalance')}>+ Imbalance*</button>
 			</div>
 			<p class="draw-help">Market-state measures from hourly stock and volume. * Experimental, not a trading signal.</p>
 		</div>
@@ -393,92 +327,8 @@
 		{#if marketIndicatorConfigs.length > 0}
 			<div class="indicator-chip-row">
 				{#each marketIndicatorConfigs as indicator (indicator.id)}
-					<div class="indicator-chip">
-						<details>
-							<summary>{marketIndicatorLabels[indicator.type]}</summary>
-							<div class="indicator-settings-grid">
-								{#if indicator.type !== 'depth-index' && indicator.type !== 'stock-imbalance'}
-									<label>
-										Currency
-										<select
-											value={indicator.currency}
-											onchange={(event) =>
-												updateMarketIndicator(indicator.id, {
-													currency: (event.currentTarget as HTMLSelectElement)
-														.value as MarketIndicatorCurrency
-												})}
-										>
-											<option value="base">Base</option>
-											<option value="quote">Quote</option>
-											<option value="both">Both</option>
-										</select>
-									</label>
-								{/if}
-								{#if indicator.type === 'depth-index'}
-									<label>
-										Normalization
-										<select
-											value={indicator.normalization}
-											onchange={(event) =>
-												updateMarketIndicator(indicator.id, {
-													normalization: (event.currentTarget as HTMLSelectElement)
-														.value as MarketIndicatorNormalization
-												})}
-										>
-											<option value="raw">Pair-relative level</option>
-											<option value="rolling-z-score">Robust rolling z-score</option>
-										</select>
-									</label>
-								{/if}
-								{#if indicator.type !== 'stock-range'}
-									<label>
-										Smoothing
-										<select
-											value={indicator.smoothing}
-											onchange={(event) =>
-												updateMarketIndicator(indicator.id, {
-													smoothing: (event.currentTarget as HTMLSelectElement)
-														.value as MarketIndicatorSmoothing
-												})}
-										>
-											<option value="none">None</option>
-											<option value="rolling-median">Rolling median</option>
-										</select>
-									</label>
-									<label>
-										Window
-										<input
-											type="number"
-											min="2"
-											max="500"
-											value={indicator.length}
-											onchange={(event) =>
-												updateMarketIndicator(indicator.id, {
-													length: Math.max(
-														2,
-														Math.floor(Number((event.currentTarget as HTMLInputElement).value) || 24)
-													)
-												})}
-										/>
-									</label>
-								{/if}
-								{#if indicator.type === 'stock-activity'}
-									<label class="checkbox-label">
-										<input
-											type="checkbox"
-											checked={indicator.compareVolume}
-											onchange={(event) =>
-												updateMarketIndicator(indicator.id, {
-													compareVolume: (event.currentTarget as HTMLInputElement).checked
-												})}
-										/>
-										Normalized volume
-									</label>
-								{/if}
-							</div>
-						</details>
-						<button type="button" class="chip-remove" aria-label={`Remove ${marketIndicatorLabels[indicator.type]}`} onclick={() => removeMarketIndicator(indicator.id)}>×</button>
-					</div>
+					<IndicatorLegend {indicator} onconfigure={() => { closeSheet(); onconfigureindicator(indicator); }}
+						ontoggle={() => ontoggleindicator(indicator)} onremove={() => onremoveindicator(indicator)} />
 				{/each}
 			</div>
 		{/if}
@@ -493,103 +343,15 @@
 						<option value={item.value}>{item.label}</option>
 					{/each}
 				</select>
-				<select class="indicator-select indicator-placement" aria-label="Indicator placement" bind:value={pendingIndicatorPlacement}>
-					<option value="overlay">Overlay</option>
-					<option value="pane">Pane</option>
-				</select>
-				<button type="button" class="indicator-add-button" onclick={() => addIndicator()}>+ Add</button>
+				<button type="button" onclick={() => onaddindicator(pendingIndicatorType)}>+ Add</button>
 			</div>
 		</div>
 
 		{#if indicatorConfigs.length > 0}
 			<div class="indicator-chip-row">
 				{#each indicatorConfigs as indicator (indicator.id)}
-					<div class="indicator-chip">
-						<details>
-							<summary>
-								<span>{indicatorDisplayName(indicator.type)}</span>
-								<span class="chip-meta">{indicator.placement === 'overlay' ? 'O' : 'P'}</span>
-							</summary>
-							<div class="indicator-settings-grid">
-								<label>
-									Type
-									<select
-										value={indicator.type}
-										onchange={(event) =>
-											updateIndicator(indicator.id, {
-												type: (event.currentTarget as HTMLSelectElement).value as IndicatorType
-											})}
-									>
-										{#each INDICATOR_TYPES as item}
-											<option value={item.value}>{item.label}</option>
-										{/each}
-									</select>
-								</label>
-								<label>
-									Placement
-									<select
-										value={indicator.placement}
-										onchange={(event) =>
-											updateIndicator(indicator.id, {
-												placement: (event.currentTarget as HTMLSelectElement).value as IndicatorPlacement
-											})}
-									>
-										<option value="overlay">Overlay</option>
-										<option value="pane">Pane</option>
-									</select>
-								</label>
-								<label>
-									Source
-									<select
-										value={indicator.source}
-										onchange={(event) =>
-											updateIndicator(indicator.id, {
-												source: (event.currentTarget as HTMLSelectElement).value as IndicatorSource
-											})}
-									>
-										{#each INDICATOR_SOURCES as item}
-											<option value={item.value}>{item.label}</option>
-										{/each}
-									</select>
-								</label>
-								{#if indicatorNeedsComparison(indicator.type)}
-									<label>
-										Compare
-										<select
-											value={indicator.compareSource}
-											onchange={(event) =>
-												updateIndicator(indicator.id, {
-													compareSource: (event.currentTarget as HTMLSelectElement).value as IndicatorSource
-												})}
-										>
-											{#each INDICATOR_SOURCES as item}
-												<option value={item.value}>{item.label}</option>
-											{/each}
-										</select>
-									</label>
-								{/if}
-								{#if indicatorNeedsLength(indicator.type)}
-									<label>
-										Length
-										<input
-											type="number"
-											min="1"
-											max="500"
-											value={indicator.length}
-											onchange={(event) =>
-												updateIndicator(indicator.id, {
-													length: Math.max(
-														1,
-														Math.floor(Number((event.currentTarget as HTMLInputElement).value) || 1)
-													)
-												})}
-										/>
-									</label>
-								{/if}
-							</div>
-						</details>
-						<button type="button" class="chip-remove" aria-label={`Remove ${indicatorDisplayName(indicator.type)}`} onclick={() => removeIndicator(indicator.id)}>×</button>
-					</div>
+					<IndicatorLegend {indicator} onconfigure={() => { closeSheet(); onconfigureindicator(indicator); }}
+						ontoggle={() => ontoggleindicator(indicator)} onremove={() => onremoveindicator(indicator)} />
 				{/each}
 			</div>
 		{/if}
@@ -659,17 +421,11 @@
 	.comparison-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
 	.note { color: var(--muted); font-size: 0.82rem; }
 	.indicator-toolbar, .indicator-toolbar-main, .indicator-chip-row { display: grid; gap: 0.42rem; min-width: 0; }
-	.indicator-toolbar-main, .indicator-chip { background: var(--surface-raised); border: 1px solid var(--border); padding: 0.5rem; border-radius: 0.45rem; }
+	.indicator-chip-row { gap: 0.2rem; }
+	.indicator-toolbar-main { background: var(--surface-raised); border: 1px solid var(--border); padding: 0.5rem; border-radius: 0.45rem; }
 	.toolbar-label-row, .toolbar-fields, .market-quick-actions, .market-add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 	.toolbar-label { margin: 0; font-size: 0.83rem; color: var(--muted); }
-	.indicator-chip { display: flex; align-items: flex-start; gap: 0.35rem; }
-	.indicator-chip details { flex: 1; min-width: 0; }
-	.indicator-chip summary { padding: 0.3rem; }
-	.indicator-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; padding: 0.5rem 0.3rem 0.2rem; }
-	.indicator-settings-grid input:not([type="checkbox"]) { width: 100%; min-height: 2rem; padding: 0.35rem; }
-	.market-quick-actions button.active, .chip-meta { color: var(--accent); }
-	.chip-meta { margin-left: 0.4rem; font-size: 0.72rem; }
-	.chip-remove { min-height: 1.8rem; }
+	.market-quick-actions button.active { color: var(--accent); }
 	@media (max-width: 899px) {
 		.league-choice { flex: 1; width: auto; min-width: 0; max-width: 17rem; }
 		.chart-page { min-height: 0; }
@@ -680,6 +436,5 @@
 		.time-controls { gap: 0.38rem; }
 		.time-controls label { flex-direction: column; align-items: flex-start; }
 		.time-controls button { align-self: end; }
-		.indicator-settings-grid { grid-template-columns: 1fr; }
 	}
 </style>

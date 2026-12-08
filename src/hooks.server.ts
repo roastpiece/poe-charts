@@ -1,8 +1,10 @@
+import { DATABASE_URL } from '$app/env/private';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
 import { countOverview } from '#lib/analytics/counts.server.ts';
 import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
+import { configurePool } from '#lib/common/db/pool.ts';
 import { warmServerCaches } from '#lib/serverCache.server.ts';
 import { createLogger, errorFields } from '#lib/common/logger.ts';
 
@@ -20,6 +22,7 @@ function logFailedResponse(event: RequestEvent, status: number, started: number)
 }
 
 export const init: ServerInit = async () => {
+	configurePool(DATABASE_URL);
 	try {
 		await warmServerCaches();
 	} catch (error) {

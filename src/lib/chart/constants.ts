@@ -1,19 +1,4 @@
-import type { IndicatorSource, IndicatorType } from './types';
-
-export const INDICATOR_TYPES: Array<{ value: IndicatorType; label: string }> = [
-	{ value: 'average-price', label: 'Average Price' },
-	{ value: 'bollinger-bands', label: 'Bollinger Bands' },
-	{ value: 'correlation', label: 'Correlation' },
-	{ value: 'median-price', label: 'Median Price' },
-	{ value: 'momentum', label: 'Momentum' },
-	{ value: 'simple-moving-average', label: 'Simple Moving Average' },
-	{ value: 'percent-change', label: 'Percent Change' },
-	{ value: 'product', label: 'Product' },
-	{ value: 'ratio', label: 'Ratio' },
-	{ value: 'spread', label: 'Spread' },
-	{ value: 'sum', label: 'Sum' },
-	{ value: 'weighted-close', label: 'Weighted Close' }
-];
+import type { IndicatorSource } from './types';
 
 export const INDICATOR_SOURCES: Array<{ value: IndicatorSource; label: string }> = [
 	{ value: 'close', label: 'Close' },

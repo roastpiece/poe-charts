@@ -3,11 +3,16 @@ import { SQL } from 'bun';
 
 const tracer = trace.getTracer('poe-charts');
 let pool: SQL | null = null;
+let databaseUrl: string | undefined;
+
+export const configurePool = (url: string | undefined): void => {
+	databaseUrl = url;
+};
 
 export const getPool = (): SQL => {
 	if (pool) return pool;
 
-	const url = Bun.env.DATABASE_URL;
+	const url = databaseUrl ?? Bun.env.DATABASE_URL;
 	if (!url) {
 		throw new Error('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
 	}

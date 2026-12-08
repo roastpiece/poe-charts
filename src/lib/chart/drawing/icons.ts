@@ -15,6 +15,8 @@ export const ICONS: Record<string, string> = {
   keep: svg('<path d="m17.5 5.5 5 5L11 22H6v-5z"/><path d="m15 8 5 5"/>'),
   eye: svg('<path d="M4 14c2.6-4.6 6-7 10-7s7.4 2.4 10 7c-2.6 4.6-6 7-10 7s-7.4-2.4-10-7z"/><circle cx="14" cy="14" r="3"/>'),
   eyeOff: svg('<path d="M4 14c2.6-4.6 6-7 10-7s7.4 2.4 10 7c-2.6 4.6-6 7-10 7s-7.4-2.4-10-7z"/><circle cx="14" cy="14" r="3"/><path d="M6 22 22 6"/>'),
+  settings: svg('<circle cx="14" cy="14" r="3"/><circle cx="14" cy="14" r="7"/><circle cx="14" cy="14" r="8" pathLength="32" stroke-width="3" stroke-linecap="butt" stroke-dasharray="2 2"/>'),
+  close: svg('<path d="m8 8 12 12M20 8 8 20"/>'),
   trash: svg('<path d="M6 8h16M11 8V5.5h6V8M8 8l1 14.5h10L20 8M12 12v7M16 12v7"/>'),
   download: svg('<path d="M14 5v12M9 12.5l5 5 5-5M6 22h16"/>'),
   upload: svg('<path d="M14 18V6M9 10.5l5-5 5 5M6 22h16"/>'),

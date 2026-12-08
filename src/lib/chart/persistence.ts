@@ -1,44 +1,20 @@
 import type { Realm } from '#lib/common/realm.ts';
 import type { IndicatorConfig, MarketIndicatorConfig, PairBookmark } from './types';
-import { INDICATOR_SOURCES, INDICATOR_TYPES } from './constants';
-import { indicatorNeedsLength } from './indicators';
+import { configureMarket, configureTechnical, indicatorKey, isMarketIndicatorType, isTechnicalIndicatorType } from './indicatorSettings';
 
 export const PAIR_BOOKMARKS_STORAGE_KEY = 'poe-charts:pair-bookmarks';
 export const PAIR_DRAWINGS_STORAGE_PREFIX = 'poe-charts:pair-drawings';
-export const PAIR_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-indicators';
-export const PAIR_MARKET_INDICATORS_STORAGE_PREFIX = 'poe-charts:pair-market-indicators';
+export const CHART_LAYOUT_STORAGE_KEY = 'poe-charts:chart-layout';
 
 export const getDrawingsStorageKey = (
 	realm: Realm,
 	leagueKey: string,
 	baseKey: string,
 	quoteKey: string
-): string => {
-	return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
-};
-
-export const getIndicatorsStorageKey = (
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string
-): string => {
-	return `${PAIR_INDICATORS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
-};
-
-export const getMarketIndicatorsStorageKey = (
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string
-): string => `${PAIR_MARKET_INDICATORS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
+): string => `${PAIR_DRAWINGS_STORAGE_PREFIX}:${realm}:${leagueKey}:${baseKey}:${quoteKey}`;
 
 const legacyDrawingsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
 	return `${PAIR_DRAWINGS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
-};
-
-const legacyIndicatorsStorageKey = (leagueKey: string, baseKey: string, quoteKey: string): string => {
-	return `${PAIR_INDICATORS_STORAGE_PREFIX}:${leagueKey}:${baseKey}:${quoteKey}`;
 };
 
 export const readPairBookmarks = (storage: Storage): PairBookmark[] => {
@@ -123,133 +99,50 @@ export const loadPairDrawings = (
 	}
 };
 
-export const savePairIndicators = (
-	storage: Storage,
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string,
-	indicators: IndicatorConfig[]
-) => {
-	const storageKey = getIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey);
-	if (realm === 'pc') storage.removeItem(legacyIndicatorsStorageKey(leagueKey, baseKey, quoteKey));
-	if (indicators.length === 0) {
-		storage.removeItem(storageKey);
-		return;
-	}
-	storage.setItem(storageKey, JSON.stringify(indicators));
+export type ChartLayout = {
+	technical: IndicatorConfig[];
+	market: MarketIndicatorConfig[];
+	paneSizes: Record<string, number>;
 };
 
-export const loadPairIndicatorsRaw = (
-	storage: Storage,
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string
-): unknown[] | null => {
-	const stored =
-		storage.getItem(getIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey)) ??
-		(realm === 'pc' ? storage.getItem(legacyIndicatorsStorageKey(leagueKey, baseKey, quoteKey)) : null);
-	if (!stored) return null;
+export const emptyChartLayout = (): ChartLayout => ({ technical: [], market: [], paneSizes: {} });
+
+export function loadChartLayout(storage: Pick<Storage, 'getItem'>): ChartLayout {
+	const layout = emptyChartLayout();
 	try {
-		const parsed = JSON.parse(stored) as unknown;
-		if (!Array.isArray(parsed)) return null;
-		return parsed;
+		const stored = storage.getItem(CHART_LAYOUT_STORAGE_KEY);
+		if (!stored) return layout;
+		const parsed = JSON.parse(stored) as Partial<ChartLayout> | null;
+		const seen = new Set<string>();
+		for (const [family, entries] of [['technical', parsed?.technical], ['market', parsed?.market]] as const) {
+			if (!Array.isArray(entries)) continue;
+			for (const entry of entries) {
+				if (!entry || typeof entry !== 'object' || !Number.isSafeInteger(entry.id) || entry.id < 1) continue;
+				const key = `${family}:${entry.id}`;
+				if (seen.has(key)) continue;
+				if (family === 'technical' && isTechnicalIndicatorType(entry.type)) {
+					layout.technical.push(configureTechnical(entry.id, entry.type, entry));
+				} else if (family === 'market' && isMarketIndicatorType(entry.type)) {
+					layout.market.push(configureMarket(entry.id, entry.type, entry));
+				} else continue;
+				seen.add(key);
+			}
+		}
+		const keys = ['price', 'volume', ...[...layout.technical, ...layout.market].map(indicatorKey)];
+		for (const key of keys) {
+			const size = parsed?.paneSizes?.[key];
+			if (typeof size === 'number' && Number.isFinite(size) && size > 0) layout.paneSizes[key] = size;
+		}
 	} catch {
-		return null;
+		return emptyChartLayout();
 	}
-};
+	return layout;
+}
 
-const normalizeIndicatorConfig = (entry: unknown): IndicatorConfig | null => {
-	if (!entry || typeof entry !== 'object') return null;
-	const record = entry as Partial<IndicatorConfig>;
-	if (typeof record.id !== 'number' || !Number.isFinite(record.id)) return null;
-	if (typeof record.type !== 'string') return null;
-	if (typeof record.placement !== 'string') return null;
-	if (typeof record.source !== 'string') return null;
-	if (typeof record.compareSource !== 'string') return null;
-	if (typeof record.length !== 'number' || !Number.isFinite(record.length)) return null;
-
-	const validType = INDICATOR_TYPES.some((item) => item.value === record.type);
-	const validPlacement = record.placement === 'overlay' || record.placement === 'pane';
-	const validSource = INDICATOR_SOURCES.some((item) => item.value === record.source);
-	const validCompareSource = INDICATOR_SOURCES.some((item) => item.value === record.compareSource);
-	if (!validType || !validPlacement || !validSource || !validCompareSource) return null;
-
-	return {
-		id: Math.floor(record.id),
-		type: record.type,
-		placement: record.placement,
-		source: record.source,
-		compareSource: record.compareSource,
-		length: Math.max(1, Math.floor(record.length))
-	};
-};
-
-export const hydrateIndicatorConfigs = (entries: unknown[]): IndicatorConfig[] => {
-	return entries
-		.map((entry) => normalizeIndicatorConfig(entry))
-		.filter((entry): entry is IndicatorConfig => entry !== null)
-		.map((entry) => ({
-			...entry,
-			length: indicatorNeedsLength(entry.type) ? Math.max(1, entry.length) : 1
-		}));
-};
-
-const MARKET_INDICATOR_TYPES = [
-	'stock-range',
-	'stock-activity',
-	'depth-index',
-	'turnover',
-	'stock-imbalance'
-] as const;
-
-export const savePairMarketIndicators = (
-	storage: Storage,
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string,
-	indicators: MarketIndicatorConfig[]
-) => {
-	const key = getMarketIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey);
-	if (indicators.length === 0) storage.removeItem(key);
-	else storage.setItem(key, JSON.stringify(indicators));
-};
-
-export const loadPairMarketIndicators = (
-	storage: Storage,
-	realm: Realm,
-	leagueKey: string,
-	baseKey: string,
-	quoteKey: string
-): MarketIndicatorConfig[] => {
+export function saveChartLayout(storage: Pick<Storage, 'setItem'>, layout: ChartLayout) {
 	try {
-		const stored = storage.getItem(getMarketIndicatorsStorageKey(realm, leagueKey, baseKey, quoteKey));
-		if (!stored) return [];
-		const parsed = JSON.parse(stored) as unknown;
-		if (!Array.isArray(parsed)) return [];
-		return parsed.flatMap((entry): MarketIndicatorConfig[] => {
-			if (!entry || typeof entry !== 'object') return [];
-			const value = entry as Partial<MarketIndicatorConfig>;
-			if (typeof value.id !== 'number' || !Number.isFinite(value.id)) return [];
-			if (!MARKET_INDICATOR_TYPES.includes(value.type as (typeof MARKET_INDICATOR_TYPES)[number])) return [];
-			if (value.currency !== 'base' && value.currency !== 'quote' && value.currency !== 'both') return [];
-			const normalization = value.normalization === 'rolling-z-score' ? 'rolling-z-score' : 'raw';
-			const smoothing = value.smoothing === 'rolling-median' ? 'rolling-median' : 'none';
-			return [
-				{
-					id: Math.floor(value.id),
-					type: value.type as MarketIndicatorConfig['type'],
-					currency: value.currency,
-					normalization,
-					smoothing,
-					length: Math.max(2, Math.floor(Number(value.length) || 24)),
-					compareVolume: value.compareVolume === true
-				}
-			];
-		});
+		storage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
 	} catch {
-		return [];
+		// Keep the layout usable for this visit when browser storage is unavailable.
 	}
-};
+}

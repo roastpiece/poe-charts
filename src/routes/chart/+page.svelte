@@ -22,27 +22,24 @@
 	import { createTimeZoneOptions } from '#lib/chart/constants.ts';
 	import { syncPairSelectionState } from '#lib/chart/pairs.ts';
 	import {
-		hydrateIndicatorConfigs,
-		isPairBookmarked,
-		loadPairDrawings,
-		loadPairIndicatorsRaw,
-		loadPairMarketIndicators,
-		readPairBookmarks,
-		savePairDrawings,
-		savePairIndicators,
-		savePairMarketIndicators,
-		togglePairBookmarkList,
-		writePairBookmarks
+		emptyChartLayout, isPairBookmarked, loadChartLayout, loadPairDrawings, readPairBookmarks,
+		saveChartLayout, savePairDrawings, togglePairBookmarkList, writePairBookmarks, type ChartLayout
 	} from '#lib/chart/persistence.ts';
+	import {
+		changeTechnicalType, configureMarket, configureTechnical, indicatorKey, indicatorLabel,
+		type ChartIndicator, type SettingValue
+	} from '#lib/chart/indicatorSettings.ts';
+	import IndicatorSettings from '#lib/chart/IndicatorSettings.svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import { defaultBarSizeHours, rangeHours, type RangeValue } from '#lib/chart/ranges.ts';
 	import { parseRealm, type Realm } from '#lib/common/realm.ts';
 	import { MAX_SERIES_SPAN_SECONDS } from '#lib/common/seriesLimits.ts';
 	import { AUTO_LOAD_MARGIN_SECONDS, MIN_AUTO_LOAD_CHUNK_SECONDS, SeriesLoader } from '#lib/chart/seriesLoad.ts';
 	import type {
 		ChartMode,
-		IndicatorConfig,
+		IndicatorType,
 		LeagueOption,
-		MarketIndicatorConfig,
+		MarketIndicatorType,
 		MarketOptions,
 		MarketPairOption,
 		PairHistory,
@@ -81,8 +78,11 @@
 	let displayedRate = $state<number | null>(null);
 	let displayedReversed = $state(false);
 	let autoReverseIfQuoteLower = $state(true);
-	let indicatorConfigs = $state<IndicatorConfig[]>([]);
-	let marketIndicatorConfigs = $state<MarketIndicatorConfig[]>([]);
+	let chartLayout = $state.raw<ChartLayout>(emptyChartLayout());
+	let settingsIndicatorKey = $state<string | null>(null);
+	const settingsIndicator = $derived(
+		[...chartLayout.technical, ...chartLayout.market].find((indicator) => indicatorKey(indicator) === settingsIndicatorKey)
+	);
 	let drawingDataText = $state('');
 	let drawingImportError = $state('');
 	let drawingToolsOpen = $state(false);
@@ -220,33 +220,10 @@
 		savePairDrawings(window.localStorage, persistedRealm, persistedLeague, persistedBase, persistedQuote, raw);
 	};
 
-	const persistCurrentPairIndicators = () => {
-		if (typeof window === 'undefined' || !pairContextReady) return;
-		const { persistedRealm, persistedBase, persistedQuote, persistedLeague } = getPersistedPairContext();
-		if (!persistedBase || !persistedQuote || !persistedLeague) return;
-		savePairIndicators(
-			window.localStorage,
-			persistedRealm,
-			persistedLeague,
-			persistedBase,
-			persistedQuote,
-			indicatorConfigs
-		);
-		savePairMarketIndicators(
-			window.localStorage,
-			persistedRealm,
-			persistedLeague,
-			persistedBase,
-			persistedQuote,
-			marketIndicatorConfigs
-		);
-	};
-
 	beforeNavigate((navigation) => {
 		if (navigation.shallow || navigation.to?.url.pathname === '/chart') return;
 		const raw = chartView?.exportDrawingsJson();
 		if (raw != null) persistDrawings(raw);
-		persistCurrentPairIndicators();
 	});
 
 	const restoreDrawingsForSelectedPair = () => {
@@ -254,32 +231,6 @@
 		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
 		const drawings = loadPairDrawings(window.localStorage, realm, league, baseCurrencyKey, quoteCurrencyKey);
 		chartView?.replaceDrawings(drawings);
-	};
-
-	const refreshIndicators = () => {
-		chartView?.refreshIndicators(indicatorConfigs);
-	};
-
-	const restoreIndicatorsForSelectedPair = () => {
-		if (typeof window === 'undefined') return;
-		if (!baseCurrencyKey || !quoteCurrencyKey || !league) return;
-
-		const rawIndicators = loadPairIndicatorsRaw(window.localStorage, realm, league, baseCurrencyKey, quoteCurrencyKey);
-		if (!rawIndicators) {
-			indicatorConfigs = [];
-			refreshIndicators();
-		} else {
-			indicatorConfigs = hydrateIndicatorConfigs(rawIndicators);
-			refreshIndicators();
-		}
-		marketIndicatorConfigs = loadPairMarketIndicators(
-			window.localStorage,
-			realm,
-			league,
-			baseCurrencyKey,
-			quoteCurrencyKey
-		);
-		chartView?.refreshMarketIndicators(marketIndicatorConfigs);
 	};
 
 	const exportDrawings = () => {
@@ -368,10 +319,7 @@
 				fitContent,
 				preservePriceRange,
 				chartMode,
-				barSizeHours,
-				indicatorConfigs,
-				marketIndicatorConfigs,
-				indicators: false
+				barSizeHours
 			});
 			loadedStart = null;
 			loadedEnd = null;
@@ -405,10 +353,7 @@
 			preservePriceRange,
 			title: built.shouldReverse ? selectedPair?.base.label : selectedPair?.quote.label,
 			chartMode,
-			barSizeHours,
-			indicatorConfigs,
-			marketIndicatorConfigs,
-			indicators: true
+			barSizeHours
 		});
 	};
 
@@ -555,7 +500,6 @@
 		if (hasLoadedPairContext) {
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);
-			persistCurrentPairIndicators();
 		}
 		const initial = selectingPair && (
 			loadedPairRealm !== realm || loadedPairLeague !== league ||
@@ -572,7 +516,6 @@
 		loadedPairQuoteCurrency = quoteCurrencyKey;
 		pairContextReady = true;
 		restoreDrawingsForSelectedPair();
-		restoreIndicatorsForSelectedPair();
 	};
 
 	const selectPair = (pair: MarketPairOption) => {
@@ -798,20 +741,75 @@
 		void loadMarketSelection(league, 'No market files available for selected league.');
 	};
 
-	const onIndicatorsChange = () => {
-		refreshIndicators();
-		persistCurrentPairIndicators();
+	const saveLayout = (layout: ChartLayout) => {
+		chartLayout = layout;
+		saveChartLayout(window.localStorage, layout);
 	};
 
-	const onMarketIndicatorsChange = () => {
-		chartView?.refreshMarketIndicators(marketIndicatorConfigs);
-		persistCurrentPairIndicators();
+	const updateLayout = (layout: ChartLayout) => {
+		saveLayout(layout);
+		chartView?.applyIndicatorLayout(layout);
+	};
+
+	const nextIndicatorId = (entries: ChartIndicator[]) =>
+		entries.reduce((largest, { id }) => Math.max(largest, id), 0) + 1;
+
+	const addIndicator = (type: IndicatorType) => {
+		const technical = chartLayout.technical;
+		updateLayout({ ...chartLayout, technical: [...technical, configureTechnical(nextIndicatorId(technical), type)] });
+	};
+
+	const addMarketIndicator = (type: MarketIndicatorType) => {
+		const market = chartLayout.market;
+		updateLayout({ ...chartLayout, market: [...market, configureMarket(nextIndicatorId(market), type)] });
+	};
+
+	const configureIndicator = (indicator: ChartIndicator) => { settingsIndicatorKey = indicatorKey(indicator); };
+
+	const patchIndicator = (indicator: ChartIndicator, patch: Record<string, unknown>) => {
+		if ('placement' in indicator) {
+			const technical = chartLayout.technical.map((entry) => entry.id === indicator.id
+				? configureTechnical(entry.id, entry.type, { ...entry, ...patch }) : entry);
+			updateLayout({ ...chartLayout, technical });
+		} else {
+			const market = chartLayout.market.map((entry) => entry.id === indicator.id
+				? configureMarket(entry.id, entry.type, { ...entry, ...patch }) : entry);
+			updateLayout({ ...chartLayout, market });
+		}
+	};
+
+	const toggleIndicator = (indicator: ChartIndicator) => patchIndicator(indicator, { hidden: !indicator.hidden });
+
+	const removeIndicator = (indicator: ChartIndicator) => {
+		const key = indicatorKey(indicator);
+		const paneSizes = { ...chartLayout.paneSizes };
+		delete paneSizes[key];
+		if (settingsIndicatorKey === key) settingsIndicatorKey = null;
+		if ('placement' in indicator) {
+			updateLayout({ ...chartLayout, paneSizes, technical: chartLayout.technical.filter(({ id }) => id !== indicator.id) });
+		} else {
+			updateLayout({ ...chartLayout, paneSizes, market: chartLayout.market.filter(({ id }) => id !== indicator.id) });
+		}
+	};
+
+	const updateIndicatorSetting = (key: string, value: SettingValue) => {
+		if (settingsIndicator) patchIndicator(settingsIndicator, { [key]: value });
+	};
+
+	const updateIndicatorType = (type: IndicatorType) => {
+		const indicator = settingsIndicator;
+		if (!indicator || !('placement' in indicator)) return;
+		const technical = chartLayout.technical.map((entry) => entry.id === indicator.id
+			? changeTechnicalType(entry, type) : entry);
+		updateLayout({ ...chartLayout, technical });
 	};
 
 	onMount(() => {
 		hydrateSelectionFromUrl();
 		urlSyncEnabled = true;
 		pairBookmarks = readPairBookmarks(window.localStorage);
+		chartLayout = loadChartLayout(window.localStorage);
+		chartView?.applyIndicatorLayout(chartLayout);
 		chartView?.applyTimeZone(selectedTimeZone);
 		const viewport = window.matchMedia('(max-width: 899px)');
 		const setViewport = () => {
@@ -836,7 +834,6 @@
 			loader.bump();
 			const raw = chartView?.exportDrawingsJson();
 			if (raw != null) persistDrawings(raw);
-			persistCurrentPairIndicators();
 		};
 	});
 </script>
@@ -887,6 +884,10 @@
 			onclosedrawingtools={() => { drawingToolsOpen = false; }}
 			onvisiblechange={(visible) => void maybeLoadMoreForVisibleRange(visible.start, visible.end, visible.panningRight, visible.atRightEdge)}
 			ondrawingchange={persistDrawings}
+			onpanesizeschange={(paneSizes) => saveLayout({ ...chartLayout, paneSizes })}
+			onconfigureindicator={configureIndicator}
+			ontoggleindicator={toggleIndicator}
+			onremoveindicator={removeIndicator}
 		/>
 	</div>
 {/snippet}
@@ -901,7 +902,7 @@
 	{loading} {loadingOptions} {optionError} autoReverse={autoReverseIfQuoteLower}
 	timeZone={selectedTimeZone} timeZoneOptions={TIMEZONE_OPTIONS} {chartMode}
 	{marketsOpen} {mobile} {workspace}
-	bind:indicatorConfigs bind:marketIndicatorConfigs
+	indicatorConfigs={chartLayout.technical} marketIndicatorConfigs={chartLayout.market}
 	onrealmchange={onRealmChange} onleaguechange={onLeagueChange}
 	onretryoptions={() => void onLeagueChange(league)}
 	onselectpair={selectPair}
@@ -921,10 +922,20 @@
 	}}
 	onmarkets={() => setMarketsOpen(!marketsOpen)}
 	ondrawingtools={() => { drawingToolsOpen = true; }}
-	onindicatorschange={onIndicatorsChange}
-	onmarketindicatorschange={onMarketIndicatorsChange}
+	onaddindicator={addIndicator}
+	onaddmarketindicator={addMarketIndicator}
+	onconfigureindicator={configureIndicator}
+	ontoggleindicator={toggleIndicator}
+	onremoveindicator={removeIndicator}
 	onexportdrawings={exportDrawings} onimportdrawings={openImportDrawings}
 />
+
+<Sheet open={!!settingsIndicator} title={settingsIndicator ? indicatorLabel(settingsIndicator) : 'Indicator settings'}
+	onclose={() => { settingsIndicatorKey = null; }}>
+	{#if settingsIndicator}
+		<IndicatorSettings indicator={settingsIndicator} onchange={updateIndicatorSetting} ontypechange={updateIndicatorType} />
+	{/if}
+</Sheet>
 
 <DrawingDataModal open={showDrawingDataModal} mode={drawingModalMode} bind:text={drawingDataText} error={drawingImportError}
 	onclose={() => (showDrawingDataModal = false)} onimport={importDrawings} />

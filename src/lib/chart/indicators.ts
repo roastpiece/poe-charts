@@ -2,24 +2,10 @@ import type {
 	CandlePoint,
 	IndicatorConfig,
 	IndicatorSource,
-	IndicatorType,
 	SourceBar,
 	VolumePoint
 } from './types';
-
-export const indicatorNeedsLength = (type: IndicatorType): boolean => {
-	return (
-		type === 'simple-moving-average' ||
-		type === 'momentum' ||
-		type === 'percent-change' ||
-		type === 'correlation' ||
-		type === 'bollinger-bands'
-	);
-};
-
-export const indicatorNeedsComparison = (type: IndicatorType): boolean => {
-	return type === 'correlation' || type === 'product' || type === 'ratio' || type === 'spread' || type === 'sum';
-};
+import { DEFAULT_BOLLINGER_MULTIPLIER } from './indicatorSettings';
 
 const sourceValue = (bar: SourceBar, source: IndicatorSource): number => {
 	return bar[source];
@@ -163,8 +149,8 @@ export const calculateBollingerBandsPoints = (
 
 		const time = bars[index].time;
 		middle.push({ time, value: avg });
-		upper.push({ time, value: avg + 2 * deviation });
-		lower.push({ time, value: avg - 2 * deviation });
+		upper.push({ time, value: avg + (config.multiplier ?? DEFAULT_BOLLINGER_MULTIPLIER) * deviation });
+		lower.push({ time, value: avg - (config.multiplier ?? DEFAULT_BOLLINGER_MULTIPLIER) * deviation });
 	}
 
 	return { upper, middle, lower };

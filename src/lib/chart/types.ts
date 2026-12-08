@@ -54,6 +54,11 @@ export type MarketIndicatorConfig = {
 	smoothing: MarketIndicatorSmoothing;
 	length: number;
 	compareVolume: boolean;
+	hidden?: boolean;
+	color?: string;
+	secondaryColor?: string;
+	baseColor?: string;
+	quoteColor?: string;
 };
 
 export type IndicatorType =
@@ -81,6 +86,11 @@ export type IndicatorConfig = {
 	source: IndicatorSource;
 	compareSource: IndicatorSource;
 	length: number;
+	hidden?: boolean;
+	color?: string;
+	upperColor?: string;
+	lowerColor?: string;
+	multiplier?: number;
 };
 
 export type SourceBar = {
