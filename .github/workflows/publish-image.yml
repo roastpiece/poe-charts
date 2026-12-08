@@ -34,16 +34,18 @@ jobs:
         run: |
           name="ghcr.io/${GITHUB_REPOSITORY,,}"
           sha="$(git rev-parse HEAD)"
+          version="${sha::7}"
           {
-            echo "short=${sha::7}"
             echo 'tags<<EOF'
             echo "$name:latest"
             echo "$name:$sha"
             if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-              tag="$(printf '%s' "$GITHUB_REF_NAME" | LC_ALL=C sed -E 's/[^a-zA-Z0-9_.-]+/-/g; s/^[.-]/_/')"
+              version="$GITHUB_REF_NAME"
+              tag="$(printf '%s' "$version" | LC_ALL=C sed -E 's/[^a-zA-Z0-9_.-]+/-/g; s/^[.-]/_/')"
               echo "$name:${tag:0:128}"
             fi
             echo 'EOF'
+            echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
@@ -55,11 +57,12 @@ jobs:
 
       - name: Build and push
         uses: docker/build-push-action@v6
+        env:
+          GIT_SHA: ${{ steps.image.outputs.version }}
         with:
           context: .
           push: true
-          build-args: |
-            GIT_SHA=${{ steps.image.outputs.short }}
+          build-args: GIT_SHA
           tags: ${{ steps.image.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
