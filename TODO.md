@@ -13,10 +13,15 @@
 - [ ] filter on mobile should appply on close. add cancel instead of apply
 - [ ] scroll behavoiour on mobile on chart page.
 - [ ] overhaul sidebar on chart & buttons.
-- [ ] persist layout & some indicators across chart pairs.
+- [ ] persist pane layout & indicators across chart pairs.
+  - [ ] only drawings stay chart specific
   - [ ] hide indicator name on price scale
-  - [ ] show indicator legend below chart title
-  - [ ] extend settings: colour, custom settings
+  - [ ] show overlay indicator legend below chart title
+    - legend should have a button to delte an indicator
+    - a button to configure the indicator
+    - a button to hide/show the indicator
+  - [ ] show indicator name title in pane, same as the legend for overview indicators
+  - [ ] extend settings: colour(s), custom settings
   - [ ] auto choose default location: pane/overlay based on indicator type
 
 ## Next
