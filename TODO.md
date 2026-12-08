@@ -4,6 +4,7 @@
 - [ ] harden deployment.
 - [ ] Landing page?
 - [ ] fix categories: create custom categories, so items are grouped like in game
+- [ ] retry update, when no new data was available
 
 ### Minor annoyances
 - [ ] filter on mobile should appply on close. add cancel instead of apply
