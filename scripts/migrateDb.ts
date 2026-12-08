@@ -1,14 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runner } from 'node-pg-migrate';
-import pg from 'pg';
-import '../src/lib/common/db/pool.ts';
+import { closePool, query } from '../src/lib/common/db/pool.ts';
 import { createLogger } from '../src/lib/common/logger.ts';
 import { CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('migrate_database');
 
-const usage = 'Usage: node scripts/migrateDb.ts [up|down|status] [count]';
+const usage = 'Usage: bun scripts/migrateDb.ts [up|down|status] [count]';
 
 const MIGRATIONS_TABLE = 'pgmigrations';
 const migrationsDir = path.join(import.meta.dirname, 'migrations');
@@ -22,16 +21,6 @@ const getDatabaseUrl = (): string => {
 	const url = process.env.DATABASE_URL;
 	if (!url) throw new CommandUsageError('DATABASE_URL is not set. Copy .env.example to .env or export DATABASE_URL.');
 	return url;
-};
-
-const withClient = async <T>(fn: (client: pg.Client) => Promise<T>): Promise<T> => {
-	const client = new pg.Client({ connectionString: getDatabaseUrl() });
-	await client.connect();
-	try {
-		return await fn(client);
-	} finally {
-		await client.end();
-	}
 };
 
 const migrationPrefix = (name: string): number => {
@@ -86,26 +75,18 @@ const listMigrationNames = async (): Promise<string[]> => {
 };
 
 const loadHistory = async (): Promise<HistoryRow[]> => {
-	return withClient(async (client) => {
-		const table = await client.query<{ rel: string | null }>(
-			`SELECT to_regclass('public.${MIGRATIONS_TABLE}') AS rel`
-		);
-		if (table.rows[0]?.rel == null) return [];
+	const [table] = await query<{ rel: string | null }>(`SELECT to_regclass('public.${MIGRATIONS_TABLE}')::text AS rel`);
+	if (table?.rel == null) return [];
 
-		const rows = await client.query<{ name: string; run_on: Date | string }>(
-			`SELECT name, run_on FROM ${MIGRATIONS_TABLE} ORDER BY run_on, id`
-		);
-		return rows.rows.map((row) => ({ name: row.name, runOn: row.run_on }));
-	});
+	const rows = await query<{ name: string; run_on: Date | string }>(
+		`SELECT name, run_on FROM ${MIGRATIONS_TABLE} ORDER BY run_on, id`
+	);
+	return rows.map((row) => ({ name: row.name, runOn: row.run_on }));
 };
 
 const marketsExist = async (): Promise<boolean> => {
-	return withClient(async (client) => {
-		const result = await client.query<{ markets: string | null }>(
-			`SELECT to_regclass('public.markets') AS markets`
-		);
-		return result.rows[0]?.markets != null;
-	});
+	const [row] = await query<{ markets: string | null }>(`SELECT to_regclass('public.markets')::text AS markets`);
+	return row?.markets != null;
 };
 
 const formatRunOn = (runOn: Date | string): string => {
@@ -178,4 +159,4 @@ await runCommand(log, async () => {
 		}
 		await runner({ ...migrationOptions, direction: 'up' });
 	}
-});
+}).finally(closePool);

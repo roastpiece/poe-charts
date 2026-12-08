@@ -1,16 +1,14 @@
 import type { Realm } from '../realm.ts';
 import { refreshMarketOptionBodies } from './marketOptionsBody.ts';
 import { computeLeagueRankedPairs, leaderboardIsFresh, type TopPair } from './overview.ts';
-import { getPool } from './pool.ts';
+import { getPool, query } from './pool.ts';
 import { createLogger } from '../logger.ts';
 
 const log = createLogger('database');
 
 const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
-	const client = await getPool().connect();
-	try {
-		await client.query('BEGIN');
-		const upserted = await client.query(
+	const counts = await getPool().begin(async (client) => {
+		const upserted = await client.unsafe(
 			`INSERT INTO league_summary (realm, league, latest_ts, last_traded_ts)
 			 SELECT realm, league, MAX(latest_ts), MAX(last_traded_ts)
 			 FROM markets
@@ -21,7 +19,7 @@ const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
 			     last_traded_ts = EXCLUDED.last_traded_ts`,
 			[realm]
 		);
-		const removed = await client.query(
+		const removed = await client.unsafe(
 			`DELETE FROM league_summary AS summary
 			 WHERE summary.realm = $1
 			   AND NOT EXISTS (
@@ -31,24 +29,15 @@ const refreshLeagueSummary = async (realm: Realm): Promise<void> => {
 			   )`,
 			[realm]
 		);
-		await client.query('COMMIT');
-		log.info('league_summary.refreshed', 'Refreshed league summary', {
-			realm, leagueCount: upserted.rowCount ?? 0, removedCount: removed.rowCount ?? 0
-		});
-	} catch (error) {
-		await client.query('ROLLBACK');
-		throw error;
-	} finally {
-		client.release();
-	}
+		return { leagueCount: upserted.count, removedCount: removed.count };
+	});
+	log.info('league_summary.refreshed', 'Refreshed league summary', { realm, ...counts });
 };
 
 const writeLeaderboard = async (realm: Realm, league: string, endTs: number, ranked: TopPair[]): Promise<void> => {
-	const client = await getPool().connect();
-	try {
-		await client.query('BEGIN');
+	await getPool().begin(async (client) => {
 		if (ranked.length === 0) {
-			await client.query(
+			await client.unsafe(
 				`UPDATE markets
 				 SET volume_base_24h = 0,
 				     volume_quote_24h = 0,
@@ -59,11 +48,10 @@ const writeLeaderboard = async (realm: Realm, league: string, endTs: number, ran
 				 WHERE realm = $1 AND league = $2`,
 				[realm, league, endTs]
 			);
-			await client.query('COMMIT');
 			return;
 		}
 
-		await client.query(
+		await client.unsafe(
 			`UPDATE markets AS m
 			 SET volume_base_24h = COALESCE(r.volume_base_24h, 0),
 			     volume_quote_24h = COALESCE(r.volume_quote_24h, 0),
@@ -104,24 +92,18 @@ const writeLeaderboard = async (realm: Realm, league: string, endTs: number, ran
 				ranked.map((pair) => pair.quoteItem)
 			]
 		);
-		await client.query('COMMIT');
-	} catch (error) {
-		await client.query('ROLLBACK');
-		throw error;
-	} finally {
-		client.release();
-	}
+	});
 };
 
 const refreshLeaderboard = async (realm: Realm): Promise<void> => {
-	const leagues = await getPool().query<{ league: string; latest_ts: string | number | null }>(
+	const leagues = await query<{ league: string; latest_ts: string | number | null }>(
 		`SELECT league, latest_ts
 		 FROM league_summary
 		 WHERE realm = $1`,
 		[realm]
 	);
 
-	for (const row of leagues.rows) {
+	for (const row of leagues) {
 		const endTs = row.latest_ts == null ? null : Number(row.latest_ts);
 		if (endTs == null || !Number.isFinite(endTs)) continue;
 		if (await leaderboardIsFresh(realm, row.league, endTs)) continue;

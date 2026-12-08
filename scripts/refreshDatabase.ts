@@ -6,7 +6,7 @@ import { CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('refresh_database');
 
-const usage = 'Usage: node scripts/refreshDatabase.ts [pc|poe2|all]';
+const usage = 'Usage: bun scripts/refreshDatabase.ts [pc|poe2|all]';
 
 await runCommand(log, async () => {
 	const arg = process.argv[2];

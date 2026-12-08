@@ -6,7 +6,7 @@ import { CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('download_batch');
 
-const usage = 'Usage: node scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]';
+const usage = 'Usage: bun scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]';
 
 function parseArg(value: string | undefined, name: string): number {
 	if (value == null || !/^\d+$/.test(value)) {

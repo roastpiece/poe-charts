@@ -1,7 +1,7 @@
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath, type ItemDescription } from '../../items.ts';
 import type { Realm } from '../realm.ts';
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague, type LeagueSummary } from './leagues.ts';
-import { getPool } from './pool.ts';
+import { query } from './pool.ts';
 import { listMarkets } from './series.ts';
 import { createLogger } from '../logger.ts';
 
@@ -108,7 +108,7 @@ const asBody = (value: unknown): Buffer | null => {
 };
 
 const storeBody = async (realm: Realm, league: string, body: Buffer): Promise<void> => {
-	await getPool().query(
+	await query(
 		`UPDATE league_summary
 		 SET options_body = $3
 		 WHERE realm = $1 AND league = $2`,
@@ -117,13 +117,13 @@ const storeBody = async (realm: Realm, league: string, body: Buffer): Promise<vo
 };
 
 const readBody = async (realm: Realm, league: string): Promise<Buffer | null> => {
-	const result = await getPool().query<{ options_body: unknown }>(
+	const result = await query<{ options_body: unknown }>(
 		`SELECT options_body
 		 FROM league_summary
 		 WHERE realm = $1 AND league = $2`,
 		[realm, league]
 	);
-	return asBody(result.rows[0]?.options_body);
+	return asBody(result[0]?.options_body);
 };
 
 /** Serialized chart options for one league. Builds and stores the body when the row has none yet. */

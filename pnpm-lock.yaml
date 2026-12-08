@@ -11,21 +11,12 @@ importers:
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
-      '@opentelemetry/core':
-        specifier: ^3.1.1
-        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-metrics-otlp-proto':
         specifier: ^0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-proto':
         specifier: ^0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation-http':
-        specifier: ^0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation-pg':
-        specifier: ^0.78.0
-        version: 0.78.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: ^3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
@@ -54,9 +45,9 @@ importers:
         specifier: ^1.5.0
         version: 1.5.0(typescript@6.0.3)
     devDependencies:
-      '@sveltejs/adapter-node':
-        specifier: ^6.0.0
-        version: 6.0.6(@sveltejs/kit@3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))
+      '@sveltejs/adapter-bun':
+        specifier: 1.0.3
+        version: 1.0.3(@sveltejs/kit@3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))
       '@sveltejs/kit':
         specifier: ^3.0.0
         version: 3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))
@@ -69,6 +60,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      bun-types:
+        specifier: 1.4.5
+        version: 1.4.5
       svelte:
         specifier: ^5.57.2
         version: 5.60.0(@typescript-eslint/types@8.58.0)
@@ -359,18 +353,6 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ^1.10.0
 
-  '@opentelemetry/instrumentation-http@0.301.2':
-    resolution: {integrity: sha512-IgxJ5R639ouwlGkK8Lv4AJykTeo63n5hR5g91VvABY1dc60oBLPUef8Z91jM25XFNEPzGMPufTuVWxeQshM1aw==}
-    engines: {node: '>=22.15.0'}
-    peerDependencies:
-      '@opentelemetry/api': ^1.10.0
-
-  '@opentelemetry/instrumentation-pg@0.78.0':
-    resolution: {integrity: sha512-7EQRvcJ4uiNVwBMJ01y9y3QZJW+DCTKdjX1qvsEG+JCkNLG3DpTuab6fAnbOsUIKybdHFgLOytL/wB6VauBGxA==}
-    engines: {node: '>=22.15.0'}
-    peerDependencies:
-      '@opentelemetry/api': ^1.10.0
-
   '@opentelemetry/instrumentation@0.301.2':
     resolution: {integrity: sha512-14ZUepvK+YiMfhy3Hugh4UuY5THEfVOcsY0+L+DertoVmdh4MTR5H0JvD1IT2jGLKPZiIg+apDCM2CTuGh6UzQ==}
     engines: {node: '>=22.15.0'}
@@ -434,12 +416,6 @@ packages:
   '@opentelemetry/semantic-conventions@1.45.0':
     resolution: {integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==}
     engines: {node: '>=14'}
-
-  '@opentelemetry/sql-common@0.43.1':
-    resolution: {integrity: sha512-a6QbfVVjLUatgzpcE37pWK1GIHCcG6nXJF5FS+O+ExU64VPs1HtGhdZ96CERhwTY5fOP1pJfFsYUpEqtOY1Uqg==}
-    engines: {node: '>=22.15.0'}
-    peerDependencies:
-      '@opentelemetry/api': ^1.10.0
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -586,8 +562,9 @@ packages:
     peerDependencies:
       acorn: ^8.9.0
 
-  '@sveltejs/adapter-node@6.0.6':
-    resolution: {integrity: sha512-Jlmv6N83kES+Y+dLBq2hU7vPdsNGcCG0uQeEPiNAHZqjMQdV1sXSiU0WMXfuEFJAkOGF9YvafraavMrIXg6qGA==}
+  '@sveltejs/adapter-bun@1.0.3':
+    resolution: {integrity: sha512-jnrqedr/fC/iO1O0fxZ1s5akbHO1Vv88kiFqam0sZwu+LQjAVSF+q509SpLADyr4SEegi7D2/bEvfJeinlLFSg==}
+    engines: {bun: '>=1.4.0'}
     peerDependencies:
       '@sveltejs/kit': ^3.0.0-next.0
 
@@ -634,12 +611,6 @@ packages:
   '@types/node@26.1.2':
     resolution: {integrity: sha512-Vu4a5UFA9rIIFJ7rB/Vaafh9lrCQszopTCx6KjFboXTGQbPNasehVR5TEiithSDGyd1DEiUByggTZsg8jukeIg==}
 
-  '@types/pg-pool@2.0.7':
-    resolution: {integrity: sha512-U4CwmGVQcbEuqpyju8/ptOKg6gEC+Tqsvj2xS9o1g71bUh8twxnC6ZL5rZKCsGN0iyH0CwgUyc9VR5owNQF9Ng==}
-
-  '@types/pg@8.15.6':
-    resolution: {integrity: sha512-NoaMtzhxOrubeL/7UZuNTrejB4MPAJ0RpxZqXQf2qXuVlTPuG6Y8p4u9dKRaue4yjmC7ZhzVO2/Yyyn25znrPQ==}
-
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -683,6 +654,9 @@ packages:
   brace-expansion@5.1.0:
     resolution: {integrity: sha512-aa11Dv491GKnYqxaul3aRJ0szew7yMJMfZPnqD44NjGrZXoj62l41OEDDpdpC4eE2P88vBFfLuSyRhpG91NUvg==}
     engines: {node: 20 || >=22}
+
+  bun-types@1.4.5:
+    resolution: {integrity: sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg==}
 
   chokidar@4.0.3:
     resolution: {integrity: sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==}
@@ -778,9 +752,6 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
-
-  forwarded-parse@2.2.0:
-    resolution: {integrity: sha512-jYQDJm+NayL3VZVE+tydz/Ja3dy8xurckRr9R1mmVkpdOdQlTqJktv4ZVDThu2iZj3mLZL/qpL3CKfJe1eS7Cw==}
 
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
@@ -1421,28 +1392,6 @@ snapshots:
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.45.0
 
-  '@opentelemetry/instrumentation-http@0.301.2(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/semantic-conventions': 1.45.0
-      forwarded-parse: 2.2.0
-    transitivePeerDependencies:
-      - supports-color
-
-  '@opentelemetry/instrumentation-pg@0.78.0(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/semantic-conventions': 1.45.0
-      '@opentelemetry/sql-common': 0.43.1(@opentelemetry/api@1.10.0)
-      '@types/pg': 8.15.6
-      '@types/pg-pool': 2.0.7
-    transitivePeerDependencies:
-      - supports-color
-
   '@opentelemetry/instrumentation@0.301.2(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -1536,11 +1485,6 @@ snapshots:
 
   '@opentelemetry/semantic-conventions@1.45.0': {}
 
-  '@opentelemetry/sql-common@0.43.1(@opentelemetry/api@1.10.0)':
-    dependencies:
-      '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-
   '@oxc-project/types@0.160.0': {}
 
   '@polka/url@1.0.0-next.29': {}
@@ -1623,10 +1567,11 @@ snapshots:
     dependencies:
       acorn: 8.19.0
 
-  '@sveltejs/adapter-node@6.0.6(@sveltejs/kit@3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))':
+  '@sveltejs/adapter-bun@1.0.3(@sveltejs/kit@3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@sveltejs/adapter-server': 0.2.0(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))
       '@sveltejs/kit': 3.4.1(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0(@typescript-eslint/types@8.58.0))(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.60.0(@typescript-eslint/types@8.58.0))(typescript@6.0.3)(vite@8.4.1(@types/node@26.1.2)(esbuild@0.27.4)(jiti@2.7.0)(yaml@2.9.1))
+      bun-types: 1.4.5
     transitivePeerDependencies:
       - vite
 
@@ -1672,16 +1617,6 @@ snapshots:
     dependencies:
       undici-types: 8.3.0
 
-  '@types/pg-pool@2.0.7':
-    dependencies:
-      '@types/pg': 8.23.1
-
-  '@types/pg@8.15.6':
-    dependencies:
-      '@types/node': 26.1.2
-      pg-protocol: 1.16.1
-      pg-types: 2.2.0
-
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 26.1.2
@@ -1712,6 +1647,11 @@ snapshots:
   brace-expansion@5.1.0:
     dependencies:
       balanced-match: 4.0.4
+
+  bun-types@1.4.5:
+    dependencies:
+      '@types/node': 26.1.2
+      undici-types: 8.3.0
 
   chokidar@4.0.3:
     dependencies:
@@ -1804,8 +1744,6 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
-
-  forwarded-parse@2.2.0: {}
 
   fsevents@2.3.3:
     optional: true

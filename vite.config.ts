@@ -1,4 +1,4 @@
-import adapter from '@sveltejs/adapter-node';
+import adapter from '@sveltejs/adapter-bun';
 import { relative, sep } from 'node:path';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => ({
 					return isExternalLibrary ? undefined : true;
 				}
 			},
-			adapter: adapter(),
+			adapter: adapter({ precompress: true }),
 			experimental: { remoteFunctions: true },
 			paths: { origin: loadEnv(mode, import.meta.dirname, 'ORIGIN').ORIGIN?.trim() || undefined },
 			tracing: { server: true }

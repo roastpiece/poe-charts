@@ -6,7 +6,7 @@ import { CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('update_cache');
 
-const usage = 'Usage: node scripts/updateCache.ts [pc|poe2|all]';
+const usage = 'Usage: bun scripts/updateCache.ts [pc|poe2|all]';
 
 await runCommand(log, async () => {
 	const arg = process.argv[2];

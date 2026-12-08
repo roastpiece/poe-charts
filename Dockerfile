@@ -1,33 +1,38 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS build
+FROM oven/bun:1.4.5-alpine AS bun-runtime
+
+FROM node:22-alpine AS tooling
 RUN corepack enable && corepack prepare pnpm@12.22.0 --activate
 WORKDIR /app
-
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+
+FROM tooling AS build
+COPY --from=bun-runtime /usr/local/bin/bun /usr/local/bin/bun
 RUN pnpm install --frozen-lockfile
 
 COPY . .
 ARG GIT_SHA=
 ARG ORIGIN=
 ENV GIT_SHA=$GIT_SHA
-RUN pnpm run items:compress
+RUN bun scripts/compressItems.ts
 RUN pnpm build \
 	&& rm -rf build/client/markets build/client/cache build/client/base_items.json
 
-FROM node:22-alpine AS runtime
-RUN corepack enable && corepack prepare pnpm@12.22.0 --activate
+FROM tooling AS production-dependencies
+RUN pnpm install --frozen-lockfile --prod
+
+FROM bun-runtime AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN pnpm install --frozen-lockfile --prod
-
+COPY package.json ./
+COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 
-# Node runs this script with type stripping, so the source it imports has to be present.
+# Bun runs the maintenance scripts directly from their TypeScript sources.
 COPY scripts/updateCache.ts ./scripts/updateCache.ts
 COPY scripts/downloadBatch.ts ./scripts/downloadBatch.ts
 COPY scripts/refreshDatabase.ts ./scripts/refreshDatabase.ts
@@ -39,4 +44,4 @@ COPY src/lib/items.ts ./src/lib/items.ts
 COPY static/items.json static/items-poe2.json ./static/
 
 EXPOSE 3000
-CMD ["node", "build/index.js"]
+CMD ["bun", "./build/index.js"]

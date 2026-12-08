@@ -60,13 +60,13 @@ test('adds active OpenTelemetry span identifiers', () => {
 });
 
 test('CLI usage errors use stdout and set a failing exit status', () => {
-	const result = spawnSync(process.execPath, ['scripts/downloadBatch.ts', 'invalid', '3600'], { encoding: 'utf8' });
+	const result = spawnSync('bun', ['scripts/downloadBatch.ts', 'invalid', '3600'], { encoding: 'utf8' });
 	assert.equal(result.status, 1);
 	assert.equal(result.stderr, '');
 	const record = JSON.parse(result.stdout);
 	assert.equal(record.level, 'error');
 	assert.equal(record.event, 'command.invalid_usage');
-	assert.match(record.message, /Usage: node scripts\/downloadBatch\.ts/);
+	assert.match(record.message, /Usage: bun scripts\/downloadBatch\.ts/);
 });
 
 test('a stalled stdout leaves the event loop responsive and the log queue bounded', { timeout: 5000 }, async (t) => {

@@ -23,12 +23,12 @@ const CACHE_PATH = 'static/cache';
 const COMMIT_EVERY = 100;
 
 const importMarkets = async (): Promise<void> => {
-	const client = await getPool().connect();
+	const client = await getPool().reserve();
 	let imported = 0;
 	let skipped = 0;
 
 	try {
-		await client.query('BEGIN');
+		await client.unsafe('BEGIN');
 
 		const leagues = await fs.readdir(MARKETS_PATH, { withFileTypes: true });
 		for (const league of leagues) {
@@ -72,16 +72,16 @@ const importMarkets = async (): Promise<void> => {
 
 				imported += 1;
 				if (imported % COMMIT_EVERY === 0) {
-					await client.query('COMMIT');
-					await client.query('BEGIN');
+					await client.unsafe('COMMIT');
+					await client.unsafe('BEGIN');
 					log.info('import.progress', 'Imported markets', { realm: REALM, imported });
 				}
 			}
 		}
 
-		await client.query('COMMIT');
+		await client.unsafe('COMMIT');
 	} catch (error) {
-		await client.query('ROLLBACK');
+		await client.unsafe('ROLLBACK');
 		throw error;
 	} finally {
 		client.release();

@@ -1,4 +1,4 @@
-import { getPool } from '#lib/common/db/pool.ts';
+import { query } from '#lib/common/db/pool.ts';
 import { createLogger, errorFields } from '#lib/common/logger.ts';
 
 const log = createLogger('analytics');
@@ -11,7 +11,7 @@ const onConflict = `ON CONFLICT (day, page, base_item, quote_item)
 
 export async function countOverview(): Promise<void> {
 	try {
-		await getPool().query(
+		await query(
 			`WITH expired AS (
 				DELETE FROM analytics_chart_retries WHERE expires_at <= statement_timestamp()
 			)
@@ -25,7 +25,7 @@ export async function countOverview(): Promise<void> {
 
 export async function countChart(base: string, quote: string, retryKey: string): Promise<void> {
 	try {
-		await getPool().query(
+		await query(
 			`WITH expired AS (
 				DELETE FROM analytics_chart_retries
 				WHERE expires_at <= statement_timestamp() AND retry_key <> $4

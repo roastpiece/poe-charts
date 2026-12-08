@@ -5,7 +5,7 @@ import { filterMarkets, getItemDescriptions, type FilterOptions } from '../src/l
 import { CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('filter_markets');
-const usage = 'Usage: node scripts/filterMarkets.ts [--realm pc|poe2] [--league leagueName] [--orderBy volume|price|spread] [--reverseOrder]';
+const usage = 'Usage: bun scripts/filterMarkets.ts [--realm pc|poe2] [--league leagueName] [--orderBy volume|price|spread] [--reverseOrder]';
 
 await runCommand(log, async () => {
 	const options: FilterOptions = { league: 'Standard' };

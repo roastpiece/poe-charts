@@ -5,6 +5,7 @@
 		"strict": true,
 		"types": [
 			"$app/types",
+			"bun-types",
 			"node"
 		]
 	},

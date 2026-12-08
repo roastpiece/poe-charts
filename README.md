@@ -10,6 +10,7 @@ Series are stored in Postgres. The downloader reads the public currency-exchange
 
 - Node 22.17 or later
 - pnpm
+- Bun 1.4 or later, for the app and database commands
 - Docker, for Postgres
 
 Set `DATABASE_URL` for Postgres. Copy [`.env.example`](.env.example) for local setup.
@@ -32,7 +33,7 @@ pnpm dev
 `pnpm db:import` loads `static/markets` and sets the next change id from the matching `static/cache` snapshot. `pnpm fetch` (`scripts/updateCache.ts`) pulls newer PoE1 PC pages into Postgres.
 
 ```sh
-node scripts/updateCache.ts [pc|poe2|all]
+bun scripts/updateCache.ts [pc|poe2|all]
 ```
 
 `pc` is the default. `all` fetches PoE1 PC, then PoE2.
@@ -40,7 +41,7 @@ node scripts/updateCache.ts [pc|poe2|all]
 Hour-aligned backfill:
 
 ```sh
-node scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]
+bun scripts/downloadBatch.ts <start_id> <end_id> [batch_size|realm] [realm]
 ```
 
 `start_id` and `end_id` are unix timestamps on the hour. Realm is `pc` or `poe2`. When `batch_size` is omitted, hours older than 24 hours are fetched 20 at a time and newer hours one at a time.
@@ -56,19 +57,19 @@ pnpm db:migrate down
 
 ## Docker app
 
-`docker compose --profile app up --build` serves the built app on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
+`docker compose --profile app up --build` builds and serves the app with Bun on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
 
 The Compose build uses `http://localhost:3000` as the public origin. Set `ORIGIN`
 before building if users access the app through a different URL, such as a
 reverse proxy. Vite reads `ORIGIN` from the build environment or its `.env` files
 and sets SvelteKit's `paths.origin` for same-origin POSTs. For a prebuilt image
-with no configured `paths.origin`, the current Node adapter also accepts `ORIGIN`
+with no configured `paths.origin`, the Bun adapter also accepts `ORIGIN`
 at runtime.
 
 Migrations inside the image:
 
 ```sh
-docker compose --profile app run --rm app node scripts/migrateDb.ts
+docker compose --profile app run --rm app bun scripts/migrateDb.ts
 ```
 
 ## Analytics
@@ -155,8 +156,8 @@ Set `OTEL_ENDPOINT` in the built app's environment to enable OpenTelemetry traci
 OTLP/HTTP protobuf traces URL, for example `http://collector:4318/v1/traces`. The collector must be
 reachable from the app. Docker Compose passes `OTEL_ENDPOINT` through to the app container.
 
-The Node HTTP instrumentation continues the W3C trace context from Traefik, and SvelteKit adds spans
-for server-side request handling and loads. PostgreSQL queries and pool operations appear in the
+SvelteKit continues the W3C trace context from Traefik and records spans for server-side request
+handling and loads. Application queries through Bun SQL appear as PostgreSQL client spans in the
 same trace. Requests forwarded to Matomo have a client span with the upstream
 status or a connection error code. Query parameter values and result data are excluded. The default sampler honors the
 incoming sampling flag.

@@ -1,13 +1,11 @@
-import type { PoolClient } from 'pg';
+import type { SQL } from 'bun';
 import type { ExchangeMarket, ExchangeResponse } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
 import { isPrivateLeague } from './leagues.ts';
-import { getPool } from './pool.ts';
+import { getPool, query } from './pool.ts';
 import { tickFromMarket, type TickRow } from './ticks.ts';
 
 export type SyncTable = 'sync_state' | 'batch_sync_state';
-
-type Queryable = Pick<PoolClient, 'query'>;
 
 const TICK_COLUMNS = [
 	'market_id',
@@ -24,41 +22,28 @@ const TICK_COLUMNS = [
 	'low_stock_quote'
 ] as const;
 
-const withTransaction = async (work: (client: PoolClient) => Promise<void>): Promise<void> => {
-	const client = await getPool().connect();
-	try {
-		await client.query('BEGIN');
-		await work(client);
-		await client.query('COMMIT');
-	} catch (error) {
-		await client.query('ROLLBACK');
-		throw error;
-	} finally {
-		client.release();
-	}
-};
-
 export const upsertMarket = async (
-	client: Queryable,
+	client: SQL,
 	realm: Realm,
 	league: string,
 	marketId: string,
 	baseItem: string,
 	quoteItem: string
 ): Promise<number> => {
-	const result = await client.query<{ id: number }>(
+	const result = await query<{ id: number }>(
 		`INSERT INTO markets (realm, league, market_id, base_item, quote_item)
 		 VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT (realm, league, market_id) DO UPDATE SET
 		   base_item = EXCLUDED.base_item,
 		   quote_item = EXCLUDED.quote_item
 		 RETURNING id`,
-		[realm, league, marketId, baseItem, quoteItem]
+		[realm, league, marketId, baseItem, quoteItem],
+		client
 	);
-	return result.rows[0].id;
+	return result[0].id;
 };
 
-export const insertTicks = async (client: Queryable, marketPk: number, ticks: TickRow[]): Promise<void> => {
+export const insertTicks = async (client: SQL, marketPk: number, ticks: TickRow[]): Promise<void> => {
 	const unique = new Map<number, TickRow>();
 	for (const tick of ticks) unique.set(tick.ts, tick);
 	const rows = Array.from(unique.values());
@@ -91,11 +76,12 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 			tuples.push(`(${placeholders.join(', ')})`);
 		}
 
-		await client.query(
+		await query(
 			`INSERT INTO market_ticks (${TICK_COLUMNS.join(', ')})
 			 VALUES ${tuples.join(', ')}
 			 ON CONFLICT (market_id, ts) DO NOTHING`,
-			values
+			values,
+			client
 		);
 	}
 
@@ -112,7 +98,7 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 		if (hasRatio && (priced == null || tick.ts > priced.ts)) priced = tick;
 	}
 
-	await client.query(
+	await query(
 		`UPDATE markets
 		 SET latest_ts = GREATEST(COALESCE(latest_ts, $2), $2),
 		     last_traded_ts = CASE
@@ -149,12 +135,13 @@ export const insertTicks = async (client: Queryable, marketPk: number, ticks: Ti
 			priced?.highRatioQuote ?? null,
 			priced?.lowRatioBase ?? null,
 			priced?.lowRatioQuote ?? null
-		]
+		],
+		client
 	);
 };
 
 const writeExchangePage = async (
-	client: Queryable,
+	client: SQL,
 	realm: Realm,
 	data: ExchangeResponse,
 	timestamp: number
@@ -174,23 +161,24 @@ const writeExchangePage = async (
 };
 
 const upsertNextChangeId = async (
-	client: Queryable,
+	client: SQL,
 	table: SyncTable,
 	realm: Realm,
 	nextChangeId: number
 ): Promise<void> => {
-	await client.query(
+	await query(
 		`INSERT INTO ${table} (realm, next_change_id)
 		 VALUES ($1, $2)
 		 ON CONFLICT (realm) DO UPDATE SET
 		   next_change_id = EXCLUDED.next_change_id,
 		   updated_at = now()`,
-		[realm, nextChangeId]
+		[realm, nextChangeId],
+		client
 	);
 };
 
 export const saveExchangePage = async (realm: Realm, data: ExchangeResponse, timestamp: number): Promise<void> => {
-	await withTransaction(async (client) => {
+	await getPool().begin(async (client) => {
 		await writeExchangePage(client, realm, data, timestamp);
 		await upsertNextChangeId(client, 'sync_state', realm, data.next_change_id);
 	});
@@ -207,7 +195,7 @@ export const saveExchangeBatch = async (
 	nextChangeId: number,
 	table: SyncTable = 'batch_sync_state'
 ): Promise<void> => {
-	await withTransaction(async (client) => {
+	await getPool().begin(async (client) => {
 		for (const page of pages) {
 			await writeExchangePage(client, realm, page.data, page.timestamp);
 		}
@@ -216,11 +204,12 @@ export const saveExchangeBatch = async (
 };
 
 const readNextChangeId = async (table: SyncTable, realm: Realm): Promise<number | null> => {
-	const result = await getPool().query<{ next_change_id: number }>(
+	const result = await query<{ next_change_id: string }>(
 		`SELECT next_change_id FROM ${table} WHERE realm = $1`,
 		[realm]
 	);
-	return result.rows[0]?.next_change_id ?? null;
+	const nextChangeId = result[0]?.next_change_id;
+	return nextChangeId == null ? null : Number(nextChangeId);
 };
 
 export const getBatchNextChangeId = async (realm: Realm): Promise<number | null> =>
@@ -230,7 +219,7 @@ export const getNextChangeId = async (realm: Realm, table: SyncTable = 'sync_sta
 	readNextChangeId(table, realm);
 
 export const setNextChangeId = async (realm: Realm, nextChangeId: number): Promise<void> => {
-	await getPool().query(
+	await query(
 		`INSERT INTO sync_state (realm, next_change_id)
 		 VALUES ($1, $2)
 		 ON CONFLICT (realm) DO UPDATE SET

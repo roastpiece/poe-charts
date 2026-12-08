@@ -1,6 +1,6 @@
 import { STALE_LEAGUE_SECONDS, sortLeagueSummaries, type LeagueSummary } from '../leagueSummaries.ts';
 import type { Realm } from '../realm.ts';
-import { getPool } from './pool.ts';
+import { query } from './pool.ts';
 
 export { isHardcoreLeague, isPrivateLeague, isStandardLeague } from '../leagueNames.ts';
 export {
@@ -51,7 +51,7 @@ const summariesFromTable = (rows: LeagueRow[]): LeagueSummary[] => {
 };
 
 const aggregateLeagues = async (realm: Realm): Promise<LeagueSummary[]> => {
-	const result = await getPool().query<LeagueRow>(
+	const result = await query<LeagueRow>(
 		`WITH frontier AS (
 		   SELECT MAX(latest_ts) AS newest FROM markets WHERE realm = $1
 		 )
@@ -65,22 +65,22 @@ const aggregateLeagues = async (realm: Realm): Promise<LeagueSummary[]> => {
 		 ORDER BY latest_ts DESC NULLS LAST, m.league`,
 		[realm, STALE_LEAGUE_SECONDS]
 	);
-	return summariesFromAggregate(result.rows);
+	return summariesFromAggregate(result);
 };
 
 export const listLeagues = async (realm: Realm): Promise<LeagueSummary[]> => {
-	const summary = await getPool().query<LeagueRow>(
+	const summary = await query<LeagueRow>(
 		`SELECT league, latest_ts, last_traded_ts
 		 FROM league_summary
 		 WHERE realm = $1`,
 		[realm]
 	);
-	if (summary.rows.length > 0) return summariesFromTable(summary.rows);
+	if (summary.length > 0) return summariesFromTable(summary);
 
-	const markets = await getPool().query<{ present: boolean }>(
+	const markets = await query<{ present: boolean }>(
 		`SELECT EXISTS (SELECT 1 FROM markets WHERE realm = $1) AS present`,
 		[realm]
 	);
-	if (markets.rows[0]?.present !== true) return [];
+	if (markets[0]?.present !== true) return [];
 	return aggregateLeagues(realm);
 };

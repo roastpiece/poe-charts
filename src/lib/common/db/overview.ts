@@ -1,9 +1,9 @@
 import { CHAOS_ORB, DIVINE_ORB, preferredMarketQuote } from '../marketQuote.ts';
 import type { Realm } from '../realm.ts';
-import { getPool } from './pool.ts';
+import { query } from './pool.ts';
 
 export const listCategories = async (realm: Realm, league: string): Promise<string[]> => {
-	const result = await getPool().query<{ category: string }>(
+	const result = await query<{ category: string }>(
 		`SELECT category
 		 FROM (
 		   SELECT base_category AS category
@@ -17,7 +17,7 @@ export const listCategories = async (realm: Realm, league: string): Promise<stri
 		 ORDER BY category`,
 		[realm, league]
 	);
-	return result.rows.map((row) => row.category);
+	return result.map((row) => row.category);
 };
 
 const VOLUME_WINDOW_SECONDS = 24 * 60 * 60;
@@ -105,7 +105,7 @@ const latestCounterMarket = async (
 	const latest = new Map<string, RatioTick>();
 	if (items.length === 0) return latest;
 
-	const result = await getPool().query<RatioTick>(
+	const result = await query<RatioTick>(
 		`SELECT base_item,
 		        quote_item,
 		        high_ratio_base,
@@ -124,7 +124,7 @@ const latestCounterMarket = async (
 		[realm, league, items, counter]
 	);
 
-	for (const row of result.rows) {
+	for (const row of result) {
 		const item = row.base_item === counter ? row.quote_item : row.base_item;
 		const current = latest.get(item);
 		if (!current || row.ts > current.ts) latest.set(item, row);
@@ -271,7 +271,7 @@ const overviewPairsSql = (selected: string, endTsParam: string, windowParam: str
 
 /** Distinct item paths that appear on either side of a market in this league. */
 export const listLeagueItems = async (realm: Realm, league: string): Promise<string[]> => {
-	const result = await getPool().query<{ item: string }>(
+	const result = await query<{ item: string }>(
 		`SELECT DISTINCT item
 		 FROM (
 		   SELECT base_item AS item
@@ -285,7 +285,7 @@ export const listLeagueItems = async (realm: Realm, league: string): Promise<str
 		 ORDER BY item`,
 		[realm, league]
 	);
-	return result.rows.map((row) => row.item);
+	return result.map((row) => row.item);
 };
 
 const pageSlice = <T>(rows: T[], page: number, pageSize: number): T[] => {
@@ -345,12 +345,12 @@ const loadOrientedPairs = async (
 		: [realm, league, endTs, VOLUME_WINDOW_SECONDS];
 	const endTsParam = item || category ? '$4' : '$3';
 	const windowParam = item || category ? '$5' : '$4';
-	const result = await getPool().query<OverviewPairRow>(
+	const result = await query<OverviewPairRow>(
 		overviewPairsSql(selected, endTsParam, windowParam),
 		params
 	);
 
-	return result.rows
+	return result
 		.map((row) => {
 			const tick: RatioTick | undefined =
 				row.priced_ts == null
@@ -424,7 +424,7 @@ export const computeLeagueRankedPairs = async (realm: Realm, league: string, end
 };
 
 export const leaderboardIsFresh = async (realm: Realm, league: string, endTs: number): Promise<boolean> => {
-	const result = await getPool().query<{ stale: boolean }>(
+	const result = await query<{ stale: boolean }>(
 		`SELECT EXISTS (
 		   SELECT 1
 		   FROM markets
@@ -434,7 +434,7 @@ export const leaderboardIsFresh = async (realm: Realm, league: string, endTs: nu
 		 ) AS stale`,
 		[realm, league, endTs]
 	);
-	return result.rows[0]?.stale !== true;
+	return result[0]?.stale !== true;
 };
 
 const listStoredTopPairs = async (
@@ -447,7 +447,7 @@ const listStoredTopPairs = async (
 	const pageSize = Math.max(1, Math.floor(options.pageSize));
 	const page = Number.isFinite(options.page) && options.page >= 1 ? Math.floor(options.page) : 1;
 	const orderColumn = STORED_SORT_COLUMN[options.sort];
-	const result = await getPool().query<{
+	const result = await query<{
 		file_key: string | null;
 		base_item: string | null;
 		quote_item: string | null;
@@ -501,10 +501,10 @@ const listStoredTopPairs = async (
 		[realm, league, category, item, page, pageSize]
 	);
 
-	const total = result.rows[0]?.total ?? 0;
+	const total = result[0]?.total ?? 0;
 	return {
 		total,
-		pairs: result.rows.flatMap((row) => {
+		pairs: result.flatMap((row) => {
 			if (row.file_key == null || row.base_item == null || row.quote_item == null) return [];
 			return [
 				{
@@ -621,7 +621,7 @@ export const listPairSparklines = async (
 	const sparklines = new Map<string, PairSparkline>();
 	if (pairs.length === 0) return sparklines;
 
-	const result = await getPool().query<SparklineTickRow>(
+	const result = await query<SparklineTickRow>(
 		`WITH selected AS (
 		   SELECT m.id, m.file_key, m.base_item, k.displayed_base
 		   FROM unnest($3::text[], $4::text[]) AS k(file_key, displayed_base)
@@ -675,7 +675,7 @@ export const listPairSparklines = async (
 	);
 
 	const grouped = new Map<string, { first: SparklineTickRow | null; buckets: SparklineTickRow[] }>();
-	for (const row of result.rows) {
+	for (const row of result) {
 		let group = grouped.get(row.file_key);
 		if (!group) {
 			group = { first: null, buckets: [] };

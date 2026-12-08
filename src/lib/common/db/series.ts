@@ -2,7 +2,7 @@ import type { PairHistory } from '../../chart/types.ts';
 import type { MarketSeriesEntry } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
 import { MAX_SERIES_TICKS } from '../seriesLimits.ts';
-import { getPool } from './pool.ts';
+import { query } from './pool.ts';
 import { tickFromRow, toSeriesEntry, type TickRowRecord } from './ticks.ts';
 
 export type MarketListEntry = {
@@ -21,14 +21,14 @@ export type StoredMarket = {
 };
 
 export const listMarkets = async (realm: Realm, league: string): Promise<MarketListEntry[]> => {
-	const result = await getPool().query<{ file_key: string; base_item: string; quote_item: string }>(
+	const result = await query<{ file_key: string; base_item: string; quote_item: string }>(
 		`SELECT file_key, base_item, quote_item
 		 FROM markets
 		 WHERE realm = $1 AND league = $2
 		 ORDER BY file_key`,
 		[realm, league]
 	);
-	return result.rows.map((row) => ({
+	return result.map((row) => ({
 		fileKey: row.file_key,
 		baseItem: row.base_item,
 		quoteItem: row.quote_item
@@ -40,7 +40,7 @@ export type MarketSeriesRead =
 	| { ok: false; reason: 'missing' | 'too_dense' };
 
 export const findMarket = async (realm: Realm, league: string, fileKey: string) => {
-	const market = await getPool().query<{
+	const market = await query<{
 		league: string;
 		market_id: string;
 		file_key: string;
@@ -53,7 +53,7 @@ export const findMarket = async (realm: Realm, league: string, fileKey: string) 
 		 WHERE realm = $1 AND league = $2 AND file_key = $3`,
 		[realm, league, fileKey]
 	);
-	return market.rows[0];
+	return market[0];
 };
 
 export const getMarketSeries = async (
@@ -66,7 +66,7 @@ export const getMarketSeries = async (
 	const row = await findMarket(realm, league, fileKey);
 	if (!row) return { ok: false, reason: 'missing' };
 
-	const ticks = await getPool().query<TickRowRecord>(
+	const ticks = await query<TickRowRecord>(
 		`SELECT ts,
 		        high_ratio_base, high_ratio_quote,
 		        low_ratio_base, low_ratio_quote,
@@ -79,7 +79,7 @@ export const getMarketSeries = async (
 		 LIMIT $4`,
 		[row.id, start, end, MAX_SERIES_TICKS + 1]
 	);
-	if (ticks.rows.length > MAX_SERIES_TICKS) return { ok: false, reason: 'too_dense' };
+	if (ticks.length > MAX_SERIES_TICKS) return { ok: false, reason: 'too_dense' };
 
 	return {
 		ok: true,
@@ -89,13 +89,13 @@ export const getMarketSeries = async (
 			fileKey: row.file_key,
 			baseItem: row.base_item,
 			quoteItem: row.quote_item,
-			data: ticks.rows.map((tick) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(tick)))
+			data: ticks.map((tick) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(tick)))
 		}
 	};
 };
 
 export const getLatestEntries = async (realm: Realm, league: string): Promise<MarketSeriesEntry[]> => {
-	const result = await getPool().query<{
+	const result = await query<{
 		base_item: string;
 		quote_item: string;
 		ts: number;
@@ -124,11 +124,11 @@ export const getLatestEntries = async (realm: Realm, league: string): Promise<Ma
 		[realm, league]
 	);
 
-	return result.rows.map((row) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(row)));
+	return result.map((row) => toSeriesEntry(row.base_item, row.quote_item, tickFromRow(row)));
 };
 
-export async function listPairHistory({ realm, base, quote }: { realm: Realm; base: string; quote: string }) {
-	const result = await getPool().query<PairHistory>(
+export async function listPairHistory({ realm, base, quote }: { realm: Realm; base: string; quote: string }): Promise<PairHistory[]> {
+	const result = await query<PairHistory>(
 		`SELECT DISTINCT ON (m.league) m.league, m.file_key AS file,
 		        (SELECT ts FROM market_ticks WHERE market_id = m.id ORDER BY ts LIMIT 1) AS first,
 		        m.latest_ts AS last
@@ -138,5 +138,5 @@ export async function listPairHistory({ realm, base, quote }: { realm: Realm; ba
 		 ORDER BY m.league, (m.base_item = $2) DESC, m.file_key`,
 		[realm, base, quote]
 	);
-	return result.rows;
+	return result;
 }
