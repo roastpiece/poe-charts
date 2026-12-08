@@ -74,6 +74,8 @@ const WHITE_LISTED_CLASSES = new Set([
 	'VaultKey',
 	'CursedDucat',
 	'SoulCore',
+	'PinnacleKey_OLD', // PoE2 legacy keys
+	'Breachstone',
 ]);
 
 const BLACKLISTED_TAGS = new Set([

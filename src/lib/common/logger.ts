@@ -89,6 +89,7 @@ export function errorFields(error: unknown): Fields {
 		: undefined;
 	return {
 		errorType: /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(error.name) ? error.name : 'Error',
-		errorCode: code
+		errorCode: code,
+		stack: error.stack,
 	};
 }
