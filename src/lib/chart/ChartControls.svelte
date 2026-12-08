@@ -384,13 +384,13 @@
 	h1 { margin: 0; }
 	.pair-title-row { display: flex; align-items: center; gap: 0.35rem; }
 	.pair-title-row h1 { min-width: 0; }
-	.pair-card { border: 1px solid transparent; padding: 0.25rem 0.4rem; pointer-events: auto; }
+	.pair-card { display: flex; flex-direction: row; gap: 0.35rem; min-width: max-content; border: 1px solid transparent; padding: 0.25rem 0.4rem; pointer-events: auto; }
 	.pair-card.expanded { border-color: var(--control-border); border-radius: 0.45rem; background: var(--chart-background); }
+	.pair-card button { border: 0; }
 	.pair-title {
 		display: flex;
 		gap: 0.35rem;
 		align-items: center;
-		border: 0;
 		min-height: 0;
 		padding: 0;
 		font: 700 1rem/1.2 var(--heading-font);
@@ -401,8 +401,7 @@
 	.pair-title:hover:not(:disabled) { background: transparent; }
 	.pair-title img { flex: none; object-fit: contain; }
 	.bookmark { color: var(--accent); background: transparent; flex: none; min-height: 1.6rem; padding: 0.1rem 0.4rem; font-size: 1.05rem; line-height: 1; }
-	.pair-card:not(.expanded) .bookmark { border-color: transparent; }
-	.rate-row { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+	.rate-row { display: flex; align-items: center; gap: 0.4rem; }
 	.rate-row[hidden] { display: none; }
 	.rate-row p { margin: 0; font-size: 0.85rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 	.rate-row button { margin-left: 0.1rem; min-height: 1.5rem; padding: 0.1rem 0.35rem; font-size: 0.75rem; }
