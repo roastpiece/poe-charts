@@ -8,8 +8,10 @@
 - [ ] retry update, when no new data was available
 - [ ] add "AI" chat
 
-### Minor annoyances
+### Bugfixes
+- [ ] Mobile: when re-activating tab, the rendering fails, while trying to reload data
 
+### Minor annoyances
 - [ ] filter on mobile should appply on close. add cancel instead of apply
 - [ ] scroll behavoiour on mobile on chart page.
 - [ ] overhaul sidebar on chart & buttons.
