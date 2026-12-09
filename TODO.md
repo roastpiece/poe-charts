@@ -1,15 +1,16 @@
 ## 1.0 MVP
 
-- [ ] fix favicon on mobile. create manifest
+## Features
 - [ ] expand about page. add privacy policy and other legal stuff.
 - [ ] harden deployment.
+- [ ] fix favicon on mobile. create manifest
 - [ ] Landing page?
-- [ ] fix categories: create custom categories, so items are grouped like in game
 - [ ] retry update, when no new data was available
 - [ ] add "AI" chat
 
 ### Bugfixes
-- [ ] Mobile: when re-activating tab, the rendering fails, while trying to reload data
+- [ ] ux: fix categories: create custom categories, so items are grouped like in game
+- [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
 
 ### Minor annoyances
 - [ ] filter on mobile should appply on close. add cancel instead of apply
@@ -40,6 +41,8 @@
 - [ ] Price alerts
 - [ ] Custom, game specific, indicators -> alerts
 - [ ] stash market data
+- [ ] PWA with offline data
+- [ ] Accounts for syncing data and push alerts
 
 ### Overview
 
