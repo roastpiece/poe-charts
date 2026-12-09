@@ -1,7 +1,7 @@
 ## 1.0 MVP
 
 ### Bugfixes
-- [ ] ux: fix categories: create custom categories, so items are grouped like in game
+- [x] ux: fix categories: create custom categories, so items are grouped like in game
 - [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
 
 ### Features

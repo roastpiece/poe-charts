@@ -6,13 +6,13 @@ export const listCategories = async (realm: Realm, league: string): Promise<stri
 	const result = await query<{ category: string }>(
 		`SELECT category
 		 FROM (
-		   SELECT base_category AS category
+		   SELECT base_filter_category AS category
 		   FROM markets
-		   WHERE realm = $1 AND league = $2 AND base_category IS NOT NULL
+		   WHERE realm = $1 AND league = $2 AND base_filter_category IS NOT NULL
 		   UNION
-		   SELECT quote_category
+		   SELECT quote_filter_category
 		   FROM markets
-		   WHERE realm = $1 AND league = $2 AND quote_category IS NOT NULL
+		   WHERE realm = $1 AND league = $2 AND quote_filter_category IS NOT NULL
 		 ) categories
 		 ORDER BY category`,
 		[realm, league]
@@ -221,8 +221,8 @@ type OverviewPairRow = {
 	file_key: string;
 	base_item: string;
 	quote_item: string;
-	base_category: string | null;
-	quote_category: string | null;
+	base_filter_category: string | null;
+	quote_filter_category: string | null;
 	base_volume: string | number;
 	quote_volume: string | number;
 	high_ratio_base: number | null;
@@ -232,7 +232,7 @@ type OverviewPairRow = {
 	priced_ts: number | null;
 };
 
-const PAIR_COLUMNS = `id, file_key, base_item, quote_item, base_category, quote_category,
+const PAIR_COLUMNS = `id, file_key, base_item, quote_item, base_filter_category, quote_filter_category,
 		          high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts`;
 
 const overviewPairsSql = (selected: string, endTsParam: string, windowParam: string): string =>
@@ -243,8 +243,8 @@ const overviewPairsSql = (selected: string, endTsParam: string, windowParam: str
 	   SELECT m.file_key,
 	          m.base_item,
 	          m.quote_item,
-	          m.base_category,
-	          m.quote_category,
+	          m.base_filter_category,
+	          m.quote_filter_category,
 	          m.high_ratio_base,
 	          m.high_ratio_quote,
 	          m.low_ratio_base,
@@ -263,7 +263,7 @@ const overviewPairsSql = (selected: string, endTsParam: string, windowParam: str
 	       AND t.ts <= ${endTsParam}::int
 	   ) vol ON true
 	 )
-	 SELECT file_key, base_item, quote_item, base_category, quote_category,
+	 SELECT file_key, base_item, quote_item, base_filter_category, quote_filter_category,
 	        volume_base AS base_volume, volume_quote AS quote_volume,
 	        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote, priced_ts
 	 FROM aggregated
@@ -328,14 +328,14 @@ const loadOrientedPairs = async (
 			   FROM markets
 			   WHERE realm = $1
 			     AND league = $2
-			     AND base_category = $3
+			     AND base_filter_category = $3
 			   UNION ALL
 			   SELECT ${PAIR_COLUMNS}
 			   FROM markets
 			   WHERE realm = $1
 			     AND league = $2
-			     AND quote_category = $3
-			     AND base_category IS DISTINCT FROM $3`
+			     AND quote_filter_category = $3
+			     AND base_filter_category IS DISTINCT FROM $3`
 			: `SELECT ${PAIR_COLUMNS}
 			   FROM markets
 			   WHERE realm = $1
@@ -370,8 +370,8 @@ const loadOrientedPairs = async (
 				storedQuoteItem: row.quote_item,
 				baseItem: row.base_item,
 				quoteItem: row.quote_item,
-				baseCategory: row.base_category,
-				quoteCategory: row.quote_category,
+				baseCategory: row.base_filter_category,
+				quoteCategory: row.quote_filter_category,
 				baseVolume: Number(row.base_volume),
 				quoteVolume: Number(row.quote_volume),
 				tick
@@ -470,7 +470,7 @@ const listStoredTopPairs = async (
 		   FROM markets
 		   WHERE realm = $1
 		     AND league = $2
-		     AND ($4::text IS NOT NULL OR $3 = '' OR displayed_base_category = $3)
+		     AND ($4::text IS NOT NULL OR $3 = '' OR displayed_filter_category = $3)
 		     AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)
 		     AND (volume_base_24h > 0 OR volume_quote_24h > 0)
 		 ),

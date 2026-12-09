@@ -16,6 +16,7 @@
     "fetch": "bun scripts/updateCache.ts",
     "db:migrate": "bun scripts/migrateDb.ts",
     "db:import": "bun scripts/importMarkets.ts",
+    "db:filter-categories": "bun scripts/backfillFilterCategories.ts",
     "items:compress": "bun scripts/compressItems.ts"
   },
   "devDependencies": {

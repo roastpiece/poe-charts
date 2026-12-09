@@ -8,6 +8,7 @@ const log = createLogger('item_catalog');
 export type ItemDescription = {
 	name?: string;
 	icon?: string;
+	filter_category?: string;
 };
 
 export type ItemDescriptions = Record<string, ItemDescription>;
@@ -36,18 +37,26 @@ export const loadItemNames = async (realm: Realm): Promise<Map<string, string>> 
 
 export const itemKey = (itemPath: string): string => itemPath.replaceAll('/', '_');
 
-const warnedMissing = new Set<string>();
+const reported = new Set<string>();
 
-const warnMissingItem = (realm: Realm, itemPath: string) => {
-	const key = `${realm}\0${itemPath.toLowerCase()}`;
-	if (warnedMissing.has(key)) return;
-	warnedMissing.add(key);
-	log.warn('item.missing', 'Item missing from catalog', { realm, itemPath });
+const reportOnce = (event: string, message: string, realm: Realm, itemPath: string) => {
+	const key = `${event}\0${realm}\0${itemPath.toLowerCase()}`;
+	if (reported.has(key)) return;
+	reported.add(key);
+	log.error(event, message, { realm, itemPath });
+};
+
+const reportMissingItem = (realm: Realm, itemPath: string) => {
+	reportOnce('item.missing', 'Item missing from catalog', realm, itemPath);
+};
+
+const reportMissingCategory = (realm: Realm, itemPath: string) => {
+	reportOnce('category.missing', 'Filter category missing from catalog', realm, itemPath);
 };
 
 export const itemLabel = (names: Map<string, string>, itemPath: string, realm: Realm = 'pc'): string => {
 	const key = itemPath.toLowerCase();
-	if (!names.has(key)) warnMissingItem(realm, itemPath);
+	if (!names.has(key)) reportMissingItem(realm, itemPath);
 
 	const name = names.get(key);
 	if (name) return name;
@@ -69,6 +78,15 @@ export const loadItemsByPath = async (realm: Realm): Promise<Map<string, ItemDes
 	return mapped;
 };
 
+/** Catalog filter category for an item. Missing catalog entries have no category. */
+export const itemFilterCategory = async (realm: Realm, itemPath: string): Promise<string | null> => {
+	const items = await loadItemsByPath(realm);
+	const category = items.get(itemPath.toLowerCase())?.filter_category;
+	if (category) return category;
+	reportMissingCategory(realm, itemPath);
+	return null;
+};
+
 /** Stored trade-site icon for an item. */
 export const itemIconUrl = (
 	items: Map<string, ItemDescription>,
@@ -77,7 +95,7 @@ export const itemIconUrl = (
 ): string | null => {
 	const item = items.get(itemPath.toLowerCase());
 	if (!item) {
-		warnMissingItem(realm, itemPath);
+		reportMissingItem(realm, itemPath);
 		return null;
 	}
 

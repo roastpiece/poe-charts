@@ -1,4 +1,5 @@
 import type { SQL } from 'bun';
+import { itemFilterCategory } from '../../items.ts';
 import type { ExchangeMarket, ExchangeResponse } from '../interfaces.ts';
 import type { Realm } from '../realm.ts';
 import { isPrivateLeague } from './leagues.ts';
@@ -30,14 +31,20 @@ export const upsertMarket = async (
 	baseItem: string,
 	quoteItem: string
 ): Promise<number> => {
+	const [baseFilterCategory, quoteFilterCategory] = await Promise.all([
+		itemFilterCategory(realm, baseItem),
+		itemFilterCategory(realm, quoteItem)
+	]);
 	const result = await query<{ id: number }>(
-		`INSERT INTO markets (realm, league, market_id, base_item, quote_item)
-		 VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO markets (realm, league, market_id, base_item, quote_item, base_filter_category, quote_filter_category)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (realm, league, market_id) DO UPDATE SET
 		   base_item = EXCLUDED.base_item,
-		   quote_item = EXCLUDED.quote_item
+		   quote_item = EXCLUDED.quote_item,
+		   base_filter_category = EXCLUDED.base_filter_category,
+		   quote_filter_category = EXCLUDED.quote_filter_category
 		 RETURNING id`,
-		[realm, league, marketId, baseItem, quoteItem],
+		[realm, league, marketId, baseItem, quoteItem, baseFilterCategory, quoteFilterCategory],
 		client
 	);
 	return result[0].id;

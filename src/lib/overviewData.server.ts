@@ -1,3 +1,5 @@
+import categoryList from '../../data/Categories.md?raw';
+import { categoryNames, sortByCategoryList } from '#lib/categoryOrder.ts';
 import { activeLeagueSummaries, listLeagues, pickDefaultLeague } from '#lib/common/db/leagues.ts';
 import {
 	OVERVIEW_PAGE_SIZE,
@@ -89,7 +91,10 @@ export const loadOverview = async (input: OverviewInput): Promise<OverviewPageDa
 	const league = requested?.league ?? pickDefaultLeague(leagueSummaries);
 	if (requested && !leagues.includes(requested.league)) leagues.push(requested.league);
 
-	const categories = league ? await listCategories(realm, league) : [];
+	const categoryOrder = categoryNames(categoryList, realm === 'poe2' ? 'POE 2' : 'POE 1');
+	const categories = league
+		? sortByCategoryList(await listCategories(realm, league), categoryOrder)
+		: [];
 	const requestedCategory = input.category;
 	const category =
 		requestedCategory == null

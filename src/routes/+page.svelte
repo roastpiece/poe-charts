@@ -153,7 +153,7 @@
 
 {#snippet filterFields(mobile: boolean)}
 	<label>
-		Base category
+		Category
 		<select bind:value={draftCategory} disabled={loading || !!selectedItem} onchange={() => { if (!mobile) void submitFilters(); }}>
 			<option value="">All categories</option>
 			{#each data.categories as category (category)}
