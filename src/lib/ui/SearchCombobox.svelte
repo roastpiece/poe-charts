@@ -6,13 +6,11 @@
 		tone?: 'muted' | 'stale';
 	};
 	
-	export const focus = () => {
-		inputRef.focus();
-	};
 
 	let {
 		id,
-		value = $bindable(),
+		value,
+		oninput,
 		disabled = false,
 		clearable = false,
 		onclear,
@@ -21,6 +19,7 @@
 	}: {
 		id?: string;
 		value: string;
+		oninput: (value: string) => void;
 		disabled?: boolean;
 		clearable?: boolean;
 		onclear?: () => void;
@@ -74,7 +73,7 @@
 
 	const clear = () => {
 		inputRef.focus();
-		value = '';
+		oninput('');
 		focusedOptionId = undefined;
 		if (onclear) {
 			open = false;
@@ -101,7 +100,7 @@
 			focusedOptionId = undefined;
 			if (value !== valueOnOpen) {
 				ignoreChange = true;
-				value = valueOnOpen;
+				oninput(valueOnOpen);
 			}
 			return;
 		}
@@ -128,9 +127,9 @@
 		aria-controls={open && options.length > 0 ? listId : undefined}
 		aria-activedescendant={open && focusedIndex >= 0 ? `${listId}-${focusedIndex}` : undefined}
 		autocomplete="off"
-		class:clearable
+		class={{ clearable }}
 		bind:this={inputRef}
-		bind:value
+		{value}
 		{disabled}
 		onfocus={() => {
 			showOptions();
@@ -142,7 +141,8 @@
 				commitText();
 			}
 		}}
-		oninput={() => {
+		oninput={(event) => {
+			oninput(event.currentTarget.value);
 			focusedOptionId = undefined;
 			showOptions();
 			ignoreChange = false;
@@ -169,7 +169,7 @@
 			{#each options as option, index (option.id)}
 				<button
 					type="button"
-					class="search-item"
+					class={['search-item', { focused: option.id === focusedOptionId }]}
 					id={`${listId}-${index}`}
 					role="option"
 					tabindex="-1"
@@ -190,7 +190,7 @@
 	{/if}
 </div>
 
-<style>
+<style lang="scss">
 	.search-combobox {
 		position: relative;
 		height: 2.15rem;
@@ -203,7 +203,7 @@
 		box-sizing: border-box;
 		background: var(--input);
 		color: var(--text);
-		border: 1px solid var(--control-border);
+		border: var(--input-border);
 		border-radius: 0.42rem;
 		padding: 0.44rem 0.52rem;
 		font-size: 0.82rem;
@@ -259,7 +259,7 @@
 		overflow-x: hidden;
 		z-index: 50;
 		background: var(--surface);
-		border: 1px solid var(--border);
+		border: var(--panel-border);
 		border-radius: 0.46rem;
 		padding: 0.25rem;
 		box-shadow: 0 8px 18px rgba(2, 6, 23, 0.55);

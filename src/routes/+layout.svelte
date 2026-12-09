@@ -10,7 +10,7 @@
 
 {@render children()}
 
-<style>
+<style lang="scss">
 	:global(html) {
 		color-scheme: dark;
 		--page: #0b0b0b;
@@ -29,9 +29,28 @@
 		--positive: #65e4a3;
 		--negative: #ff817d;
 		--page-gutter: clamp(0.75rem, 2.2vw, 2rem);
+		--panel-border: 1px solid var(--border);
+		--input-border: var(--input-border);
+		--control-radius: 0.35rem;
+		--panel-radius: 0.45rem;
+		--dialog-shadow: 0 18px 55px #0009;
+		--dialog-backdrop: #090806ad;
+		--focus-outline: var(--focus-outline);
+		--chart-separator-hover: rgba(167, 143, 101, 0.35);
+		--chart-range-line: #bd9f7a;
+		--chart-midpoint-line: #ffdbab;
 		--heading-font: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
 	}
 	:global(*, *::before, *::after) { box-sizing: border-box; }
+	:global(html:has(.chart-page)),
+	:global(body:has(.chart-page)) {
+		height: 100%;
+		overflow: hidden;
+	}
+	:global(body:has(.chart-page)) {
+		display: flex;
+		flex-direction: column;
+	}
 	:global(body) {
 		margin: 0;
 		background: var(--page);
@@ -42,14 +61,14 @@
 	:global(button, select, input:not([type="checkbox"]):not([type="radio"]), textarea) {
 		color: var(--text);
 		background: var(--input);
-		border: 1px solid var(--control-border);
-		border-radius: 0.35rem;
+		border: var(--input-border);
+		border-radius: var(--control-radius);
 	}
 	:global(button, select) { min-height: 2.15rem; padding: 0.35rem 0.6rem; }
 	:global(button, summary) { cursor: pointer; }
 	:global(button:hover:not(:disabled), select:hover:not(:disabled)) { background: var(--surface-hover); }
 	:global(:disabled) { opacity: 0.65; cursor: not-allowed; }
-	:global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+	:global(:focus-visible) { outline: var(--focus-outline); outline-offset: 2px; }
 	:global(a) { color: var(--accent); }
 	:global(.sr-only) {
 		position: absolute;

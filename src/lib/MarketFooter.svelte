@@ -11,7 +11,7 @@
 	<AppVersion />
 </div>
 
-<style>
+<style lang="scss">
 	.about {
 		display: grid;
 		gap: 0.85rem;
@@ -19,5 +19,4 @@
 		font-size: 0.85rem;
 	}
 	p { margin: 0; }
-	.about :global(.version) { margin: 0; }
 </style>

@@ -1,6 +1,9 @@
 <script lang="ts">
-	import { onMount, tick, type Snippet } from 'svelte';
-	import Sheet from '#lib/Sheet.svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { modal } from '#lib/ui/modal.svelte.ts';
+	import SheetHeading from '#lib/ui/SheetHeading.svelte';
+
+	import ChartAction from '#lib/chart/controls/ChartAction.svelte';
 	import {
 		cacheImage,
 		decodeImage,
@@ -11,17 +14,19 @@
 		type MagnetMode,
 		type TableCellRef
 	} from 'lightweight-charts-drawing';
-	import { ICONS } from './icons';
+	import DrawingToolButton from './DrawingToolButton.svelte';
+	import DrawingMenuItem from './DrawingMenuItem.svelte';
+	import DrawingSelection from './DrawingSelection.svelte';
+	import DrawingTextEditor from './DrawingTextEditor.svelte';
 	import { TOOL_GROUPS, type ToolEntry, type ToolGroup } from './tool-groups';
+
+	const dialogTitle = $props.id();
 
 	type FlyoutKind = 'group' | 'emoji' | 'magnet' | 'eye' | 'trash';
 
-	let { getChartRoot, mobile, open, actions, onclose }: {
-		getChartRoot: () => HTMLElement | null;
-		mobile: boolean;
-		open: boolean;
-		actions: Snippet;
-		onclose: () => void;
+	let { manager: chartManager, chartRoot, mobile, open, disabled, onclose, onimportdrawings, onexportdrawings }: {
+		manager: DrawingManager | null; chartRoot?: HTMLElement; mobile: boolean; open: boolean;
+		disabled: boolean; onclose: () => void; onimportdrawings: () => void; onexportdrawings: () => void;
 	} = $props();
 
 	const closeSheet = () => {
@@ -64,14 +69,10 @@
 	let flyoutGroupTitle = $state<string | null>(null);
 	let openBtn: HTMLElement | null = null;
 
-	let editorOpen = $state(false);
-	let editorValue = $state('');
-	let editorLeft = $state(0);
-	let editorTop = $state(0);
-	let editorWidth = $state(180);
-	let editorEl = $state<HTMLTextAreaElement | undefined>(undefined);
-	let commit: ((text: string) => void) | null = null;
-	let cancelEdit: (() => void) | null = null;
+	let editor = $state.raw<{
+		value: string; left: number; top: number; width: number;
+		commit: (text: string) => void; cancel: () => void;
+	}>();
 	let pressed = false;
 
 	let overlayEl = $state<HTMLDivElement | undefined>(undefined);
@@ -216,73 +217,34 @@
 		}
 	};
 
-	const placeEditor = (chartX: number, chartY: number, width: number) => {
-		const chartRoot = getChartRoot();
-		if (!overlayEl || !chartRoot) {
-			editorLeft = chartX;
-			editorTop = chartY;
-			editorWidth = Math.max(180, width);
-			return;
-		}
-		const chartRect = chartRoot.getBoundingClientRect();
-		const overlayRect = overlayEl.getBoundingClientRect();
-		const x = chartX + (chartRect.left - overlayRect.left);
-		const y = chartY + (chartRect.top - overlayRect.top);
-		editorLeft = Math.max(4, Math.min(x, overlayRect.width - 180));
-		editorTop = Math.max(4, Math.min(y, overlayRect.height - 60));
-		editorWidth = Math.max(180, width);
-	};
+	function closeEditor(text?: string) {
+		const current = editor;
+		editor = undefined;
+		if (!current) return;
+		if (text === undefined || text === current.value) current.cancel();
+		else current.commit(text);
+	}
 
-	const closeEditor = (ok: boolean) => {
-		if (!editorOpen) return;
-		editorOpen = false;
-		const accept = commit;
-		const reject = cancelEdit;
-		commit = null;
-		cancelEdit = null;
-		if (ok) accept?.(editorValue);
-		else reject?.();
-	};
-
-	const openEditor = (
-		chartX: number,
-		chartY: number,
-		width: number,
-		value: string,
-		onCommit: (text: string) => void,
-		onCancel: () => void
-	) => {
-		commit = (text) => {
-			if (text !== value) onCommit(text);
-			else onCancel();
-		};
-		cancelEdit = onCancel;
-		placeEditor(chartX, chartY, width);
-		editorValue = value;
-		editorOpen = true;
-		void tick().then(() => {
-			editorEl?.focus();
-			editorEl?.select();
-		});
-	};
+	function openEditor(
+		chartX: number, chartY: number, width: number, value: string,
+		commit: (text: string) => void, cancel: () => void
+	) {
+		const chartRect = chartRoot?.getBoundingClientRect();
+		const overlayRect = overlayEl?.getBoundingClientRect();
+		const left = chartRect && overlayRect
+			? Math.max(4, Math.min(chartX + chartRect.left - overlayRect.left, overlayRect.width - 180)) : chartX;
+		const top = chartRect && overlayRect
+			? Math.max(4, Math.min(chartY + chartRect.top - overlayRect.top, overlayRect.height - 60)) : chartY;
+		editor = { value, left, top, width: Math.max(180, width), commit, cancel };
+	}
 
 	const afterRelease = (fn: () => void) => {
+		const source = manager;
 		if (!pressed) {
 			fn();
 			return;
 		}
-		window.addEventListener('pointerup', () => setTimeout(fn), { once: true });
-	};
-
-	const onEditorKey = (event: KeyboardEvent) => {
-		event.stopPropagation();
-		if (event.key === 'Enter' && !event.shiftKey) {
-			event.preventDefault();
-			closeEditor(true);
-		} else if (event.key === 'Escape') {
-			event.preventDefault();
-			closeEditor(false);
-		}
+		window.addEventListener('pointerup', () => setTimeout(() => { if (source === manager) fn(); }), { once: true });
 	};
 
 	const bindManager = (next: DrawingManager) => {
@@ -323,8 +285,8 @@
 		refreshLists();
 	};
 
-	export function setManager(next: DrawingManager | null) {
-		closeEditor(false);
+	function setManager(next: DrawingManager | null) {
+		closeEditor();
 		closeFlyout();
 		for (const off of unsubs) off();
 		unsubs = [];
@@ -341,6 +303,11 @@
 		}
 		bindManager(manager);
 	}
+
+	$effect(() => {
+		const next = chartManager;
+		untrack(() => setManager(next));
+	});
 
 	onMount(() => {
 		const onPointerDown = () => {
@@ -363,7 +330,7 @@
 		document.addEventListener('pointerdown', onDocumentPointerDown);
 		document.addEventListener('keydown', onDocumentKeyDown);
 		return () => {
-			closeEditor(false);
+			closeEditor();
 			for (const off of unsubs) off();
 			unsubs = [];
 			window.removeEventListener('pointerdown', onPointerDown, true);
@@ -375,86 +342,25 @@
 </script>
 
 {#snippet tools()}
-<nav class="draw-rail" class:mobile aria-label="Drawing tools">
-	<button type="button" class="tool" class:active={!activeTool} title="Cursor" onclick={selectCursor}>
-		{@html ICONS.cursor}
-	</button>
-	{#each TOOL_GROUPS as group}
-		<button
-			type="button"
-			class="tool"
-			class:active={activeGroup === group.title}
-			class:open={flyoutOpen && flyoutGroupTitle === group.title}
-			title={groupTitle(group)}
-			onclick={(event) => void openFlyout(event.currentTarget, 'group', group.title)}
-		>
-			{@html ICONS[group.title] ?? ICONS.cursor}
-			<span class="more"></span>
-		</button>
+<nav class={['draw-rail', { mobile }]} aria-label="Drawing tools">
+	<DrawingToolButton icon="cursor" title="Cursor" active={!activeTool} onclick={selectCursor} />
+	{#each TOOL_GROUPS as group (group.title)}
+		<DrawingToolButton icon={group.title} title={groupTitle(group)} active={activeGroup === group.title}
+			more open={flyoutOpen && flyoutGroupTitle === group.title}
+			onclick={(button) => void openFlyout(button, 'group', group.title)} />
 	{/each}
-	<button
-		type="button"
-		class="tool"
-		class:active={activeGroup === 'emoji'}
-		class:open={flyoutOpen && flyoutKind === 'emoji'}
-		title="Emojis"
-		onclick={(event) => void openFlyout(event.currentTarget, 'emoji')}
-	>
-		{@html ICONS.emoji}
-		<span class="more"></span>
-	</button>
+	<DrawingToolButton icon="emoji" title="Emojis" active={activeGroup === 'emoji'}
+		more open={flyoutOpen && flyoutKind === 'emoji'} onclick={(button) => void openFlyout(button, 'emoji')} />
 	<div class="rail-sep"></div>
-	<button
-		type="button"
-		class="tool"
-		class:active={magnetOn}
-		class:open={flyoutOpen && flyoutKind === 'magnet'}
-		title={magnetTitle}
-		onclick={(event) => {
-			const target = event.target as HTMLElement;
-			if (target.classList.contains('more')) {
-				void openFlyout(event.currentTarget, 'magnet');
-				return;
-			}
-			closeFlyout();
-			setMagnet(!magnetOn);
-		}}
-	>
-		{@html ICONS.magnet}
-		<span class="more"></span>
-	</button>
-	<button type="button" class="tool" class:active={keep} title="Keep drawing" onclick={toggleKeep}>
-		{@html ICONS.keep}
-	</button>
-	<button
-		type="button"
-		class="tool"
-		class:active={!drawingsVisible}
-		class:open={flyoutOpen && flyoutKind === 'eye'}
-		title={eyeTitle}
-		onclick={(event) => {
-			const target = event.target as HTMLElement;
-			if (target.classList.contains('more')) {
-				void openFlyout(event.currentTarget, 'eye');
-				return;
-			}
-			closeFlyout();
-			manager?.setDrawingsVisible(!manager.drawingsVisible());
-		}}
-	>
-		{@html drawingsVisible ? ICONS.eye : ICONS.eyeOff}
-		<span class="more"></span>
-	</button>
-	<button
-		type="button"
-		class="tool"
-		class:open={flyoutOpen && flyoutKind === 'trash'}
-		title="Remove drawings"
-		onclick={(event) => void openFlyout(event.currentTarget, 'trash')}
-	>
-		{@html ICONS.trash}
-		<span class="more"></span>
-	</button>
+	<DrawingToolButton icon="magnet" title={magnetTitle} active={magnetOn} more open={flyoutOpen && flyoutKind === 'magnet'}
+		onmenu={(button) => void openFlyout(button, 'magnet')}
+		onclick={() => { closeFlyout(); setMagnet(!magnetOn); }} />
+	<DrawingToolButton icon="keep" title="Keep drawing" active={keep} onclick={toggleKeep} />
+	<DrawingToolButton icon={drawingsVisible ? 'eye' : 'eyeOff'} title={eyeTitle} active={!drawingsVisible}
+		more open={flyoutOpen && flyoutKind === 'eye'} onmenu={(button) => void openFlyout(button, 'eye')}
+		onclick={() => { closeFlyout(); manager?.setDrawingsVisible(!manager.drawingsVisible()); }} />
+	<DrawingToolButton icon="trash" title="Remove drawings" more open={flyoutOpen && flyoutKind === 'trash'}
+		onclick={(button) => void openFlyout(button, 'trash')} />
 </nav>
 {/snippet}
 
@@ -462,123 +368,80 @@
 
 	{#if flyoutOpen}
 		<div
-			class="draw-flyout"
-			class:mobile
-			class:ready={flyoutReady}
+			class={['draw-flyout', { mobile, ready: flyoutReady }]}
 			style:left="{flyoutLeft}px"
 			style:top="{flyoutTop}px"
 			bind:this={flyoutEl}
 			role="menu"
 		>
 			{#if flyoutKind === 'group' && flyoutGroup}
-				{#each flyoutGroup.sections as section}
+				{#each flyoutGroup.sections as section (section)}
 					<div class="fly-head">{section.header ?? flyoutGroup.title}</div>
-					{#each section.tools as tool}
-						<button
-							type="button"
-							class="fly-item"
-							class:active={activeTool === tool.kind}
-							onclick={() => arm(tool.kind)}
-						>
-							<span>{tool.title}</span>
-							<span class="hint">{tool.placement}</span>
-						</button>
+					{#each section.tools as tool (tool.kind)}
+						<DrawingMenuItem label={tool.title} hint={tool.placement} active={activeTool === tool.kind} onclick={() => arm(tool.kind)} />
 					{/each}
 				{/each}
 			{:else if flyoutKind === 'emoji'}
 				<div class="fly-head">Emojis</div>
 				<div class="emoji-grid">
-					{#each EMOJIS as emoji}
+					{#each EMOJIS as emoji (emoji)}
 						<button type="button" onclick={() => placeEmoji(emoji)}>{emoji}</button>
 					{/each}
 				</div>
 			{:else if flyoutKind === 'magnet'}
 				<div class="fly-head">Magnet</div>
-				<button
-					type="button"
-					class="fly-item"
-					class:active={magnetOn && magnetMode === 'weak'}
-					onclick={() => {
+				<DrawingMenuItem label="Weak magnet" hint="snaps near OHLC" active={magnetOn && magnetMode === 'weak'} onclick={() => {
 						magnetMode = 'weak';
 						setMagnet(true);
 						closeFlyout();
-					}}
-				>
-					<span>Weak magnet</span>
-					<span class="hint">snaps near OHLC</span>
-				</button>
-				<button
-					type="button"
-					class="fly-item"
-					class:active={magnetOn && magnetMode === 'strong'}
-					onclick={() => {
+					}} />
+				<DrawingMenuItem label="Strong magnet" hint="always snaps to OHLC" active={magnetOn && magnetMode === 'strong'} onclick={() => {
 						magnetMode = 'strong';
 						setMagnet(true);
 						closeFlyout();
-					}}
-				>
-					<span>Strong magnet</span>
-					<span class="hint">always snaps to OHLC</span>
-				</button>
+					}} />
 			{:else if flyoutKind === 'eye'}
 				<div class="fly-head">Hidden drawings</div>
 				{#if hiddenDrawings.length === 0}
-					<button type="button" class="fly-item" onclick={closeFlyout}>
-						<span>No hidden drawing</span>
-					</button>
+					<DrawingMenuItem label="No hidden drawing" onclick={closeFlyout} />
 				{:else}
 					{#each hiddenDrawings as drawing (drawing.id)}
-						<button
-							type="button"
-							class="fly-item"
-							onclick={() => {
+						<DrawingMenuItem label={toolTitle(drawing.kind)} hint="show" onclick={() => {
 								manager?.setHidden(drawing.id, false);
 								closeFlyout();
-							}}
-						>
-							<span>{toolTitle(drawing.kind)}</span>
-							<span class="hint">show</span>
-						</button>
+							}} />
 					{/each}
 					{#if hiddenDrawings.length > 1}
-						<button
-							type="button"
-							class="fly-item"
-							onclick={() => {
+						<DrawingMenuItem label="Show all" onclick={() => {
 								for (const drawing of hiddenDrawings) manager?.setHidden(drawing.id, false);
 								closeFlyout();
-							}}
-						>
-							<span>Show all</span>
-						</button>
+							}} />
 					{/if}
 				{/if}
 			{:else if flyoutKind === 'trash'}
-				<button
-					type="button"
-					class="fly-item"
-					onclick={() => {
+				<DrawingMenuItem label={drawingCount
+							? `Remove ${drawingCount} drawing${drawingCount === 1 ? '' : 's'}`
+							: 'No drawings to remove'} onclick={() => {
 						if (drawingCount > 0) manager?.clear();
 						closeFlyout();
-					}}
-				>
-					<span>
-						{drawingCount
-							? `Remove ${drawingCount} drawing${drawingCount === 1 ? '' : 's'}`
-							: 'No drawings to remove'}
-					</span>
-				</button>
+					}} />
 			{/if}
 		</div>
 	{/if}
 {/snippet}
 
 {#if mobile}
-	<Sheet {open} title="Drawing tools" onclose={closeSheet}>
-		{@render tools()}
-		{@render menu()}
-		{@render actions()}
-	</Sheet>
+	<dialog class="sheet" use:modal={() => ({ open: open, close: closeSheet })} aria-labelledby={dialogTitle}>
+	<SheetHeading id={dialogTitle} title="Drawing tools" onclose={closeSheet} />
+	<div class="content">
+			{@render tools()}
+			{@render menu()}
+			<div class="drawing-actions">
+				<ChartAction label="Import drawings" {disabled} onclick={onimportdrawings} />
+				<ChartAction label="Export drawings" {disabled} onclick={onexportdrawings} />
+			</div>
+	</div>
+</dialog>
 {:else}
 	{@render tools()}
 {/if}
@@ -587,67 +450,29 @@
 	{#if !mobile}{@render menu()}{/if}
 
 	{#if selection.length > 0}
-		<div class="draw-selbar">
-			<span class="title">
-				{singleSelection ? toolTitle(singleSelection.kind) : `${selection.length} drawings`}
-			</span>
-			{#if singleSelection && isAnchorable(singleSelection.kind)}
-				<button
-					type="button"
-					class="tool"
-					class:active={Boolean(singleSelection.anchored)}
-					title={singleSelection.anchored
-						? 'Anchored: keeps its place on the pane (click to unanchor)'
-						: 'Anchor drawing: keep its place on the pane when the chart scrolls'}
-					onclick={() => manager?.toggleAnchored(singleSelection.id)}
-				>
-					{@html ICONS.anchor}
-				</button>
-			{/if}
-			<button
-				type="button"
-				class="tool"
-				title="Hide (the eye button's menu shows it again)"
-				onclick={() => {
-					for (const drawing of selection) manager?.setHidden(drawing.id, true);
-				}}
-			>
-				{@html ICONS.eyeOff}
-			</button>
-			<button
-				type="button"
-				class="tool"
-				title="Remove"
-				onclick={() => {
-					for (const drawing of selection) {
-						if (!drawing.locked) manager?.remove(drawing.id);
-					}
-				}}
-			>
-				{@html ICONS.trash}
-			</button>
-		</div>
+		<DrawingSelection title={singleSelection ? toolTitle(singleSelection.kind) : selection.length + ' drawings'}
+			anchor={singleSelection && isAnchorable(singleSelection.kind)
+				? { id: singleSelection.id, anchored: Boolean(singleSelection.anchored) } : undefined}
+			ontoggleanchor={(id) => manager?.toggleAnchored(id)}
+			onhide={() => { for (const drawing of selection) manager?.setHidden(drawing.id, true); }}
+			onremove={() => { for (const drawing of selection) if (!drawing.locked) manager?.remove(drawing.id); }} />
 	{/if}
-
-	<textarea
-		class="draw-editor"
-		hidden={!editorOpen}
-		bind:this={editorEl}
-		bind:value={editorValue}
-		spellcheck="false"
-		onkeydown={onEditorKey}
-		onblur={() => closeEditor(true)}
-		style:left="{editorLeft}px"
-		style:top="{editorTop}px"
-		style:width="{editorWidth}px"
-	></textarea>
+	{#if editor}
+		{#key editor}
+			<DrawingTextEditor value={editor.value} left={editor.left} top={editor.top} width={editor.width} onfinish={closeEditor} />
+		{/key}
+	{/if}
 	{#if selection.length === 0 && hint}
 		<p class="draw-status">{hint}</p>
 	{/if}
 	<input bind:this={imageFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onchange={() => void onImageFile()} />
 </div>
 
-<style>
+<style lang="scss">
+	@use "/src/lib/ui/sheet";
+	@include sheet.sheet;
+	.drawing-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
+
 	.draw-rail {
 		width: 52px;
 		flex: none;
@@ -679,7 +504,6 @@
 		max-height: min(32dvh, 18rem);
 	}
 
-	.draw-flyout.mobile .fly-item { white-space: normal; min-height: 34px; height: auto; }
 	.draw-flyout.mobile .emoji-grid { grid-template-columns: repeat(auto-fit, minmax(32px, 1fr)); }
 
 	.rail-sep {
@@ -688,59 +512,6 @@
 		background: var(--border);
 		margin: 6px 0;
 		flex: none;
-	}
-
-	.tool {
-		position: relative;
-		width: 40px;
-		height: 36px;
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border: 0;
-		border-radius: 4px;
-		background: none;
-		color: var(--text);
-		cursor: pointer;
-		padding: 0;
-	}
-
-	.tool:hover,
-	.tool.open {
-		background: var(--surface-hover);
-	}
-
-	.tool.active {
-		color: var(--accent);
-	}
-
-	.tool :global(svg) {
-		width: 28px;
-		height: 28px;
-		display: block;
-	}
-
-	.tool .more {
-		position: absolute;
-		right: 0;
-		bottom: 0;
-		width: 14px;
-		height: 14px;
-	}
-
-	.tool .more::after {
-		content: '';
-		position: absolute;
-		right: 2px;
-		bottom: 2px;
-		border-left: 4px solid transparent;
-		border-bottom: 4px solid var(--muted);
-		pointer-events: none;
-	}
-
-	.tool:hover .more::after {
-		border-bottom-color: var(--text);
 	}
 
 	.draw-overlay {
@@ -782,38 +553,6 @@
 		padding-top: 4px;
 	}
 
-	.fly-item {
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		width: 100%;
-		height: 34px;
-		padding: 0 16px;
-		border: 0;
-		border-radius: 0;
-		background: none;
-		color: var(--text);
-		text-align: left;
-		cursor: pointer;
-		white-space: nowrap;
-		font: inherit;
-		font-weight: 400;
-	}
-
-	.fly-item:hover {
-		background: var(--surface-hover);
-	}
-
-	.fly-item.active {
-		color: var(--accent);
-	}
-
-	.fly-item .hint {
-		margin-left: auto;
-		font-size: 11px;
-		color: var(--muted);
-	}
-
 	.emoji-grid {
 		display: grid;
 		grid-template-columns: repeat(8, 36px);
@@ -834,55 +573,6 @@
 
 	.emoji-grid button:hover {
 		background: var(--surface-hover);
-	}
-
-	.draw-selbar {
-		position: absolute;
-		z-index: 10;
-		top: 10px;
-		left: calc(26px + 50%);
-		transform: translateX(-50%);
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		padding: 3px;
-		background: var(--surface-raised);
-		border-radius: 6px;
-		box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-		pointer-events: auto;
-	}
-
-	.draw-selbar .title {
-		padding: 0 10px;
-		color: var(--muted);
-		white-space: nowrap;
-		font-size: 13px;
-	}
-
-	.draw-selbar .tool {
-		width: 34px;
-		height: 30px;
-	}
-
-	.draw-editor {
-		position: absolute;
-		z-index: 15;
-		min-width: 140px;
-		min-height: 30px;
-		padding: 4px 6px;
-		background: var(--surface-raised);
-		color: var(--text);
-		border: 1px solid var(--accent);
-		border-radius: 4px;
-		outline: none;
-		font: 14px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
-		resize: both;
-		pointer-events: auto;
-		box-sizing: border-box;
-	}
-
-	.draw-editor[hidden] {
-		display: none;
 	}
 
 	.draw-status {

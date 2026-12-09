@@ -1,17 +1,29 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import MarketFooter from '#lib/MarketFooter.svelte';
-	import Sheet from '#lib/Sheet.svelte';
-	import type { Snippet } from 'svelte';
+	import { modal } from '#lib/ui/modal.svelte.ts';
+	import SheetHeading from '#lib/ui/SheetHeading.svelte';
 
-	let { active, marketsHref, chartHref, children }: {
-		active: 'markets' | 'chart';
+	import RealmControl from '#lib/ui/RealmControl.svelte';
+	import LeagueControl from '#lib/chart/controls/LeagueControl.svelte';
+	import OverviewLeagueControl from '#lib/ui/OverviewLeagueControl.svelte';
+	import type { Realm } from '#lib/common/realm.ts';
+	import type { LeagueOption } from '#lib/chart/types.ts';
+
+	const dialogTitle = $props.id();
+
+	let { context, marketsHref, chartHref, browserEnabled, serverEnabled }: {
+		context: { realm: Realm; league: string; disabled: boolean } & (
+			| { active: 'chart'; leagues: LeagueOption[]; showPast: boolean; onrealmchange: (realm: Realm) => void; onleaguechange: (league: string) => void }
+			| { active: 'markets'; leagues: string[]; onrealmchange: (realm: Realm) => void; onleaguechange: () => void }
+		);
 		marketsHref: string;
 		chartHref: string;
-		children: Snippet;
+		browserEnabled: boolean;
+		serverEnabled: boolean;
 	} = $props();
 
 	let aboutOpen = $state(false);
+	const closeAbout = () => { aboutOpen = false; };
 </script>
 
 <header class="site-header">
@@ -21,25 +33,36 @@
 			<span>PoE Charts</span>
 		</a>
 		<nav aria-label="Primary">
-			<a href={marketsHref} aria-current={active === 'markets' ? 'page' : undefined}>Markets</a>
-			<a href={chartHref} aria-current={active === 'chart' ? 'page' : undefined}>Chart</a>
+			<a href={marketsHref} aria-current={context.active === 'markets' ? 'page' : undefined}>Markets</a>
+			<a href={chartHref} aria-current={context.active === 'chart' ? 'page' : undefined}>Chart</a>
 		</nav>
 		<div class="context">
-			{@render children()}
+			<RealmControl value={context.realm} disabled={context.disabled}
+				form={context.active === 'markets' ? 'overview-filters' : undefined} onchange={context.onrealmchange} />
+			{#if context.active === 'chart'}
+				<LeagueControl league={context.league} options={context.leagues} showPast={context.showPast}
+					disabled={context.disabled} onchange={context.onleaguechange} />
+			{:else}
+				<OverviewLeagueControl league={context.league} leagues={context.leagues}
+					disabled={context.disabled} onchange={context.onleaguechange} />
+			{/if}
 		</div>
 		<button type="button" class="about" aria-haspopup="dialog" aria-expanded={aboutOpen} onclick={() => { aboutOpen = true; }}>About</button>
 	</div>
 </header>
 
-<Sheet open={aboutOpen} title="About" onclose={() => { aboutOpen = false; }}>
-	<MarketFooter
-		browserEnabled={Boolean(page.data.browserAnalyticsEnabled)}
-		serverEnabled={Boolean(page.data.serverAnalyticsEnabled)}
-	/>
-</Sheet>
+<dialog class="sheet" use:modal={() => ({ open: aboutOpen, close: closeAbout })} aria-labelledby={dialogTitle}>
+	<SheetHeading id={dialogTitle} title="About" onclose={closeAbout} />
+	<div class="content">
+		<MarketFooter {browserEnabled} {serverEnabled} />
+	</div>
+</dialog>
 
-<style>
-	.site-header { border-bottom: 1px solid var(--border); background: var(--surface); }
+<style lang="scss">
+	@use "/src/lib/ui/sheet";
+	@include sheet.sheet;
+
+	.site-header { border-bottom: var(--panel-border); background: var(--surface); }
 	.header-inner {
 		width: min(100%, 94rem);
 		margin: 0 auto;
@@ -64,7 +87,7 @@
 	nav, .context { display: flex; align-items: center; gap: 0.35rem; }
 	nav a {
 		padding: 0.45rem 0.65rem;
-		border-radius: 0.35rem;
+		border-radius: var(--control-radius);
 		font-size: 0.875rem;
 		color: var(--muted);
 		text-decoration: none;

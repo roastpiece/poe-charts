@@ -1,3 +1,20 @@
+## General Rules
+- if any instructions are unclear or contradict each other, ask the user. NEVER assume an intetion.
+
+### Code structure
+- Create a clear hirarchy. components should only take data inputs, and callbacks only where needed.
+- Components should only have one primary function. or be a collection of other components.
+- Code that only affects a component should be in that component. DO NOT use callbacks that modify the state of the current component from the outside.
+- snippets should only exist, if code is reused within a component. NEVER pass snippets between components. If this would be needed, create a seperate component instead.
+- structure the components in a folder hirarchy.
+
+### Styling
+- Use scoped SCSS.
+- Use and extend the root layout’s existing theme variables. Use the same color variables where applicable.
+- Keep :global exclusively in the root layout.
+- Let the icon and version components own their SVG sizing and margins.
+
+
 You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:
 
 ## Available Svelte MCP Tools:

@@ -62,7 +62,7 @@
 	{/if}
 </div>
 
-<style>
+<style lang="scss">
 	.analytics {
 		display: grid;
 		justify-items: start;

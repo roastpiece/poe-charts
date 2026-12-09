@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		CandlestickSeries,
 		ColorType,
@@ -7,59 +7,48 @@
 		createChart,
 		HistogramSeries,
 		LineSeries,
-		LineStyle,
 		type IChartApi,
 		type IPaneApi,
 		type ISeriesApi,
 		type Time
 	} from 'lightweight-charts';
-	import { createHLCAreaSeries } from '@tradingview/lwc-plugin-hlc-area-series';
+	import { createTechnicalSeries, createMarketSeries, type IndicatorSeries } from '#lib/chart/indicators/indicatorSeries.ts';
+	import PairDetails from './PairDetails.svelte';
+	import DrawingDataModal from '#lib/chart/drawing/DrawingDataModal.svelte';
+	import { loadPairDrawings, savePairDrawings } from '#lib/chart/persistence.ts';
+	import type { PlotComparison, PlotPair, PlotSeries, VisibleRange } from './inputs';
 	import { DrawingManager, type OHLC } from 'lightweight-charts-drawing';
-	import DrawingToolbar from './drawing/DrawingToolbar.svelte';
-	import IndicatorLegend from './IndicatorLegend.svelte';
-	import { indicatorKey, type ChartIndicator } from './indicatorSettings';
-	import type { ChartLayout } from './persistence';
-	import { buildRangeLineData, toRawRangeCandles } from './candles';
-	import {
-		buildSourceBars,
-		calculateBollingerBandsPoints,
-		calculateIndicatorPoints
-	} from './indicators';
-	import { calculateMarketIndicator } from './marketIndicators';
-	import { createChartTimeFormatter, toUtcMillis } from './utils';
+	import DrawingToolbar from '#lib/chart/drawing/DrawingToolbar.svelte';
+	import IndicatorLegend from '#lib/chart/indicators/IndicatorLegend.svelte';
+	import { indicatorKey, type ChartIndicator } from '#lib/chart/indicatorSettings.ts';
+	import type { ChartLayout } from '#lib/chart/persistence.ts';
+	import { buildRangeLineData, toRawRangeCandles } from '#lib/chart/candles.ts';
+	import { buildSourceBars } from '#lib/chart/indicators.ts';
+	import { createChartTimeFormatter, toUtcMillis } from '#lib/chart/utils.ts';
 	import type {
 		CandlePoint,
 		ChartMode,
-		IndicatorConfig,
-		MarketIndicatorConfig,
+		MarketPairOption,
 		StockBar,
 		VolumePoint
-	} from './types';
+	} from '#lib/chart/types.ts';
 
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
 
 	let {
-		loading,
-		error,
-		toolbar,
-		identity,
-		mobile,
-		drawingToolsOpen,
-		drawingActions,
-		onclosedrawingtools,
-		onvisiblechange,
-		ondrawingchange, onpanesizeschange, onconfigureindicator, ontoggleindicator, onremoveindicator
+		loading, error, mobile, series, comparisons: comparisonData, mode, barSizeHours, timeZone, layout,
+		drawingPair, drawingToolsOpen, drawingModalMode, pairDetails, onbookmark, onreverse, onclosedrawingtools,
+		onimportdrawings, onexportdrawings, onclosedrawingdata, onvisiblechange, onpanesizeschange,
+		onconfigureindicator, ontoggleindicator, onremoveindicator
 	}: {
-		loading: boolean;
-		error: string;
-		toolbar: Snippet;
-		identity: Snippet;
-		mobile: boolean;
-		drawingToolsOpen: boolean;
-		drawingActions: Snippet;
-		onclosedrawingtools: () => void;
-		onvisiblechange?: (range: { start: number; end: number; panningRight: boolean; atRightEdge: boolean }) => void;
-		ondrawingchange?: (raw: string) => void;
+		loading: boolean; error: string; mobile: boolean;
+		series: PlotSeries | null; comparisons: PlotComparison[]; mode: ChartMode; barSizeHours: number;
+		timeZone: string; layout: ChartLayout; drawingPair: PlotPair | null;
+		drawingToolsOpen: boolean; drawingModalMode: 'import' | 'export' | null;
+		pairDetails: { selectedPair?: MarketPairOption; rate: number | null; reversed: boolean; bookmarked: boolean };
+		onbookmark: () => void; onreverse: () => void;
+		onclosedrawingtools: () => void; onimportdrawings: () => void; onexportdrawings: () => void; onclosedrawingdata: () => void;
+		onvisiblechange: (range: VisibleRange) => void;
 		onpanesizeschange: (sizes: ChartLayout['paneSizes']) => void;
 		onconfigureindicator: (indicator: ChartIndicator) => void;
 		ontoggleindicator: (indicator: ChartIndicator) => void;
@@ -74,18 +63,17 @@
 	let highSeries: ISeriesApi<'Line'> | null = null;
 	let lowSeries: ISeriesApi<'Line'> | null = null;
 	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
-	let drawingManager: DrawingManager | null = null;
-	let drawingToolbar: DrawingToolbar | undefined = $state();
+	let drawingManager = $state.raw<DrawingManager | null>(null);
+	let ready = $state(false);
+	let activeDrawingPair: PlotPair | null = null;
 	let attachedDrawingSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null = null;
 	let drawingPersistTimer = 0;
-	type IndicatorSeries = { update: () => void; remove: () => void };
 	const indicatorSeries = new Map<string, { config: ChartIndicator; series: IndicatorSeries }>();
 	const indicatorPanes = new Map<string, IPaneApi<Time>>();
 	let indicators = $state.raw<ChartIndicator[]>([]);
 	let paneBounds = $state.raw<Record<string, { top: number; height: number; width: number }>>({});
 	let paneSizes: ChartLayout['paneSizes'] = {};
 	let layoutApplied = false;
-	let pendingLayout: ChartLayout | undefined;
 	let schedulePaneMeasurement = () => {};
 
 	let latestCandles: CandlePoint[] = [];
@@ -111,8 +99,7 @@
 		if (typeof window === 'undefined') return;
 		window.clearTimeout(drawingPersistTimer);
 		drawingPersistTimer = window.setTimeout(() => {
-			const raw = drawingManager?.exportJSON();
-			if (raw != null) ondrawingchange?.(raw);
+			persistDrawings();
 		}, 200);
 	};
 
@@ -144,7 +131,6 @@
 
 		const savedJson = drawingManager?.exportJSON() ?? null;
 		const savedTool = drawingManager?.tool() ?? null;
-		drawingToolbar?.setManager(null);
 		drawingManager?.destroy();
 		drawingManager = new DrawingManager(priceChart, targetSeries, {
 			bars: drawingBars,
@@ -160,101 +146,10 @@
 		if (savedJson) drawingManager.importJSON(savedJson);
 		if (savedTool) drawingManager.setTool(savedTool);
 		drawingManager.on('change', schedulePersistDrawings);
-		drawingToolbar?.setManager(drawingManager);
 	};
 
 	const getChartHeight = (): number =>
 		priceChartContainer?.clientHeight || 420;
-
-	const createTechnicalSeries = (chart: IChartApi, config: IndicatorConfig, paneIndex: number): IndicatorSeries => {
-		const options = { visible: !config.hidden, title: '', priceLineVisible: false };
-		if (config.type === 'bollinger-bands') {
-			const middle = chart.addSeries(LineSeries, {
-				...options, color: config.color, lineWidth: 1, lineStyle: LineStyle.LargeDashed,
-				lastValueVisible: false, crosshairMarkerVisible: false
-			}, paneIndex);
-			const band = (color: string | undefined) => chart.addSeries(LineSeries, {
-				...options, color, lineWidth: 1, lineStyle: LineStyle.Dashed,
-				lastValueVisible: false, crosshairMarkerVisible: false
-			}, paneIndex);
-			const upper = band(config.upperColor);
-			const lower = band(config.lowerColor);
-			return {
-				update: () => {
-					const points = calculateBollingerBandsPoints(indicatorBars, config);
-					middle.setData(points.middle);
-					upper.setData(points.upper);
-					lower.setData(points.lower);
-				},
-				remove: () => { for (const series of [middle, upper, lower]) chart.removeSeries(series); }
-			};
-		}
-		const series = chart.addSeries(LineSeries, {
-			...options, color: config.color, lineWidth: 2, lastValueVisible: true
-		}, paneIndex);
-		return {
-			update: () => series.setData(calculateIndicatorPoints(indicatorBars, config)),
-			remove: () => chart.removeSeries(series)
-		};
-	};
-
-	const createMarketSeries = (chart: IChartApi, config: MarketIndicatorConfig, paneIndex: number): IndicatorSeries => {
-		const options = { visible: !config.hidden, title: '' };
-		if (config.type === 'stock-range') {
-			const range = (color: string, defaults: { high: string; low: string; close: string; upperFill: string; lowerFill: string }) => {
-				const custom = color !== defaults.close;
-				return createHLCAreaSeries(chart, {
-					...options,
-					priceFormat: { type: 'custom', formatter: (value: number) => Math.round(Math.expm1(value)).toLocaleString() },
-					highLineColor: custom ? color : defaults.high,
-					lowLineColor: custom ? color : defaults.low,
-					closeLineColor: color,
-					highAreaColor: custom ? `${color}2e` : defaults.upperFill,
-					lowAreaColor: custom ? `${color}1a` : defaults.lowerFill,
-					lineType: 'step'
-				}, paneIndex);
-			};
-			const base = config.currency !== 'quote' ? range(config.baseColor ?? '#e0f2fe', {
-				high: '#f3c891', low: '#5ac2f5', close: '#e0f2fe', upperFill: 'rgba(56, 189, 248, 0.18)', lowerFill: 'rgba(14, 165, 233, 0.10)'
-			}) : null;
-			const quote = config.currency !== 'base' ? range(config.quoteColor ?? '#ede9fe', {
-				high: '#a78bfa', low: '#b999ff', close: '#ede9fe', upperFill: 'rgba(167, 139, 250, 0.16)', lowerFill: 'rgba(124, 58, 237, 0.10)'
-			}) : null;
-			return {
-				update: () => {
-					const result = calculateMarketIndicator(latestStocks, config);
-					base?.setData(result.baseRange);
-					quote?.setData(result.quoteRange);
-				},
-				remove: () => {
-					if (base) chart.removeSeries(base);
-					if (quote) chart.removeSeries(quote);
-				}
-			};
-		}
-
-		const definition = config.type === 'stock-activity' || config.type === 'turnover' ? HistogramSeries : LineSeries;
-		const primary = chart.addSeries(definition, {
-			...options, color: config.color, priceLineVisible: false, lastValueVisible: true,
-			priceFormat: { type: 'custom', formatter: (value: number) => value.toFixed(3) }
-		}, paneIndex);
-		const secondary = config.type === 'stock-activity' && config.compareVolume
-			? chart.addSeries(LineSeries, {
-				...options, color: config.secondaryColor, lineWidth: 1, priceLineVisible: false, lastValueVisible: false
-			}, paneIndex)
-			: null;
-		return {
-			update: () => {
-				const result = calculateMarketIndicator(latestStocks, config);
-				primary.setData(result.primary);
-				secondary?.setData(result.secondary);
-			},
-			remove: () => {
-				chart.removeSeries(primary);
-				if (secondary) chart.removeSeries(secondary);
-			}
-		};
-	};
 
 	const isOverlay = (indicator: ChartIndicator) => 'placement' in indicator && indicator.placement === 'overlay';
 	let indicatorBars: ReturnType<typeof buildSourceBars> = [];
@@ -264,13 +159,10 @@
 		for (const { series } of indicatorSeries.values()) series.update();
 	};
 
-	export function applyIndicatorLayout(layout: ChartLayout) {
+	function applyIndicatorLayout(layout: ChartLayout) {
 		indicators = [...layout.technical, ...layout.market];
 		const chart = priceChart;
-		if (!chart) {
-			pendingLayout = layout;
-			return;
-		}
+		if (!chart) return;
 		const timeScale = chart.timeScale();
 		const visibleRange = timeScale.getVisibleLogicalRange();
 		const wasSuppressed = suppressVisibleRangeLoad;
@@ -310,8 +202,8 @@
 				}
 				if (!indicatorSeries.has(key)) {
 					const series = 'placement' in config
-						? createTechnicalSeries(chart, config, paneIndex)
-						: createMarketSeries(chart, config, paneIndex);
+						? createTechnicalSeries(chart, config, paneIndex, () => indicatorBars)
+						: createMarketSeries(chart, config, paneIndex, () => latestStocks);
 					indicatorSeries.set(key, { config, series });
 				}
 			}
@@ -382,7 +274,7 @@
 
 	const comparisons = new Map<string, PriceLines & { volume: ISeriesApi<'Histogram'> }>();
 
-	export function removeComparison(name: string, fit: boolean) {
+	function removeComparison(name: string, fit: boolean) {
 		const group = comparisons.get(name);
 		if (!group) return;
 		for (const series of Object.values(group)) priceChart?.removeSeries(series);
@@ -390,7 +282,7 @@
 		if (fit) rescaleAxes();
 	}
 
-	export function drawComparison(name: string, hue: number, candles: CandlePoint[], volumes: VolumePoint[], fit: boolean) {
+	function drawComparison(name: string, hue: number, candles: CandlePoint[], volumes: VolumePoint[], fit: boolean) {
 		if (!priceChart) return;
 		const up = `hsl(${hue}, 89%, 76%)`;
 		const down = `hsl(${hue}, 79%, 56%)`;
@@ -434,19 +326,12 @@
 		syncDrawingManagerAttachment();
 	};
 
-	export type ChartRenderOptions = {
-		fitContent: boolean;
-		preservePriceRange: boolean;
-		title?: string;
-		chartMode: ChartMode;
-		barSizeHours: number;
-	};
 
-	export function render(
+	function render(
 		candles: CandlePoint[],
 		volumes: VolumePoint[],
 		stocks: StockBar[],
-		options: ChartRenderOptions
+		options: Pick<PlotSeries, 'fitContent' | 'preservePriceRange' | 'title'> & { chartMode: ChartMode; barSizeHours: number }
 	) {
 		latestCandles = candles;
 		latestVolumes = volumes;
@@ -475,7 +360,7 @@
 		}
 	}
 
-	export function onModeChange(mode: ChartMode, barSizeHours: number) {
+	function onModeChange(mode: ChartMode, barSizeHours: number) {
 		activeChartMode = mode;
 		activeBarSizeHours = barSizeHours;
 		syncDrawingManagerAttachment();
@@ -485,7 +370,7 @@
 		}
 	}
 
-	export function applyTimeZone(timeZone: string) {
+	function applyTimeZone(timeZone: string) {
 		activeTimeZone = timeZone;
 		if (!priceChart) return;
 		priceChart.applyOptions({
@@ -495,7 +380,7 @@
 		});
 	}
 
-	export function clear() {
+	function clear() {
 		latestCandles = [];
 		latestVolumes = [];
 		latestStocks = [];
@@ -507,37 +392,107 @@
 		updateIndicatorData();
 	}
 
-	export function exportDrawingsJson(): string | null {
-		return drawingManager?.exportJSON() ?? null;
+	function persistDrawings() {
+		const raw = drawingManager?.exportJSON();
+		const pair = activeDrawingPair;
+		if (raw != null && pair) savePairDrawings(window.localStorage, pair.realm, pair.league, pair.base, pair.quote, raw);
 	}
 
-	export function importDrawingsJson(text: string) {
-		if (!drawingManager) return;
-		drawingManager.importJSON(text);
-	}
-
-	export function replaceDrawings(raw: string | null) {
+	function applyDrawingPair(pair: PlotPair | null) {
+		if (activeDrawingPair === pair || !drawingManager) return;
 		window.clearTimeout(drawingPersistTimer);
-		if (!drawingManager) return;
-		if (!raw) {
-			drawingManager.clear();
-			return;
-		}
+		persistDrawings();
+		activeDrawingPair = pair;
+		const raw = pair && loadPairDrawings(window.localStorage, pair.realm, pair.league, pair.base, pair.quote);
 		try {
-			drawingManager.importJSON(raw);
+			if (raw) drawingManager.importJSON(raw);
+			else drawingManager.clear();
 		} catch {
 			drawingManager.clear();
 		}
 	}
 
-	export function clearDrawings() {
-		replaceDrawings(null);
+	function exportText(): string {
+		const raw = drawingManager?.exportJSON() ?? '';
+		try { return JSON.stringify(JSON.parse(raw), null, 2); }
+		catch { return raw; }
 	}
+
+	function importDrawingData(text: string): string | undefined {
+		if (!drawingManager) return 'Drawing tools are unavailable.';
+		try {
+			if (!Array.isArray(JSON.parse(text))) return 'Drawing JSON must contain an array of drawings.';
+			drawingManager.importJSON(text);
+			persistDrawings();
+		} catch (error) {
+			return error instanceof Error ? error.message : 'Could not import drawings';
+		}
+	}
+
+	$effect(() => {
+		if (!ready) return;
+		const nextLayout = layout;
+		untrack(() => applyIndicatorLayout(nextLayout));
+	});
+
+	$effect(() => {
+		if (ready) applyTimeZone(timeZone);
+	});
+
+	let renderedSeries: PlotSeries | null = null;
+	$effect(() => {
+		if (!ready) return;
+		const data = series;
+		const chartMode = mode;
+		const hours = barSizeHours;
+		untrack(() => {
+			if (data && data !== renderedSeries) {
+				render(data.candles, data.volumes, data.stocks, { ...data, chartMode, barSizeHours: hours });
+			} else if (activeChartMode !== chartMode || activeBarSizeHours !== hours) {
+				onModeChange(chartMode, hours);
+			}
+			if (!data && renderedSeries) clear();
+			renderedSeries = data;
+		});
+	});
+
+	const renderedComparisons = new Map<string, PlotComparison>();
+	let comparisonMode: ChartMode | undefined;
+	let comparisonHours: number | undefined;
+	$effect(() => {
+		if (!ready) return;
+		const data = comparisonData;
+		const chartMode = mode;
+		const hours = barSizeHours;
+		untrack(() => {
+			const names = new Set(data.map(({ name }) => name));
+			for (const [name, previous] of renderedComparisons) {
+				if (names.has(name)) continue;
+				removeComparison(name, previous.fit);
+				renderedComparisons.delete(name);
+			}
+			for (const next of data) {
+				const previous = renderedComparisons.get(next.name);
+				if (previous !== next || chartMode !== comparisonMode || hours !== comparisonHours) {
+					drawComparison(next.name, next.hue, next.candles, next.volumes, next.fit);
+					renderedComparisons.set(next.name, next);
+				}
+			}
+			comparisonMode = chartMode;
+			comparisonHours = hours;
+		});
+	});
+
+	$effect(() => {
+		if (!ready) return;
+		const pair = drawingPair;
+		untrack(() => applyDrawingPair(pair));
+	});
 
 	onMount(() => {
 		if (!priceChartContainer) return;
 
-		activeTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+		activeTimeZone = timeZone;
 		const container = priceChartContainer;
 		const styles = getComputedStyle(container);
 		const themeColor = (name: string) => styles.getPropertyValue(name).trim();
@@ -558,7 +513,7 @@
 				panes: {
 					enableResize: true,
 					separatorColor: border,
-					separatorHoverColor: 'rgba(167, 143, 101, 0.35)'
+					separatorHoverColor: themeColor('--chart-separator-hover')
 				}
 			},
 			grid: {
@@ -588,7 +543,7 @@
 		});
 
 		highSeries = priceChart.addSeries(LineSeries, {
-			color: '#bd9f7a',
+			color: themeColor('--chart-range-line'),
 			lineWidth: 1,
 			lastValueVisible: false,
 			priceLineVisible: false,
@@ -596,7 +551,7 @@
 		});
 
 		lowSeries = priceChart.addSeries(LineSeries, {
-			color: '#bd9f7a',
+			color: themeColor('--chart-range-line'),
 			lineWidth: 1,
 			lastValueVisible: false,
 			priceLineVisible: false,
@@ -604,7 +559,7 @@
 		});
 
 		midpointSeries = priceChart.addSeries(LineSeries, {
-			color: '#ffdbab',
+			color: themeColor('--chart-midpoint-line'),
 			lineWidth: 2,
 			lastValueVisible: true,
 			priceLineColor: valueMarker,
@@ -678,10 +633,7 @@
 		});
 		resizeObserver.observe(container);
 		resizeObserver.observe(plotLegend);
-		if (pendingLayout) {
-			applyIndicatorLayout(pendingLayout);
-			pendingLayout = undefined;
-		}
+		ready = true;
 		schedulePaneMeasurement();
 
 		const timeScale = priceChart.timeScale();
@@ -730,13 +682,11 @@
 			window.removeEventListener('pointerup', endDrag, true);
 			container.removeEventListener('pointercancel', endDrag, true);
 			window.clearTimeout(drawingPersistTimer);
-			const raw = drawingManager?.exportJSON();
-			if (raw != null) ondrawingchange?.(raw);
+			persistDrawings();
 			timeScale.unsubscribeVisibleLogicalRangeChange(onRangeChange);
 			resizeObserver.disconnect();
 			window.cancelAnimationFrame(measurementFrame);
 			schedulePaneMeasurement = () => {};
-			drawingToolbar?.setManager(null);
 			drawingManager?.destroy();
 			drawingManager = null;
 			attachedDrawingSeries = null;
@@ -761,14 +711,14 @@
 {/snippet}
 
 <div class="chart-zone">
-	{@render toolbar()}
 	<div class="plot-area">
-		<DrawingToolbar bind:this={drawingToolbar} getChartRoot={() => priceChartContainer ?? null}
-			{mobile} open={drawingToolsOpen} actions={drawingActions} onclose={onclosedrawingtools} />
+		<DrawingToolbar manager={drawingManager} chartRoot={priceChartContainer} {mobile}
+			open={drawingToolsOpen} disabled={loading || !pairDetails.selectedPair}
+			{onimportdrawings} {onexportdrawings} onclose={onclosedrawingtools} />
 		<div class="chart-stage">
 			<div class="plot-overlay">
 				<header class="plot-legend" bind:this={plotLegend}>
-					{@render identity()}
+					<PairDetails {...pairDetails} {loading} {onbookmark} {onreverse} />
 					{#if indicators.some(isOverlay)}
 						<div class="overlay-indicators" style:max-height={paneBounds.price ? `${Math.max(25, paneBounds.price.height - 72)}px` : undefined}>
 							{#each indicators.filter(isOverlay) as indicator (indicatorKey(indicator))}
@@ -799,16 +749,21 @@
 	</div>
 </div>
 
-<style>
+{#if drawingModalMode}
+	{#key drawingModalMode}
+		<DrawingDataModal mode={drawingModalMode} exportText={drawingModalMode === 'export' ? exportText() : ''}
+			onclose={onclosedrawingdata} onimport={importDrawingData} />
+	{/key}
+{/if}
+
+<style lang="scss">
 	.chart-zone {
-		grid-area: plot;
+		flex: 1;
 		flex-direction: column;
 		min-height: 0;
 		min-width: 0;
 		display: flex;
 		overflow: hidden;
-		border: 1px solid var(--border);
-		background: var(--chart-background);
 	}
 
 	.plot-area { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
@@ -880,6 +835,6 @@
 		padding: 0.3rem 0.44rem;
 		border-radius: 0.34rem;
 		background: var(--surface-raised);
-		border: 1px solid var(--border);
+		border: var(--panel-border);
 	}
 </style>

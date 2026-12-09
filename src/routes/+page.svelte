@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
-	import { REALM_LABELS, REALMS } from '#lib/common/realm.ts';
+	import type { Realm } from '#lib/common/realm.ts';
 	import { trackPageView } from '#lib/analytics/siteViews.ts';
 	import DataAsOf from '#lib/DataAsOf.svelte';
 	import Hint from '#lib/Hint.svelte';
 	import MarketHeader from '#lib/MarketHeader.svelte';
-	import Sheet from '#lib/Sheet.svelte';
-	import Sparkline from '#lib/chart/Sparkline.svelte';
-	import SearchCombobox, { type ComboboxOption } from '#lib/chart/SearchCombobox.svelte';
+	import { modal } from '#lib/ui/modal.svelte.ts';
+	import SheetHeading from '#lib/ui/SheetHeading.svelte';
+
+	import Sparkline from '#lib/Sparkline.svelte';
+	import SearchCombobox, { type ComboboxOption } from '#lib/ui/SearchCombobox.svelte';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 	import { formatMarketChange, formatMarketNumber, formatOverviewPrice, formatVolume, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
@@ -17,9 +19,12 @@
 	import { readOverviewScroll, saveOverviewScroll } from '#lib/overviewScroll.ts';
 	import { onMount, tick } from 'svelte';
 
+	const dialogTitle = $props.id();
+
 	let { data } = $props();
 	let filtersForm: HTMLFormElement;
 	let filtersOpen = $state(false);
+	const closeFilters = () => { filtersOpen = false; };
 	let itemInput = $state('');
 	let selectedItem = $state('');
 	let draftCategory = $state('');
@@ -103,8 +108,7 @@
 		void submitFilters();
 	};
 
-	const changeRealm = (event: Event) => {
-		const realm = (event.currentTarget as HTMLSelectElement).value;
+	const changeRealm = (realm: Realm) => {
 		void goto(`/?${new URLSearchParams({ realm, sort: data.sort })}`);
 	};
 
@@ -138,25 +142,10 @@
 	<title>{data.league ? `${data.league} Markets` : 'Markets'} | PoE Charts</title>
 </svelte:head>
 
-<MarketHeader active="markets" marketsHref={page.url.pathname + page.url.search} {chartHref}>
-	<label class="realm-choice">
-		<span class="sr-only">Realm</span>
-		<select form="overview-filters" name="realm" value={data.realm} disabled={loading} onchange={changeRealm}>
-			{#each REALMS as realm (realm)}
-				<option value={realm} selected={realm === data.realm}>{REALM_LABELS[realm]}</option>
-			{/each}
-		</select>
-	</label>
-	<label class="league-choice">
-		<span class="sr-only">League</span>
-		<select form="overview-filters" name="league" value={data.league} disabled={loading} onchange={() => void submitFilters()}>
-			{#if !data.league}<option value="">No leagues</option>{/if}
-			{#each data.leagues as league (league)}
-				<option value={league} selected={league === data.league}>{league}</option>
-			{/each}
-		</select>
-	</label>
-</MarketHeader>
+<MarketHeader marketsHref={page.url.pathname + page.url.search} {chartHref}
+	browserEnabled={Boolean(page.data.browserAnalyticsEnabled)} serverEnabled={Boolean(page.data.serverAnalyticsEnabled)}
+	context={{ active: 'markets', realm: data.realm, league: data.league, leagues: data.leagues,
+		disabled: loading, onrealmchange: changeRealm, onleaguechange: () => void submitFilters() }} />
 
 {#snippet unavailable(label: string)}
 	<span title={label}><span aria-hidden="true">—</span><span class="sr-only">{label}</span></span>
@@ -198,7 +187,7 @@
 				id="overview-search"
 				clearable
 				onclear={clearItem}
-				bind:value={itemInput}
+				value={itemInput} oninput={(value) => { itemInput = value; }}
 				disabled={loading || data.items.length === 0}
 				options={itemChoices}
 				onchange={onItemChange}
@@ -214,11 +203,14 @@
 			Filters <span>{data.item ? 'Category paused' : data.category || 'All categories'} · {sortLabels[data.sort]}</span>
 		</button>
 	</form>
-	<Sheet open={filtersOpen} title="Market filters" onclose={() => { filtersOpen = false; }}>
-		<div class="sheet-fields">{@render filterFields(true)}</div>
-		{#if data.item}<p class="filter-note">Item search includes every base category. Clear the search to use the category filter.</p>{/if}
-		<button type="submit" form="overview-filters" class="apply">Apply filters</button>
-	</Sheet>
+	<dialog class="sheet" use:modal={() => ({ open: filtersOpen, close: closeFilters })} aria-labelledby={dialogTitle}>
+	<SheetHeading id={dialogTitle} title="Market filters" onclose={closeFilters} />
+	<div class="content">
+			<div class="sheet-fields">{@render filterFields(true)}</div>
+			{#if data.item}<p class="filter-note">Item search includes every base category. Clear the search to use the category filter.</p>{/if}
+			<button type="submit" form="overview-filters" class="apply">Apply filters</button>
+	</div>
+</dialog>
 
 	<div class="results-meta">
 		{#if data.item}
@@ -359,11 +351,11 @@
 	{/if}
 </main>
 
-<style>
+<style lang="scss">
+	@use "/src/lib/ui/sheet";
+	@include sheet.sheet;
+
 	.markets-page { width: min(100%, 94rem); margin: 0 auto; padding: 1.2rem var(--page-gutter) 0; }
-	.realm-choice { flex: none; }
-	.league-choice { min-width: 0; }
-	.league-choice select { width: 100%; max-width: 16rem; text-overflow: ellipsis; }
 	.page-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; }
 	h1 { margin: 0; font: 700 clamp(1.8rem, 3.2vw, 2.5rem)/1.12 var(--heading-font); }
 	form, .desktop-filters, .sheet-fields { display: flex; align-items: end; gap: 0.7rem; }

@@ -1,0 +1,29 @@
+@mixin sheet {
+	.sheet {
+		width: min(38rem, calc(100% - 2rem));
+		max-width: none;
+		max-height: min(46rem, calc(100dvh - 2rem));
+		padding: 0;
+		border: var(--panel-border);
+		background: var(--surface);
+		color: var(--text);
+		box-shadow: var(--dialog-shadow);
+	}
+
+	.sheet[open] {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.sheet::backdrop { background: var(--dialog-backdrop); }
+
+	.content { overflow: auto; min-height: 0; padding: 1rem; }
+
+	@media (max-width: 899px) {
+		.sheet {
+			width: 100%;
+			margin: auto 0 0;
+			max-height: min(80dvh, 44rem);
+		}
+	}
+}

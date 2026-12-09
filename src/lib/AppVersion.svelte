@@ -4,9 +4,9 @@
 
 <p class="version">{appVersion}</p>
 
-<style>
+<style lang="scss">
 	.version {
-		margin: 0.35rem 0 0;
+		margin: 0;
 		color: var(--muted);
 		font-size: 0.68rem;
 		font-weight: 600;

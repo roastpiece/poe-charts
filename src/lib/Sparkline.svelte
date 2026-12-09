@@ -109,7 +109,7 @@
 	{/if}
 </div>
 
-<style>
+<style lang="scss">
 	.spark-wrap {
 		display: inline-flex;
 		align-items: center;

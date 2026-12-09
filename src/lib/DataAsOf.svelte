@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Hint from '#lib/Hint.svelte';
 	import { isLeagueStale } from '#lib/chart/ranges.ts';
 
@@ -14,7 +15,7 @@
 	));
 	const stale = $derived(ts != null && isLeagueStale(ts, Math.floor(now / 1000)));
 
-	$effect(() => {
+	onMount(() => {
 		const id = setInterval(() => { now = Date.now(); }, 30_000);
 		return () => clearInterval(id);
 	});
@@ -30,7 +31,7 @@
 	<Hint label="Feed delay" text="Grinding Gear Games’ API serves data that is at least one hour old." />
 </div>
 
-<style>
+<style lang="scss">
 	.data-as-of {
 		display: flex;
 		align-items: center;

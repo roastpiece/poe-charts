@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { indicatorLabel, type ChartIndicator } from './indicatorSettings';
-	import { ICONS } from './drawing/icons';
+	import { indicatorLabel, type ChartIndicator } from '#lib/chart/indicatorSettings.ts';
+	import Icon from '#lib/ui/Icon.svelte';
 
 	let { indicator, onconfigure, ontoggle, onremove }: {
 		indicator: ChartIndicator;
@@ -13,7 +13,7 @@
 	const visibilityAction = $derived(indicator.hidden ? 'Show' : 'Hide');
 </script>
 
-<div class="legend" class:hidden={indicator.hidden} role="group" aria-label={name} tabindex="-1"
+<div class={['legend', { hidden: indicator.hidden }]} role="group" aria-label={name} tabindex="-1"
 	onpointerup={(event) => {
 		if (event.pointerType === 'touch' && event.target instanceof Element && !event.target.closest('button')) {
 			event.currentTarget.focus({ preventScroll: true });
@@ -23,18 +23,18 @@
 	<div class="actions">
 		<button type="button" class="visibility" aria-label={`${visibilityAction} ${name}`}
 			title={`${visibilityAction} ${name}`} onclick={ontoggle}>
-			<span class="icon" aria-hidden="true">{@html indicator.hidden ? ICONS.eyeOff : ICONS.eye}</span>
+			<span class="icon" aria-hidden="true"><Icon name={indicator.hidden ? 'eyeOff' : 'eye'} size={20} /></span>
 		</button>
 		<button type="button" aria-haspopup="dialog" aria-label={`Configure ${name}`} title={`Configure ${name}`} onclick={onconfigure}>
-			<span class="icon" aria-hidden="true">{@html ICONS.settings}</span>
+			<span class="icon" aria-hidden="true"><Icon name="settings" size={20} /></span>
 		</button>
 		<button type="button" aria-label={`Remove ${name}`} title={`Remove ${name}`} onclick={onremove}>
-			<span class="icon" aria-hidden="true">{@html ICONS.close}</span>
+			<span class="icon" aria-hidden="true"><Icon name="close" size={20} /></span>
 		</button>
 	</div>
 </div>
 
-<style>
+<style lang="scss">
 	.legend {
 		width: fit-content; max-width: 100%; min-width: 0; display: flex; gap: 0.15rem; align-items: center;
 		color: var(--text); border: 1px solid transparent;
@@ -59,5 +59,4 @@
 	.actions button:hover, .actions button:focus-visible {
 		background: var(--surface-hover);
 	}
-	.icon :global(svg) { display: block; width: 1.25rem; height: 1.25rem; }
 </style>

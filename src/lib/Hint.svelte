@@ -59,7 +59,7 @@
 	<span class="hint-tip" role="tooltip" style={tooltipStyle} bind:this={tooltip}>{text}</span>
 {/if}
 
-<style>
+<style lang="scss">
 	.hint {
 		display: inline-flex;
 		min-height: 0;
