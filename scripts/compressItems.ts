@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { createLogger } from '../src/lib/common/logger.ts';
+import type { Realm } from '../src/lib/common/realm.ts';
+import { classifyPoe1Item, isPoe1FossilOutcome, type Poe1FilterCategory } from './poe1FilterCategory.ts';
 import { runCommand } from './runCommand.ts';
 
 const log = createLogger('compress_items');
@@ -101,6 +103,7 @@ type BaseItem = {
 type ItemEntry = {
 	name?: string;
 	icon?: string;
+	filter_category?: Poe1FilterCategory;
 };
 
 type StaticEntry = {
@@ -132,7 +135,7 @@ const CURRENCY_PREFIX = 'Metadata/Items/Currency/';
 const isFragment = (item: BaseItem): boolean => item.item_class === 'MapFragment';
 
 type CompressOptions = {
-	keepSupportGems: boolean;
+	realm: Realm;
 	icons: Map<string, string>;
 };
 
@@ -215,10 +218,11 @@ const loadStaticIcons = async (url: string): Promise<Map<string, string>> => {
 };
 
 const isFiltered = (itemPath: string, item: BaseItem, options: CompressOptions): boolean => {
+	if (options.realm === 'pc' && isPoe1FossilOutcome(itemPath)) return true;
 	if ((item.tags ?? []).includes('non_exchange_currency')) return true;
 	if (itemPath.startsWith(CURRENCY_PREFIX)) return false;
 	if (item.item_class && WHITE_LISTED_CLASSES.has(item.item_class)) return false;
-	if (options.keepSupportGems && item.item_class === 'Support Skill Gem') {
+	if (options.realm === 'poe2' && item.item_class === 'Support Skill Gem') {
 		return item.release_state === 'unreleased';
 	}
 	if (item.release_state === 'unreleased') return true;
@@ -252,8 +256,6 @@ const compress = async (
 			continue;
 		}
 
-		const category = itemPath.split('/')[2] || '(none)';
-		categories.set(category, (categories.get(category) ?? 0) + 1);
 		keptCount += 1;
 		const entry: ItemEntry = {};
 		if (item.name) entry.name = item.name;
@@ -268,6 +270,9 @@ const compress = async (
 				fallbackCount += 1;
 			}
 		}
+		if (options.realm === 'pc') entry.filter_category = classifyPoe1Item(itemPath, item);
+		const category = entry.filter_category ?? (itemPath.split('/')[2] || '(none)');
+		categories.set(category, (categories.get(category) ?? 0) + 1);
 		kept[itemPath] = entry;
 	}
 
@@ -321,11 +326,11 @@ await runCommand(log, async () => {
 	log.info('catalog.icons_loaded', 'Loaded trade icons', { pcCount: poe1Icons.size, poe2Count: poe2Icons.size });
 
 	await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', {
-		keepSupportGems: false,
+		realm: 'pc',
 		icons: poe1Icons
 	});
 	await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', {
-		keepSupportGems: true,
+		realm: 'poe2',
 		icons: poe2Icons
 	});
 });

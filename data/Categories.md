@@ -1,0 +1,53 @@
+## POE 1
+
+- Currency
+  - currency
+  - reliquary keys
+  - eldritch currency
+  - currency shards
+  - influenced currency (Atlas Exiles)
+  - Tainted currency
+  - Astrolabes
+  - Memories
+  - Breach
+  - Allflame embers
+  - soul cores
+- Essences
+- Delve
+  - Resonators
+  - Fossils
+- Threads
+- Div Cards
+- Delirium
+  - deli orbs
+  - simulacrum
+  - simulacrum splinters
+  - refracting fog
+- Legion
+  - timelesse emblems & splinters
+  - enshrouding crystals
+- Fragments
+  - shaper fragments
+  - elder / uber elder fragemnts
+  - awakener fragments
+  - maven writ & splinters
+  - uber fragments
+  - incursion (sacrifice & royal visage)
+  - ritual fragments (splitner, vessel audience with the king)
+  - syndicate medallion
+  - sacred blossom
+  - originator (echoes)
+  - breach (hivebrain gland)
+  - mirage (black baraya)
+  - abyss (eyes)
+- Oils
+- Catalysts
+- omens
+- tattoos
+- Expedition
+  - exotic coinage, scrap metal, astragali, burial medallion
+- Harvest
+  - lifeforce, sacred lifeforce, crystallised rancour
+- Runegrafts
+
+## POE 2
