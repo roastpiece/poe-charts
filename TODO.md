@@ -1,16 +1,16 @@
 ## 1.0 MVP
 
-## Features
+### Bugfixes
+- [ ] ux: fix categories: create custom categories, so items are grouped like in game
+- [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
+
+### Features
 - [ ] expand about page. add privacy policy and other legal stuff.
 - [ ] harden deployment.
 - [ ] fix favicon on mobile. create manifest
 - [ ] Landing page?
 - [ ] retry update, when no new data was available
 - [ ] add "AI" chat
-
-### Bugfixes
-- [ ] ux: fix categories: create custom categories, so items are grouped like in game
-- [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
 
 ### Minor annoyances
 - [ ] filter on mobile should appply on close. add cancel instead of apply
