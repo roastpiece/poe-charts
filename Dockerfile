@@ -35,6 +35,7 @@ COPY scripts/downloadBatch.ts ./scripts/downloadBatch.ts
 COPY scripts/refreshDatabase.ts ./scripts/refreshDatabase.ts
 COPY scripts/migrateDb.ts ./scripts/migrateDb.ts
 COPY scripts/runCommand.ts ./scripts/runCommand.ts
+COPY scripts/backfillFilterCategories.ts ./scripts/backfillFilterCategories.ts
 COPY scripts/migrations ./scripts/migrations
 COPY src/lib/common ./src/lib/common
 COPY src/lib/items.ts ./src/lib/items.ts
