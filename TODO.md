@@ -6,10 +6,11 @@
 
 ### Features
 - [ ] expand about page. add privacy policy and other legal stuff.
-- [ ] harden deployment.
+- [x] harden deployment.
 - [ ] fix favicon on mobile. create manifest
+- [ ] SEO
 - [ ] Landing page?
-- [ ] retry update, when no new data was available
+- [ ] fetch script: retry update, when no new data was available after the hour
 - [ ] add "AI" chat
 
 ### Minor annoyances
@@ -26,8 +27,7 @@
   - [x] show indicator name title in pane, same as the legend for overview indicators
   - [x] extend settings: colour(s), custom settings
   - [x] auto choose default location: pane/overlay based on indicator type
-- [ ] hovering the pair title should not move the chart. currently it rescales the price axis
-- [ ] make volume an indicator, that is shown by default
+- [x] hovering the pair title should not move the chart. currently it rescales the price axis
 - [ ] chart -> markets side view:
   - should fetch exchange rate for saved pairs
   - add filters for category
@@ -57,3 +57,4 @@
 - [ ] show other exchange rates for pair (eg chaos rate when divine is quote)
 - [ ] research, overlay indicators with different price axis scale
 - [ ] Be able to move indicators to other panes (multiple indicators per pane)
+- [ ] make volume an indicator, that is shown by default
