@@ -34,6 +34,9 @@
   - add paging
   - improve ui
     - consistent height, handle long names better
+    
+### Verifications
+- [ ] Test league start behaviour, when not enough data points are available
 
 
 ## Next
