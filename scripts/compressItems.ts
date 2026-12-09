@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createLogger } from '../src/lib/common/logger.ts';
 import type { Realm } from '../src/lib/common/realm.ts';
 import { classifyPoe1Item, isPoe1FossilOutcome, type Poe1FilterCategory } from './poe1FilterCategory.ts';
+import { classifyPoe2Item, isPoe2CatalogArtifact, type Poe2FilterCategory } from './poe2FilterCategory.ts';
 import { runCommand } from './runCommand.ts';
 
 const log = createLogger('compress_items');
@@ -103,7 +104,7 @@ type BaseItem = {
 type ItemEntry = {
 	name?: string;
 	icon?: string;
-	filter_category?: Poe1FilterCategory;
+	filter_category?: Poe1FilterCategory | Poe2FilterCategory;
 };
 
 type StaticEntry = {
@@ -219,6 +220,7 @@ const loadStaticIcons = async (url: string): Promise<Map<string, string>> => {
 
 const isFiltered = (itemPath: string, item: BaseItem, options: CompressOptions): boolean => {
 	if (options.realm === 'pc' && isPoe1FossilOutcome(itemPath)) return true;
+	if (options.realm === 'poe2' && isPoe2CatalogArtifact(itemPath, item)) return true;
 	if ((item.tags ?? []).includes('non_exchange_currency')) return true;
 	if (itemPath.startsWith(CURRENCY_PREFIX)) return false;
 	if (item.item_class && WHITE_LISTED_CLASSES.has(item.item_class)) return false;
@@ -270,8 +272,10 @@ const compress = async (
 				fallbackCount += 1;
 			}
 		}
-		if (options.realm === 'pc') entry.filter_category = classifyPoe1Item(itemPath, item);
-		const category = entry.filter_category ?? (itemPath.split('/')[2] || '(none)');
+		const category = options.realm === 'pc'
+			? classifyPoe1Item(itemPath, item)
+			: classifyPoe2Item(itemPath, item);
+		entry.filter_category = category;
 		categories.set(category, (categories.get(category) ?? 0) + 1);
 		kept[itemPath] = entry;
 	}

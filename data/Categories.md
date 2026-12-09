@@ -51,3 +51,22 @@
 - Runegrafts
 
 ## POE 2
+
+- Currency
+- Essences
+- Delirium
+- Breach
+- Abyss
+- Atziri's Temple
+- Fragments
+- Runes
+- Ritual
+- Soul Cores
+- Idols
+- Uncut Gems
+- Expedition
+- Gems
+- Catalysts
+- Omens
+- Verisium
+- Other
