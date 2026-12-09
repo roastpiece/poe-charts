@@ -7,7 +7,7 @@
 ### Features
 - [ ] expand about page. add privacy policy and other legal stuff.
 - [x] harden deployment.
-- [ ] fix favicon on mobile. create manifest
+- [x] fix favicon on mobile. create manifest
 - [ ] SEO
 - [ ] Landing page?
 - [ ] fetch script: retry update, when no new data was available after the hour
