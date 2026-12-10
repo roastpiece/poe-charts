@@ -59,7 +59,7 @@
 
 ### Chart
 
-- [ ] show other exchange rates for pair (eg chaos rate when divine is quote)
+- [x] show other exchange rates for pair (eg chaos rate when divine is quote)
 - [ ] research, overlay indicators with different price axis scale
 - [ ] Be able to move indicators to other panes (multiple indicators per pane)
 - [ ] make volume an indicator, that is shown by default
