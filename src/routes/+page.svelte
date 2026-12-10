@@ -24,10 +24,8 @@
 	let filtersForm: HTMLFormElement;
 	const attachFiltersForm = (form: HTMLFormElement) => { filtersForm = form; };
 	let filtersOpen = $state(false);
-	const closeFilters = () => { filtersOpen = false; };
 	let refreshFailed = $state(false);
 	let refreshing = $state(false);
-	let showTrends = $state(false);
 	let returnAnchor = $state.raw<OverviewReturnAnchor>();
 
 	const sortLabels = { divine: 'Value traded', base: 'Base traded', quote: 'Quote traded' } as const;
@@ -66,17 +64,22 @@
 		}
 	};
 
-	onMount(() => {
-		const viewport = matchMedia('(min-width: 800px)');
-		const updateTrends = () => { showTrends = viewport.matches; };
-		updateTrends();
-		viewport.addEventListener('change', updateTrends);
-		const stopRefresh = startHourlyRefresh(() => { void refreshOverview(); });
-		return () => {
-			viewport.removeEventListener('change', updateTrends);
-			stopRefresh();
-		};
-	});
+	onMount(() => startHourlyRefresh(() => { void refreshOverview(); }));
+
+	const commitFilters = async () => {
+		if (!filtersOpen) return;
+		const unchanged = draftCategory === data.category && draftSort === data.sort;
+		filtersOpen = false;
+		if (unchanged) return;
+		await tick();
+		filtersForm.requestSubmit();
+	};
+
+	const discardFilters = () => {
+		draftCategory = data.category;
+		draftSort = data.sort;
+		filtersOpen = false;
+	};
 
 	const submitFilters = async () => {
 		await tick();
@@ -222,12 +225,14 @@
 			Filters <span>{data.item ? 'Category paused' : data.category || 'All categories'} · {sortLabels[data.sort]}</span>
 		</button>
 	</form>
-	<dialog class="sheet" use:modal={() => ({ open: filtersOpen, close: closeFilters })} aria-labelledby={dialogTitle}>
-	<SheetHeading id={dialogTitle} title="Market filters" onclose={closeFilters} />
+	<dialog class="sheet" use:modal={() => ({ open: filtersOpen, close: () => { void commitFilters(); } })}
+		aria-labelledby={dialogTitle}
+		onclick={(event) => { if (event.target === event.currentTarget) void commitFilters(); }}>
+	<SheetHeading id={dialogTitle} title="Market filters" onclose={() => { void commitFilters(); }} />
 	<div class="content">
 			<div class="sheet-fields">{@render filterFields(true)}</div>
 			{#if data.item}<p class="filter-note">Item search includes every base category. Clear the search to use the category filter.</p>{/if}
-			<button type="submit" form="overview-filters" class="apply">Apply filters</button>
+			<button type="button" class="cancel" onclick={discardFilters}>Cancel</button>
 	</div>
 </dialog>
 
@@ -278,7 +283,7 @@
 						{@const restoreFileKey = returnAnchor?.baseItem === pair.baseItem && returnAnchor.revision === data.snapshotRevision
 							? returnAnchor.fileKey : undefined}
 						{#key restoreFileKey}
-							<OverviewPairGroup {pair} {data} {showTrends} striped={index % 2 === 1} {restoreFileKey}
+							<OverviewPairGroup {pair} {data} striped={index % 2 === 1} {restoreFileKey}
 								onrestored={restoreMarketRow} onrefresh={() => void refreshOverview()} />
 						{/key}
 					{/each}
@@ -328,7 +333,7 @@
 	.item-filter { width: min(24rem, 48vw); }
 	.filters-button { display: none; }
 	.sheet-fields > label { flex: 1; }
-	.apply { margin-top: 0.8rem; }
+	.cancel { width: 100%; margin-top: 0.8rem; }
 	.filter-note, .results-meta { color: var(--muted); font-size: 0.8rem; }
 	.results-meta { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.75rem; }
 	.results { margin-top: 0.55rem; }

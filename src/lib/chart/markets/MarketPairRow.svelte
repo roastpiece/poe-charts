@@ -5,8 +5,9 @@
 	import type { MarketPairOption } from '#lib/chart/types.ts';
 	import type { OverviewPairRow } from '#lib/overviewPage.ts';
 
-	let { pair, row, rate, selected, onclick }: {
-		pair: MarketPairOption; row?: OverviewPairRow; rate?: SidebarPairRate; selected: boolean; onclick: () => void;
+	let { pair, row, rate, selected, grouped = false, onclick }: {
+		pair: MarketPairOption; row?: OverviewPairRow; rate?: SidebarPairRate; selected: boolean;
+		grouped?: boolean; onclick: () => void;
 	} = $props();
 
 	const swapped = $derived(rate ? rate.baseItem === pair.quote.path
@@ -20,7 +21,7 @@
 	const price = $derived(row ? row.points.findLast((point) => point.value != null)?.value : rate?.rate);
 </script>
 
-<button class="pair-row" type="button" aria-current={selected ? 'true' : undefined} title={label} {onclick}>
+<button class={['pair-row', { grouped }]} type="button" aria-current={selected ? 'true' : undefined} title={label} {onclick}>
 	<span class="base-icon">{#if baseIcon}<img src={baseIcon} alt="" width="24" height="24" />{/if}</span>
 	<span class="pair-info">
 		<span class="pair-label">{label}</span>
@@ -50,6 +51,7 @@
 		padding: 0.25rem 0.35rem;
 	}
 	.pair-row[aria-current] { background: var(--accent-surface); border-color: var(--border); }
+	.pair-row.grouped { padding-inline-start: 0.7rem; background: transparent; }
 	.base-icon { display: grid; place-items: center; }
 	img { display: block; flex: none; object-fit: contain; }
 	.pair-info { min-width: 0; }

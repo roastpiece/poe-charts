@@ -4,10 +4,9 @@
 	import { onMount, tick } from 'svelte';
 	import PairRow from './OverviewPairRow.svelte';
 
-	let { pair, data, showTrends, striped, restoreFileKey, onrestored, onrefresh }: {
+	let { pair, data, striped, restoreFileKey, onrestored, onrefresh }: {
 		pair: OverviewPairRow;
 		data: Pick<OverviewPageData, 'realm' | 'league' | 'category' | 'item' | 'sort' | 'snapshotRevision' | 'divineIcon'>;
-		showTrends: boolean;
 		striped: boolean;
 		restoreFileKey?: string;
 		onrestored: (baseItem: string, fileKey: string) => void;
@@ -62,7 +61,7 @@
 
 <!-- svelte-ignore a11y_no_redundant_roles (mobile CSS changes the native table display) -->
 <tbody role="rowgroup" data-overview-group={pair.baseItem}>
-	<PairRow {pair} {showTrends} {striped} divineIcon={data.divineIcon}
+	<PairRow {pair} {striped} divineIcon={data.divineIcon}
 		disclosure={pair.hasAlternates ? { expanded, controls, ontoggle: toggle } : undefined} />
 </tbody>
 {#if pair.hasAlternates}
@@ -71,7 +70,7 @@
 		{#if expanded}
 			{#if rows?.length}
 				{#each rows as row (row.fileKey)}
-					<PairRow pair={row} {showTrends} {striped} divineIcon={data.divineIcon} alternate />
+					<PairRow pair={row} {striped} divineIcon={data.divineIcon} alternate />
 				{/each}
 			{:else}
 				<tr>

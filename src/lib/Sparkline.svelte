@@ -29,6 +29,7 @@
 		if (!element || points.length < 2) return;
 
 		const chart = createChart(element, {
+			autoSize: true,
 			width: element.clientWidth || 104,
 			height: element.clientHeight || 28,
 			layout: {
@@ -123,5 +124,11 @@
 		height: 1.75rem;
 		pointer-events: none;
 		vertical-align: middle;
+	}
+
+	@media (max-width: 799px) {
+		.spark-wrap { width: 100%; height: 100%; align-items: stretch; }
+		.spark { flex: 1; width: auto; min-width: 0; height: auto; min-height: 2.4rem; overflow: hidden; }
+		.spark canvas, .spark table { min-width: 0; max-width: 100%; }
 	}
 </style>

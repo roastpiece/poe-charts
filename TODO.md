@@ -15,9 +15,9 @@
 - [ ] add "AI" chat
 
 ### Minor annoyances
-- [ ] filter on mobile should appply on close. close by tapping outside the bottom panel. add cancel instead of apply.
+- [x] filter on mobile should appply on close. close by tapping outside the bottom panel. add cancel instead of apply.
 - [ ] scroll behavoiour on mobile on chart page.
-- [ ] show sparklines on mobile
+- [x] show sparklines on mobile
 - [x] persist pane layout & indicators across chart pairs.
   - [x] only drawings stay chart specific
   - [x] hide indicator name on price scale
@@ -36,7 +36,7 @@
   - add paging
   - improve ui
     - consistent height, handle long names better
-- [ ] better visually seperate grouped rows (overview and chart market sidebar)
+- [x] better visually seperate grouped rows (overview and chart market sidebar)
     
 ### Verifications
 - [ ] Test league start behaviour, when not enough data points are available
@@ -63,3 +63,4 @@
 - [ ] research, overlay indicators with different price axis scale
 - [ ] Be able to move indicators to other panes (multiple indicators per pane)
 - [ ] make volume an indicator, that is shown by default
+- [ ] add "save current" button (as an icon) to the chart sidebar favorites

@@ -4,16 +4,22 @@
 	import type { OverviewPairDetails } from '#lib/overviewPage.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 
-	let { pair, divineIcon, showTrends, striped, alternate = false, disclosure }: {
+	let { pair, divineIcon, striped, alternate = false, disclosure }: {
 		pair: OverviewPairDetails;
 		divineIcon: string | null;
-		showTrends: boolean;
 		striped: boolean;
 		alternate?: boolean;
 		disclosure?: { expanded: boolean; controls: string; ontoggle: () => void };
 	} = $props();
 
 	const price = $derived(pair.points.findLast((point) => point.value != null)?.value);
+
+	const toggleFromRow = (event: MouseEvent) => {
+		if (!disclosure) return;
+		const target = event.target;
+		if (!(target instanceof Element) || target.closest('a, button, summary, details')) return;
+		disclosure.ontoggle();
+	};
 </script>
 
 {#snippet unavailable(label: string)}
@@ -21,8 +27,10 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_redundant_roles (mobile rows use CSS grid) -->
-<tr role="row" class={{ striped, alternate }} data-overview-file={pair.fileKey}
-	data-overview-alternate={alternate ? '' : undefined}>
+<tr role="row" class={{ striped, alternate, 'group-head': disclosure?.expanded, 'group-child': alternate }}
+	data-overview-file={pair.fileKey}
+	data-overview-alternate={alternate ? '' : undefined}
+	onclick={toggleFromRow}>
 	<td class="pair" role="cell">
 		<div class="pair-content">
 			{#if disclosure}
@@ -62,8 +70,8 @@
 			{@render unavailable('24-hour change unavailable')}
 		{/if}
 	</td>
-	<td class="trend" role="cell">
-		{#if showTrends && pair.changePercent != null}
+	<td class={['trend', { 'has-spark': pair.changePercent != null }]} role="cell">
+		{#if pair.changePercent != null}
 			{#key JSON.stringify(pair.points)}
 				<Sparkline points={pair.points} change={pair.changePercent} />
 			{/key}
@@ -72,7 +80,7 @@
 		{/if}
 	</td>
 	<td class="base" role="cell">
-		<span class="mobile-label">Base traded</span>
+		<span class="mobile-label">Base volume</span>
 		<strong>{formatMarketNumber(pair.baseVolume)}</strong>
 		{#if pair.baseIcon}
 			<img class="unit-icon" src={pair.baseIcon} alt={rateUnit(pair.baseLabel, pair.baseVolume)} title={pair.baseLabel} width="19" height="19" />
@@ -81,7 +89,7 @@
 		{/if}
 	</td>
 	<td class="value" role="cell">
-		<span class="mobile-label">Value traded</span>
+		<span class="mobile-label">Value volume</span>
 		{#if pair.divineVolume != null}
 			<strong>{formatVolume(pair.divineVolume)}</strong>
 			{#if divineIcon}
@@ -153,7 +161,15 @@
 		gap: 0.2rem;
 	}
 	.pair-content a { grid-column: 2; }
-	.alternate .pair-content { padding-inline-start: 0.75rem; }
+	.alternate .pair-content { padding-inline-start: 1.15rem; }
+	tr.group-head td:first-child,
+	tr.group-child td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+	tr.group-head td { border-bottom-color: transparent; }
+	tr.group-child td,
+	tr.striped.group-child td { background: color-mix(in srgb, var(--accent), var(--surface) 91%); }
+	tr.group-child:hover td,
+	tr.group-child:focus-within td { background: color-mix(in srgb, var(--accent), var(--surface-hover) 88%); }
+	tr.group-child:last-child td { border-bottom: 2px solid var(--border); }
 	.pair-content .toggle {
 		display: grid;
 		place-items: center;
@@ -169,19 +185,36 @@
 	.pair-content .toggle:hover { background: var(--surface-raised); }
 
 	@media (max-width: 799px) {
-		tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.3rem 0.6rem; background: var(--surface); padding: 0.62rem 0.7rem; border-bottom: 1px solid var(--border); }
+		tr { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content max-content; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
+		tr:has(.toggle) { grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content auto; cursor: pointer; }
 		tr.striped { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
 		tr td, tr.striped td, tr:hover td, tr:focus-within td { border: 0; padding: 0; background: transparent; }
-		.pair { grid-column: 1 / -1; }
-		.pair a { margin-right: 1.6rem; }
-		.base, .value { text-align: left; }
-		.price { grid-column: 1 / -1; grid-row: 2; margin-right: 5rem; }
-		.change { grid-column: 2; grid-row: 2; justify-self: end; }
-		.trend { display: none; }
-		.base, .value { grid-row: 3; }
-		.value { position: static; }
-		.mobile-label { display: block; color: var(--muted); font-size: 0.72rem; }
-		.quote-details { top: 0.6rem; right: 0.65rem; transform: none; }
-		.quote-details summary { padding: 0.35rem; }
+		.pair { grid-column: 1 / 4; grid-row: 1; min-width: 0; }
+		.pair-content { display: flex; align-items: center; gap: 0.35rem; }
+		tr:has(.toggle) td.pair, tr:has(.toggle) .pair-content { display: contents; }
+		.pair a, tr:has(.toggle) .pair-content a { grid-column: 1 / 3; grid-row: 1; min-width: 0; min-height: 0; }
+		.pair a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.alternate .pair-content { padding-inline-start: 0; }
+		.pair-content .toggle { grid-column: 4; grid-row: 1; justify-self: end; align-self: center; }
+		.price { grid-column: 3 / 5; grid-row: 1; min-width: 0; margin-right: 0; }
+		.price-quote { grid-template-columns: auto 19px minmax(0, 1fr); }
+		.quote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.change { grid-column: 4; grid-row: 2 / span 2; justify-self: start; align-self: center; white-space: nowrap; }
+		.base, td.value { grid-column: 1; text-align: left; justify-self: stretch; align-self: start; }
+		.base { grid-row: 2; }
+		td.value { grid-row: 3; position: static; padding-right: 0; }
+		td.trend { grid-column: 2 / 4; grid-row: 2 / span 2; justify-self: stretch; align-self: stretch; width: auto; height: auto; min-width: 0; min-height: 2.6rem; margin: 0; overflow: hidden; }
+		.trend:not(.has-spark) { display: none; }
+		tr.group-head { border-bottom-color: transparent; border-left: 3px solid var(--accent); }
+		tr.group-child { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent), var(--surface) 91%); }
+		tr.group-head td,
+		tr.group-child td,
+		tr.striped.group-child td,
+		tr.group-child:hover td,
+		tr.group-child:focus-within td,
+		tr.group-child:last-child td { background: transparent; border: 0; box-shadow: none; }
+		tr.group-child:last-child { border-bottom: 2px solid var(--border); }
+		.mobile-label { display: block; color: var(--muted); font-size: 0.68rem; line-height: 1.15; }
+		.quote-details { display: none; }
 	}
 </style>

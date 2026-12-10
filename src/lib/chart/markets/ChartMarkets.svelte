@@ -158,9 +158,9 @@
 			{:else if !relatedRequest.data}
 				<p class="status" role="status">Loading related pairs…</p>
 			{:else if related.length}
-				<ul>
+				<ul class="pair-group">
 					{#each related as { pair, rate } (pair.value)}
-						<li><MarketPairRow {pair} {rate} selected={false} onclick={() => onselect(pair)} /></li>
+						<li><MarketPairRow {pair} {rate} grouped selected={false} onclick={() => onselect(pair)} /></li>
 					{/each}
 				</ul>
 			{:else}
@@ -243,6 +243,12 @@
 	section + section { border-top: var(--panel-border); }
 	h3 { font-size: 0.86rem; font-weight: 650; margin: 0 0 0.4rem; padding-inline: 0.35rem; }
 	ul { list-style: none; margin: 0; padding: 0; }
+	.pair-group {
+		margin-inline: 0.35rem;
+		border-inline-start: 3px solid var(--accent);
+		border-radius: 0 0.35rem 0.35rem 0;
+		background: color-mix(in srgb, var(--accent), var(--surface) 92%);
+	}
 	.status { margin: 0.3rem 0; padding-inline: 0.35rem; color: var(--muted); font-size: 0.78rem; }
 	.filters { display: grid; gap: 0.3rem; padding: 0 0.35rem 0.45rem; font-size: 0.8rem; }
 	select { min-width: 0; width: 100%; border: 1px solid var(--control-border); }
