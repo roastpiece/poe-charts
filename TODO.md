@@ -15,7 +15,7 @@
 - [ ] add "AI" chat
 
 ### Minor annoyances
-- [ ] filter on mobile should appply on close. add cancel instead of apply
+- [ ] filter on mobile should appply on close. close by tapping outside the bottom panel. add cancel instead of apply.
 - [ ] scroll behavoiour on mobile on chart page.
 - [ ] show sparklines on mobile
 - [x] persist pane layout & indicators across chart pairs.
