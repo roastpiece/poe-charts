@@ -210,8 +210,8 @@
 		td.value { grid-row: 3; position: static; padding-right: 0; }
 		td.trend { grid-column: 2 / 4; grid-row: 2 / span 2; justify-self: stretch; align-self: stretch; width: auto; height: auto; min-width: 0; min-height: 2.6rem; margin: 0; overflow: hidden; }
 		.trend:not(.has-spark) { display: none; }
-		tr.group-head { border-bottom-color: transparent; border-left: 3px solid var(--accent); }
-		tr.group-child { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent), var(--surface) 91%); }
+		tr.group-head { box-shadow: inset 3px 0 0 var(--accent); }
+		tr.group-child { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent), var(--surface) 91%); }
 		tr.group-head td,
 		tr.group-child td,
 		tr.striped.group-child td,
