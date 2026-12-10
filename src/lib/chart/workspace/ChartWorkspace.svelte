@@ -116,7 +116,7 @@
 
 {#snippet actions()}
 	<div class="chart-actions">
-		<ChartAction compact label="Markets" id="chart-markets-toggle" expanded={marketsOpen} dialog={mobile}
+		<ChartAction compact label="Pairs" id="chart-markets-toggle" expanded={marketsOpen} dialog={mobile}
 			controls={mobile ? undefined : 'chart-markets'} onclick={() => setMarketsOpen(!marketsOpen)} />
 		<ChartAction compact dialog label="Find pair" disabled={!data.marketPairs.length} onclick={() => { sheet = 'pair'; }} />
 		<ChartAction compact dialog label="Indicators" disabled={!data.selectedPair || data.loading} onclick={() => { sheet = 'indicators'; }} />

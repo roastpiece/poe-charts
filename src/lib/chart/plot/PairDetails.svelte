@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PairBookmark from './PairBookmark.svelte';
 	import ReverseRate from './ReverseRate.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import { formatMarketNumber, rateUnit } from '#lib/marketFormat.ts';
 	import type { MarketPairOption } from '#lib/chart/types.ts';
 	let { selectedPair, rate, reversed, bookmarked, loading, onbookmark, onreverse }: {
@@ -33,13 +34,14 @@
 		<div class="pair-title-row">
 			<h1 id="active-pair-title">
 				<button type="button" class="pair-title" bind:this={titleButton}
-					aria-expanded={titleExpanded} aria-controls="active-pair-details"
+					aria-expanded={titleExpanded} aria-controls="active-pair-details" title="Exchange rate details"
 					onclick={() => { titlePinned = !titlePinned; }}
 					onkeydown={(event) => {
 						if (event.key === 'Escape') { titlePinned = false; titleHovered = false; }
 					}}>
 					{#if baseIcon}<img src={baseIcon} alt="" width="20" height="20" />{/if}
-					{pairTitle}
+					<span>{pairTitle}</span>
+					<span class="disclosure"><Icon name={titleExpanded ? 'chevron-down' : 'chevron-right'} size={16} /></span>
 				</button>
 			</h1>
 			{#if selectedPair}
@@ -58,13 +60,13 @@
 	h1 { margin: 0; }
 	.pair-title-row { display: flex; align-items: center; gap: 0.35rem; }
 	.pair-title-row h1 { min-width: 0; }
-	.pair-card { display: flex; flex-direction: row; gap: 0.35rem; min-width: max-content; border: 1px solid transparent; padding: 0.25rem 0.3rem; pointer-events: auto; }
+	.pair-card { display: flex; flex-wrap: wrap; gap: 0.35rem; max-width: 100%; border: 1px solid transparent; padding: 0.25rem 0.3rem; pointer-events: auto; }
 	.pair-card.expanded { border-color: var(--control-border); border-radius: var(--panel-radius); background: var(--chart-background); }
 	.pair-title {
 		display: flex;
 		gap: 0.35rem;
 		align-items: center;
-		min-height: 0;
+		min-height: 1.65rem;
 		border: 0;
 		padding: 0;
 		font: 500 1rem/1.2 var(--heading-font);
@@ -73,7 +75,9 @@
 		overflow-wrap: anywhere;
 	}
 	.pair-title:hover:not(:disabled) { background: transparent; }
+	.pair-title:focus-visible { outline: 2px solid var(--accent); }
 	.pair-title img { flex: none; object-fit: contain; }
+	.disclosure { flex: none; color: var(--accent); }
 	.rate-row { display: flex; align-items: center; gap: 0.4rem; }
 	.rate-row[hidden] { display: none; }
 	.rate-row p { margin: 0; font-size: 0.85rem; font-weight: 650; font-variant-numeric: tabular-nums; }

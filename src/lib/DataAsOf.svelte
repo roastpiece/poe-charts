@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import Hint from '#lib/Hint.svelte';
 	import { isLeagueStale } from '#lib/chart/ranges.ts';
 
 	let { ts = null }: { ts?: number | null } = $props();
@@ -28,7 +27,7 @@
 	{:else}
 		<span>No data timestamp</span>
 	{/if}
-	<Hint label="Feed delay" text="Grinding Gear Games’ API serves data that is at least one hour old." />
+	<span>GGG feed is at least 1 hour delayed.</span>
 </div>
 
 <style lang="scss">

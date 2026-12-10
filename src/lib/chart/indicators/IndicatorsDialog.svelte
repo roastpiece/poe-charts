@@ -11,6 +11,8 @@
 	import type { IndicatorConfig, IndicatorType, MarketIndicatorConfig, MarketIndicatorType } from '#lib/chart/types.ts';
 
 	const dialogTitle = $props.id();
+	const stockRangeDescription = `${dialogTitle}-stock-range`;
+	const stockActivityDescription = `${dialogTitle}-stock-activity`;
 	let { open, indicatorConfigs, marketIndicatorConfigs, onclose, onaddindicator, onaddmarketindicator,
 		onconfigureindicator, ontoggleindicator, onremoveindicator }: {
 		open: boolean; indicatorConfigs: IndicatorConfig[]; marketIndicatorConfigs: MarketIndicatorConfig[];
@@ -20,8 +22,6 @@
 	} = $props();
 	let pendingIndicatorType = $state<IndicatorType>('simple-moving-average');
 	const MARKET_DATA_HINT =
-		'Stock Range: lowest to highest available stock observed during each completed hour; a wider band means more inventory movement, not a live order book.\n\n' +
-		'Stock Activity: that range relative to the hour’s midpoint; higher values mean stock changed more within the hour.\n\n' +
 		'Depth Index: log-scaled combined stock. Compare this pair with its own history, not with other pairs.\n\n' +
 		'Turnover: traded volume relative to available stock; higher values mean inventory changed hands faster.\n\n' +
 		'Stock Imbalance: price-normalized difference between the two currencies’ stock. It is experimental, not a directional signal.\n\n' +
@@ -48,8 +48,16 @@
 				/>
 			</div>
 			<div class="market-quick-actions">
-				<IndicatorToggle active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-range')} onclick={() => toggleQuickMarketIndicator('stock-range')} label="Stock Range" />
-				<IndicatorToggle active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-activity')} onclick={() => toggleQuickMarketIndicator('stock-activity')} label="Stock Activity" />
+				<div class="market-quick-action">
+					<IndicatorToggle label="Stock Range" describedBy={stockRangeDescription}
+						active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-range')} onclick={() => toggleQuickMarketIndicator('stock-range')} />
+					<p id={stockRangeDescription}>Lowest and highest available stock recorded each hour.</p>
+				</div>
+				<div class="market-quick-action">
+					<IndicatorToggle label="Stock Activity" describedBy={stockActivityDescription}
+						active={marketIndicatorConfigs.some((entry) => entry.type === 'stock-activity')} onclick={() => toggleQuickMarketIndicator('stock-activity')} />
+					<p id={stockActivityDescription}>How much stock changed within the hour relative to its midpoint.</p>
+				</div>
 			</div>
 			<div class="market-add-actions">
 				<ChartAction onclick={() => onaddmarketindicator('depth-index')} label="+ Depth" />
@@ -99,6 +107,9 @@
 	.indicator-toolbar .indicator-toolbar-main, .indicator-chip-row { display: grid; gap: 0.42rem; min-width: 0; }
 	.indicator-chip-row { gap: 0.2rem; }
 	.indicator-toolbar-main { background: var(--surface-raised); border: var(--panel-border); padding: 0.5rem; border-radius: var(--panel-radius); }
-	.toolbar-label-row, .toolbar-fields, .market-quick-actions, .market-add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+	.toolbar-label-row, .toolbar-fields, .market-add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+	.market-quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: 0.5rem; }
+	.market-quick-action { display: grid; justify-items: start; align-content: start; gap: 0.25rem; }
+	.market-quick-action p { margin: 0; color: var(--muted); font-size: 0.8rem; }
 	.toolbar-label { margin: 0; font-size: 0.83rem; color: var(--muted); }
 </style>

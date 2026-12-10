@@ -184,6 +184,17 @@
 		<h1>Markets</h1>
 		<DataAsOf ts={data.latestTs} />
 	</div>
+	<div class="market-intro">
+			<p>Check the Path of Exile currency exchange rates and 24-hour trading activity. Select an item name to see its price history.</p>
+		<details>
+			<summary>How to use</summary>
+			<ol>
+				<li>Choose PoE1 PC or PoE2 and your league. Search for an item or browse by category.</li>
+				<li>Change the chart range to see how the price moved. Use the chevron beside an item to see its other quotes.</li>
+				<li>Star a pair to find it again under <strong>Pairs</strong>. Copy the chart URL to share the pair and any selected league comparisons.</li>
+			</ol>
+		</details>
+	</div>
 
 	<form id="overview-filters" method="GET" {@attach attachFiltersForm} onsubmit={() => { filtersOpen = false; }}>
 		<input type="hidden" name="item" value={selectedItem} />
@@ -220,17 +231,15 @@
 	</div>
 </dialog>
 
-	<div class="results-meta">
-		{#if data.item}
-			<span>Showing pairs with <strong>{selectedItemLabel}</strong> · All base categories</span>
-		{:else}
-			<span>Trading activity over the last 24 hours</span>
-		{/if}
-		{#if data.item}
-			<Hint label="Base category paused" text="Clear item search to use the base category filter." />
-		{/if}
-		{#if loading}<span class="loading" role="status">Loading markets…</span>{/if}
-	</div>
+	{#if data.item || loading}
+		<div class="results-meta">
+			{#if data.item}
+				<span>Showing pairs with <strong>{selectedItemLabel}</strong> · All base categories</span>
+				<Hint label="Base category paused" text="Clear item search to use the base category filter." />
+			{/if}
+			{#if loading}<span class="loading" role="status">Loading markets…</span>{/if}
+		</div>
+	{/if}
 	{#if itemInput.trim() && itemChoices.length === 0 && !loading}
 		<p class="status" role="status">No items match “{itemInput.trim()}”.</p>
 	{/if}
@@ -305,6 +314,13 @@
 	.markets-page { width: min(100%, 94rem); margin: 0 auto; padding: 1.2rem var(--page-gutter) 0; }
 	.page-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; }
 	h1 { margin: 0; font: 700 clamp(1.8rem, 3.2vw, 2.5rem)/1.12 var(--heading-font); }
+	.market-intro { margin-top: 0.35rem; color: var(--muted); font-size: 0.875rem; }
+	.market-intro p { margin: 0; }
+	.market-intro details { margin-top: 0.25rem; }
+	.market-intro summary { width: fit-content; padding-block: 0.2rem; color: var(--accent); }
+	.market-intro summary:focus-visible { outline: 2px solid var(--accent); }
+	.market-intro ol { margin: 0.3rem 0 0; padding-inline-start: 1.2rem; }
+	.market-intro li + li { margin-top: 0.25rem; }
 	form, .desktop-filters, .sheet-fields { display: flex; align-items: end; gap: 0.7rem; }
 	form { margin-top: 1rem; }
 	label, .item-filter { display: flex; flex-direction: column; gap: 0.28rem; min-width: 0; }
@@ -314,7 +330,8 @@
 	.sheet-fields > label { flex: 1; }
 	.apply { margin-top: 0.8rem; }
 	.filter-note, .results-meta { color: var(--muted); font-size: 0.8rem; }
-	.results-meta { display: flex; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0.55rem; }
+	.results-meta { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.75rem; }
+	.results { margin-top: 0.55rem; }
 	.loading { margin-inline-start: auto; color: var(--accent); }
 	.status { margin: 0.5rem 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.4rem; }
 	.status button { margin-left: 0.5rem; }

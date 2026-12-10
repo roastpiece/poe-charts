@@ -46,15 +46,8 @@
 		}
 		return result;
 	});
-	const saved = $derived(getBookmarkedPairsForLeague(bookmarks, pairs));
-	const rows = $derived.by(() => {
-		const deduped = new Map(saved.map((pair) => [pair.value, { pair, row: ranked.get(pair.value)?.row, saved: true }]));
-		for (const [value, entry] of ranked) {
-			if (!deduped.has(value)) deduped.set(value, { ...entry, saved: false });
-		}
-		return [...deduped.values()];
-	});
-	const savedCount = $derived(rows.filter((entry) => entry.saved).length);
+	const saved = $derived(new Map(getBookmarkedPairsForLeague(bookmarks, pairs).map((pair) => [pair.value, pair])));
+	const rankedWithoutSaved = $derived([...ranked.values()].filter(({ pair }) => !saved.has(pair.value)));
 	const filterText = $derived.by(() => {
 		if (!overview) return '';
 		const selected = overview.items.find((item) => item.id === overview.item)?.label;
@@ -92,35 +85,47 @@
 </script>
 
 {#snippet marketRows()}
-	{#if filterText}<p class="context">{filterText}</p>{/if}
-	{#if errorKey === key}
-		<p class="status" role="alert">Could not load ranked markets. <ChartAction label="Retry" onclick={() => { retry += 1; }} /></p>
-	{:else if !overview && league}
-		<p class="status" role="status">Loading ranked markets…</p>
-	{:else if ranked.size === 0}
-		<p class="status">No ranked markets for these filters.</p>
+	{#if league}
+		<h3 class="section-title">Saved pairs</h3>
+		{#if saved.size}
+			<ul aria-label="Saved pairs">
+				{#each saved.values() as pair (pair.value)}
+					<li><MarketPairRow {pair} row={ranked.get(pair.value)?.row} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="status">Use the star beside the chart title to save a pair to this browser.</p>
+		{/if}
+		<h3 class="section-title">Ranked markets</h3>
+		{#if filterText}<p class="context">{filterText}</p>{/if}
+		{#if errorKey === key}
+			<p class="status" role="alert">Could not load ranked markets. <ChartAction label="Retry" onclick={() => { retry += 1; }} /></p>
+		{:else if !overview}
+			<p class="status" role="status">Loading ranked markets…</p>
+		{:else if ranked.size === 0}
+			<p class="status">No ranked markets for these filters.</p>
+		{:else if rankedWithoutSaved.length === 0}
+			<p class="status">All ranked markets for these filters are saved.</p>
+		{:else}
+			<ul aria-label="Ranked markets">
+				{#each rankedWithoutSaved as { pair, row } (pair.value)}
+					<li><MarketPairRow {pair} {row} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
+				{/each}
+			</ul>
+		{/if}
 	{/if}
-	<ul aria-label="Saved and ranked markets">
-		{#each rows as { pair, row, saved }, index (pair.value)}
-			<li>
-				{#if saved && index === 0}<p class="section-title">Saved pairs</p>{/if}
-				{#if !saved && index === savedCount}<p class="section-title">Ranked markets</p>{/if}
-				<MarketPairRow {pair} {row} selected={pair.value === activePair} onclick={() => onselect(pair)} />
-			</li>
-		{/each}
-	</ul>
 {/snippet}
 
 {#if mobile}
 	<dialog class="sheet" use:modal={() => ({ open: open, close: onclose })} aria-labelledby={dialogTitle}>
-	<SheetHeading id={dialogTitle} title="Markets" onclose={onclose} />
+		<SheetHeading id={dialogTitle} title="Pairs" onclose={onclose} />
 	<div class="content">
 			{@render marketRows()}
 	</div>
 </dialog>
 {:else}
-	<aside id="chart-markets" aria-label="Chart markets" hidden={!open}>
-		<header><h2>Markets</h2><ChartAction label="Close" onclick={onclose} /></header>
+	<aside id="chart-markets" aria-label="Chart pairs" hidden={!open}>
+		<header><h2>Pairs</h2><ChartAction label="Close" onclick={onclose} /></header>
 		<div class="market-scroll">{@render marketRows()}</div>
 	</aside>
 {/if}
@@ -146,4 +151,5 @@
 	ul { list-style: none; margin: 0; padding: 0 0.4rem 0.35rem; }
 	.context, .section-title, .status { color: var(--muted); font-size: 0.76rem; margin: 0; padding: 0.55rem 0.65rem 0.25rem; }
 	.section-title { font-weight: 650; }
+	.context, .status { padding-top: 0.2rem; }
 </style>

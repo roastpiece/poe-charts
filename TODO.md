@@ -5,9 +5,10 @@
 - [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
 
 ### Features
-- [ ] expand about page. add privacy policy and other legal stuff.
 - [x] harden deployment.
 - [x] fix favicon on mobile. create manifest
+- [x] show other exchange rates for pair (eg chaos rate when divine is quote)
+- [ ] expand about page. add privacy policy and other legal stuff.
 - [ ] SEO
 - [ ] Landing page?
 - [ ] fetch script: retry update, when no new data was available after the hour
@@ -16,7 +17,6 @@
 ### Minor annoyances
 - [ ] filter on mobile should appply on close. add cancel instead of apply
 - [ ] scroll behavoiour on mobile on chart page.
-- [ ] overhaul sidebar on chart & buttons.
 - [ ] show sparklines on mobile
 - [x] persist pane layout & indicators across chart pairs.
   - [x] only drawings stay chart specific
@@ -29,6 +29,7 @@
   - [x] extend settings: colour(s), custom settings
   - [x] auto choose default location: pane/overlay based on indicator type
 - [x] hovering the pair title should not move the chart. currently it rescales the price axis
+- [ ] overhaul sidebar on chart & buttons.
 - [ ] chart -> markets side view:
   - should fetch exchange rate for saved pairs
   - add filters for category
@@ -54,7 +55,6 @@
 - [ ] sort by market change
 - [ ] confidence score, based on trade volume & trade gaps
 - [ ] live fuzzy search
-- [ ] show other exchange rates for pair (eg chaos rate when divine is quote)
 
 ### Chart
 

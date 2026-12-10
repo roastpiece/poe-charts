@@ -32,7 +32,7 @@
 					<Icon name={disclosure.expanded ? 'chevron-down' : 'chevron-right'} size={16} />
 				</button>
 			{/if}
-			<a href={pair.href} aria-label={pair.label}>
+			<a href={pair.href} aria-label={`${pair.label}, view price history`}>
 				{#if pair.baseIcon}<img src={pair.baseIcon} alt="" width="26" height="26" />{/if}
 				<span>{pair.baseLabel}</span>
 			</a>
@@ -118,8 +118,9 @@
 	.quote-icon { grid-column: 2; object-fit: contain; }
 	.quote-name { grid-column: 3; text-align: left; }
 	.pair { text-align: left; }
-	.pair a { display: flex; align-items: center; min-height: 1.65rem; gap: 0.55rem; color: var(--text); text-decoration: none; font-weight: 650; }
-	.pair a:hover { color: var(--accent); }
+	.pair a { display: flex; align-items: center; min-height: 1.65rem; gap: 0.55rem; font-weight: 650; text-underline-offset: 0.18em; }
+	.pair a:hover { color: var(--text); }
+	.pair a:focus-visible { outline: 2px solid var(--accent); }
 	.pair img { flex: none; object-fit: contain; }
 	.unit-icon { vertical-align: middle; object-fit: contain; margin-left: 0.15rem; }
 	.unit { color: var(--muted); font-size: 0.77rem; }
