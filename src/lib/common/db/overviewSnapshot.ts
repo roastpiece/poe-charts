@@ -56,6 +56,23 @@ const SNAPSHOT = `SELECT realm, league, overview_end_ts
 const PAIR_COLUMNS = `m.file_key, m.base_item, m.quote_item, m.displayed_base_item, m.displayed_quote_item,
 	m.volume_base_24h, m.volume_quote_24h, m.divine_volume_24h`;
 
+export const listSnapshotRelatedFiles = async (
+	client: SQL, realm: Realm, league: string, baseItem: string, activeFile: string, sort: OverviewSort
+): Promise<string[]> => {
+	const { volume } = SORT_COLUMNS[sort];
+	const rows = await query<{ file_key: string }>(
+		`SELECT m.file_key
+		 FROM overview_groups g
+		 JOIN markets m ON m.id = ANY(g.market_ids)
+		 WHERE g.realm = $1 AND g.league = $2 AND g.filter_kind = 'all' AND g.filter_value = ''
+		   AND g.base_item = $3 AND m.file_key <> $4
+		 ORDER BY m.${volume} DESC NULLS LAST, m.file_key COLLATE "C"`,
+		[realm, league, baseItem, activeFile],
+		client
+	);
+	return rows.map((row) => row.file_key);
+};
+
 export const getOverviewSnapshot = async (realm: Realm, league: string): Promise<OverviewSnapshot | null> => {
 	const [row] = await query<OverviewSnapshot>(
 		`SELECT overview_end_ts AS "endTs", overview_revision::text AS revision

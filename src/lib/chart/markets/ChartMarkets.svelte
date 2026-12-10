@@ -1,131 +1,225 @@
 <script lang="ts">
 	import ChartAction from '#lib/chart/controls/ChartAction.svelte';
 	import MarketPairRow from './MarketPairRow.svelte';
+	import { sidebarRequest } from './sidebarRequest.svelte.ts';
 	import { modal } from '#lib/ui/modal.svelte.ts';
 	import SheetHeading from '#lib/ui/SheetHeading.svelte';
-
 	import { overviewCacheKey, readOverviewCache, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
-	import type { OverviewInput, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
+	import type { OverviewInput } from '#lib/overviewPage.ts';
+	import { getSidebarRates, getSidebarRelated } from '#lib/chart/market.remote.ts';
+	import { SIDEBAR_RATE_BATCH_SIZE } from '#lib/chart/marketInput.ts';
 	import { getBookmarkedPairsForLeague } from '#lib/chart/pairs.ts';
 	import type { MarketPairOption, PairBookmark } from '#lib/chart/types.ts';
+	import type { Realm } from '#lib/common/realm.ts';
 
 	const dialogTitle = $props.id();
-
-	let { origin, realm, league, pairs, bookmarks, activePair, open, mobile, onclose, onselect }: {
+	let { origin, realm, league, latest, pairs, bookmarks, activePair, open, mobile, loadingOptions, onclose, onselect }: {
 		origin: OverviewInput | undefined;
-		realm: string;
+		realm: Realm;
 		league: string;
+		latest: number | null;
 		pairs: MarketPairOption[];
 		bookmarks: PairBookmark[];
 		activePair: string;
 		open: boolean;
 		mobile: boolean;
+		loadingOptions: boolean;
 		onclose: () => void;
 		onselect: (pair: MarketPairOption) => void;
 	} = $props();
 
-	let result = $state.raw<{ key: string; data: OverviewPageData }>();
-	let errorKey = $state('');
-	let retry = $state(0);
-	const input = $derived<OverviewInput>(
-		origin && origin.realm === realm && origin.league === league ? origin
+	const initial = $derived<OverviewInput>(
+		origin?.realm === realm && origin.league === league ? origin
 			: { realm, league, category: null, sort: null, item: null, page: null }
 	);
-	const key = $derived(overviewCacheKey(input));
-	const overview = $derived(result?.key === key ? result.data : undefined);
-	const sourcePairKey = (base: string | null, quote: string | null) => JSON.stringify([base, quote]);
-	const pairByKey = $derived(new Map(pairs.map((pair) => [sourcePairKey(pair.base.key, pair.quote.key), pair])));
-
-	const ranked = $derived.by(() => {
-		const result = new Map<string, { pair: MarketPairOption; row: OverviewPairRow }>();
-		for (const row of overview?.pairs ?? []) {
-			const params = new URLSearchParams(row.href.split('?')[1]);
-			const pair = pairByKey.get(sourcePairKey(params.get('base'), params.get('quote')));
-			if (pair && !result.has(pair.value)) result.set(pair.value, { pair, row });
-		}
-		return result;
-	});
+	let category = $derived(initial.category);
+	let item = $derived(initial.item);
+	let page = $derived(initial.page);
+	const sort = $derived<'base' | 'quote' | 'divine'>(initial.sort === 'base' || initial.sort === 'quote' ? initial.sort : 'divine');
+	const input = $derived<OverviewInput>({ realm, league, category, sort: initial.sort, item, page });
+	const rankedKey = $derived(overviewCacheKey(input));
+	const canLoad = $derived(open && Boolean(league) && !loadingOptions);
+	const pairByFile = $derived(new Map(pairs.map((pair) => [pair.value, pair])));
 	const saved = $derived(new Map(getBookmarkedPairsForLeague(bookmarks, pairs).map((pair) => [pair.value, pair])));
-	const rankedWithoutSaved = $derived([...ranked.values()].filter(({ pair }) => !saved.has(pair.value)));
-	const filterText = $derived.by(() => {
-		if (!overview) return '';
-		const selected = overview.items.find((item) => item.id === overview.item)?.label;
-		const sort = { base: 'Base traded', quote: 'Quote traded', divine: 'Value traded' }[overview.sort];
-		return [selected || overview.category || 'All categories', sort, `Page ${overview.page}`].join(' · ');
-	});
+	const savedFiles = $derived([...saved.keys()]);
 
-	$effect(() => {
+	const rankedRequest = sidebarRequest(() => {
+		if (!canLoad) return;
 		const request = input;
-		const requestKey = key;
-		const attempt = retry;
-		if (!open || !request.league) return;
-		const cached = readOverviewCache(requestKey);
-		if (cached && !attempt) {
-			result = { key: requestKey, data: cached };
-			errorKey = '';
-			return;
-		}
+		const key = rankedKey;
+		const timestamp = latest;
+		return {
+			key: JSON.stringify([key, timestamp]),
+			async load(refresh) {
+				const cached = readOverviewCache(key);
+				if (cached && !refresh && (timestamp === null || (cached.latestTs ?? 0) >= timestamp)) return cached;
 
-		let current = true;
-		errorKey = '';
-		void (async () => {
-			try {
 				const query = getOverview(request);
 				if (query.ready || query.error) await query.refresh();
 				const data = await query;
-				writeOverviewCache(requestKey, data);
-				if (current) result = { key: requestKey, data };
-			} catch {
-				if (current) errorKey = requestKey;
+				writeOverviewCache(key, data);
+				return data;
 			}
-		})();
-		return () => { current = false; };
+		};
 	});
+
+	const savedRequest = sidebarRequest(() => {
+		if (!canLoad || !savedFiles.length) return;
+		const scope = { realm, league };
+		const files = savedFiles;
+		return {
+			key: JSON.stringify([scope, latest, files]),
+			async load() {
+				const rates = [];
+				for (let offset = 0; offset < files.length; offset += SIDEBAR_RATE_BATCH_SIZE) {
+					const query = getSidebarRates({ ...scope, fileKeys: files.slice(offset, offset + SIDEBAR_RATE_BATCH_SIZE) });
+					if (query.ready || query.error) await query.refresh();
+					rates.push(...await query);
+				}
+				return new Map(rates.map((rate) => [rate.fileKey, rate]));
+			}
+		};
+	});
+
+	const relatedRequest = sidebarRequest(() => {
+		if (!canLoad || !pairByFile.has(activePair)) return;
+		const request = { realm, league, marketFile: activePair, sort };
+		return {
+			key: JSON.stringify([request, latest]),
+			async load() {
+				const query = getSidebarRelated(request);
+				if (query.ready || query.error) await query.refresh();
+				return await query;
+			}
+		};
+	});
+
+	const overview = $derived(rankedRequest.data);
+	const filterData = $derived(rankedRequest.latestData);
+
+	const related = $derived((relatedRequest.data ?? []).flatMap((rate) => {
+		const pair = pairByFile.get(rate.fileKey);
+		return pair && !saved.has(rate.fileKey) ? [{ pair, rate }] : [];
+	}));
+	const relatedFiles = $derived(new Set(related.map(({ pair }) => pair.value)));
+	const ranked = $derived((overview?.pairs ?? []).flatMap((row) => {
+		const pair = pairByFile.get(row.fileKey);
+		return pair && !saved.has(row.fileKey) && !relatedFiles.has(row.fileKey) ? [{ pair, row }] : [];
+	}));
+	const activeItem = $derived(item !== '' ? overview?.item ?? filterData?.item ?? item : '');
+	const itemLabel = $derived(filterData?.items.find(({ id }) => id === activeItem)?.label ?? activeItem);
+	const pageCount = $derived(overview ? Math.max(1, Math.ceil(overview.total / overview.pageSize)) : 1);
+	const categoryId = `${dialogTitle}-category`;
+	const rankedHeadingId = `${dialogTitle}-ranked`;
+
+	function changeFilter(nextCategory: string | null) {
+		category = nextCategory;
+		item = '';
+		page = '1';
+	}
+
+	function changePage(next: number) {
+		document.getElementById(rankedHeadingId)?.focus();
+		page = String(next);
+	}
 </script>
 
 {#snippet marketRows()}
-	{#if league}
-		<h3 class="section-title">Saved pairs</h3>
-		{#if saved.size}
-			<ul aria-label="Saved pairs">
-				{#each saved.values() as pair (pair.value)}
-					<li><MarketPairRow {pair} row={ranked.get(pair.value)?.row} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
-				{/each}
-			</ul>
-		{:else}
-			<p class="status">Use the star beside the chart title to save a pair to this browser.</p>
-		{/if}
-		<h3 class="section-title">Ranked markets</h3>
-		{#if filterText}<p class="context">{filterText}</p>{/if}
-		{#if errorKey === key}
-			<p class="status" role="alert">Could not load ranked markets. <ChartAction label="Retry" onclick={() => { retry += 1; }} /></p>
-		{:else if !overview}
-			<p class="status" role="status">Loading ranked markets…</p>
-		{:else if ranked.size === 0}
-			<p class="status">No ranked markets for these filters.</p>
-		{:else if rankedWithoutSaved.length === 0}
-			<p class="status">All ranked markets for these filters are saved.</p>
-		{:else}
-			<ul aria-label="Ranked markets">
-				{#each rankedWithoutSaved as { pair, row } (pair.value)}
-					<li><MarketPairRow {pair} {row} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
-				{/each}
-			</ul>
-		{/if}
+	{#if loadingOptions}
+		<p class="status" role="status">Loading pairs…</p>
+	{:else if !league}
+		<p class="status">No league selected.</p>
+	{:else}
+		<section aria-label="Saved pairs">
+			<h3>Saved pairs</h3>
+			{#if saved.size}
+				{#if savedRequest.failed}
+					<p class="status" role="alert">Could not load saved rates. <ChartAction compact label="Retry" onclick={savedRequest.retry} /></p>
+				{:else if !savedRequest.data}
+					<p class="status" role="status">Loading saved rates…</p>
+				{/if}
+				<ul>
+					{#each saved.values() as pair (pair.value)}
+						<li><MarketPairRow {pair} rate={savedRequest.data?.get(pair.value)} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="status">Use the star beside the chart title to save a pair.</p>
+			{/if}
+		</section>
+
+		<section aria-label="Related pairs">
+			<h3>Related pairs</h3>
+			{#if relatedRequest.failed}
+				<p class="status" role="alert">Could not load related pairs. <ChartAction compact label="Retry" onclick={relatedRequest.retry} /></p>
+			{:else if !pairByFile.has(activePair)}
+				<p class="status">Select a pair to see related markets.</p>
+			{:else if !relatedRequest.data}
+				<p class="status" role="status">Loading related pairs…</p>
+			{:else if related.length}
+				<ul>
+					{#each related as { pair, rate } (pair.value)}
+						<li><MarketPairRow {pair} {rate} selected={false} onclick={() => onselect(pair)} /></li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="status">{relatedRequest.data.length ? 'Related pairs are listed under Saved pairs.' : 'No other ranked pairs in this group.'}</p>
+			{/if}
+		</section>
+
+		<section aria-label="Ranked markets">
+			<h3 id={rankedHeadingId} tabindex="-1">Ranked markets</h3>
+			{#if filterData}
+				<div class="filters">
+					<label for={categoryId}>Category</label>
+					<select id={categoryId} value={overview?.category ?? category ?? filterData.category} disabled={Boolean(activeItem)}
+						onchange={(event) => changeFilter(event.currentTarget.value)}>
+						<option value="">All categories</option>
+						{#each filterData.categories as option (option)}
+							<option value={option}>{option}</option>
+						{/each}
+					</select>
+					{#if activeItem}
+						<div class="item-filter"><span title={itemLabel}>{itemLabel}</span><ChartAction compact label="Clear item" onclick={() => changeFilter(category)} /></div>
+					{/if}
+				</div>
+			{/if}
+			{#if rankedRequest.failed}
+				<p class="status" role="alert">Could not load ranked markets. <ChartAction compact label="Retry" onclick={rankedRequest.retry} /></p>
+			{:else if !overview}
+				<p class="status" role="status">Loading ranked markets…</p>
+			{:else}
+				{#if pageCount > 1}
+					<nav aria-label="Market pages">
+						<ChartAction compact label="Previous" disabled={overview.page <= 1} onclick={() => changePage(overview.page - 1)} />
+						<span aria-live="polite">{overview.page} / {pageCount}</span>
+						<ChartAction compact label="Next" disabled={overview.page >= pageCount} onclick={() => changePage(overview.page + 1)} />
+					</nav>
+				{/if}
+				{#if ranked.length}
+					<ul>
+						{#each ranked as { pair, row } (pair.value)}
+							<li><MarketPairRow {pair} {row} selected={pair.value === activePair} onclick={() => onselect(pair)} /></li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="status">{overview.pairs.length ? 'No additional markets on this page.' : 'No ranked markets for these filters.'}</p>
+				{/if}
+
+			{/if}
+		</section>
 	{/if}
 {/snippet}
 
 {#if mobile}
-	<dialog class="sheet" use:modal={() => ({ open: open, close: onclose })} aria-labelledby={dialogTitle}>
-		<SheetHeading id={dialogTitle} title="Pairs" onclose={onclose} />
-	<div class="content">
-			{@render marketRows()}
-	</div>
-</dialog>
+	<dialog class="sheet" id="chart-markets" use:modal={() => ({ open, close: onclose })} aria-labelledby={dialogTitle}>
+		<SheetHeading id={dialogTitle} title="Pairs" {onclose} />
+		<div class="content market-scroll">{@render marketRows()}</div>
+	</dialog>
 {:else}
-	<aside id="chart-markets" aria-label="Chart pairs" hidden={!open}>
-		<header><h2>Pairs</h2><ChartAction label="Close" onclick={onclose} /></header>
+	<aside id="chart-markets" aria-labelledby={dialogTitle} hidden={!open}>
+		<SheetHeading id={dialogTitle} title="Pairs" {onclose} />
 		<div class="market-scroll">{@render marketRows()}</div>
 	</aside>
 {/if}
@@ -141,15 +235,18 @@
 		display: flex;
 		flex-direction: column;
 		background: var(--surface);
-		border: var(--panel-border);
-		border-left: 0;
+		border-block: var(--panel-border);
 	}
 	aside[hidden] { display: none; }
-	header { display: flex; justify-content: space-between; align-items: center; padding: 0.45rem 0.6rem; border-bottom: var(--panel-border); }
-	h2 { font-size: 1.05rem; margin: 0; }
-	.market-scroll { overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
-	ul { list-style: none; margin: 0; padding: 0 0.4rem 0.35rem; }
-	.context, .section-title, .status { color: var(--muted); font-size: 0.76rem; margin: 0; padding: 0.55rem 0.65rem 0.25rem; }
-	.section-title { font-weight: 650; }
-	.context, .status { padding-top: 0.2rem; }
+	.market-scroll { padding: 0; overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
+	section { padding: 0.65rem 0.5rem; }
+	section + section { border-top: var(--panel-border); }
+	h3 { font-size: 0.86rem; font-weight: 650; margin: 0 0 0.4rem; padding-inline: 0.35rem; }
+	ul { list-style: none; margin: 0; padding: 0; }
+	.status { margin: 0.3rem 0; padding-inline: 0.35rem; color: var(--muted); font-size: 0.78rem; }
+	.filters { display: grid; gap: 0.3rem; padding: 0 0.35rem 0.45rem; font-size: 0.8rem; }
+	select { min-width: 0; width: 100%; border: 1px solid var(--control-border); }
+	.item-filter, nav { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; }
+	.item-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	nav { padding: 0 0.35rem 0.45rem; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
 </style>

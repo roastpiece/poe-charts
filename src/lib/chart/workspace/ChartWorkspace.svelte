@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { createChartData } from './chartData.svelte.ts';
@@ -18,6 +18,7 @@
 	import DataAsOf from '#lib/DataAsOf.svelte';
 	import RangeControl from '#lib/chart/controls/RangeControl.svelte';
 	import BarIntervalControl from '#lib/chart/controls/BarIntervalControl.svelte';
+	import ChartMenu, { type ChartMenuAction } from '#lib/chart/controls/ChartMenu.svelte';
 	import ChartAction from '#lib/chart/controls/ChartAction.svelte';
 	import ChartSettings from '#lib/chart/controls/ChartSettings.svelte';
 	import PairSearch from '#lib/chart/controls/PairSearch.svelte';
@@ -62,8 +63,14 @@
 	};
 	const closeMarkets = () => {
 		setMarketsOpen(false);
-		if (!mobile) document.getElementById('chart-markets-toggle')?.focus();
+		void tick().then(() => document.getElementById('chart-markets-toggle')?.focus());
 	};
+
+	function openAction(action: ChartMenuAction) {
+		if (action === 'markets') setMarketsOpen(!marketsOpen);
+		else if (action === 'drawings') drawingToolsOpen = true;
+		else sheet = action;
+	}
 
 	afterNavigate((navigation) => {
 		if (!navigation.shallow && navigation.from?.url.pathname === '/') overviewOrigin = readSavedOverview();
@@ -100,7 +107,7 @@
 
 	function selectListedPair(pair: MarketPairOption) {
 		data.selectPair(pair);
-		if (mobile) setMarketsOpen(false);
+		if (mobile) closeMarkets();
 	}
 </script>
 
@@ -114,21 +121,8 @@
 	context={{ active: 'chart', realm: data.realm, league: data.league, leagues: data.leagueOptions, showPast: showPastLeagues,
 		disabled: data.loadingOptions, onrealmchange: data.onRealmChange, onleaguechange: data.onLeagueChange }} />
 
-{#snippet actions()}
-	<div class="chart-actions">
-		<ChartAction compact label="Pairs" id="chart-markets-toggle" expanded={marketsOpen} dialog={mobile}
-			controls={mobile ? undefined : 'chart-markets'} onclick={() => setMarketsOpen(!marketsOpen)} />
-		<ChartAction compact dialog label="Find pair" disabled={!data.marketPairs.length} onclick={() => { sheet = 'pair'; }} />
-		<ChartAction compact dialog label="Indicators" disabled={!data.selectedPair || data.loading} onclick={() => { sheet = 'indicators'; }} />
-		<ChartAction compact dialog label="Chart settings" onclick={() => { sheet = 'settings'; }} />
-		{#if mobile}
-			<ChartAction compact dialog label="Drawings" onclick={() => { drawingToolsOpen = true; }} />
-		{/if}
-	</div>
-{/snippet}
-
 <main class="chart-page">
-	<div class={['chart-layout', { 'with-markets': marketsOpen && !mobile }]}>
+	<div class={['chart-layout', { 'with-markets': marketsOpen && !mobile, 'mobile-layout': mobile }]}>
 		<div class="plot">
 			<div class="plot-toolbar">
 				{#if data.optionError}
@@ -142,10 +136,7 @@
 							onclick={() => { sheet = 'comparisons'; }} />
 					</div>
 					{#if !mobile}
-						<div class="desktop-actions">
-							<DataAsOf ts={data.leagueLatest} />
-							{@render actions()}
-						</div>
+						<DataAsOf ts={data.leagueLatest} />
 					{/if}
 				</div>
 			</div>
@@ -161,15 +152,19 @@
 				onpanesizeschange={indicators.resizePanes}
 				onconfigureindicator={indicators.configure} ontoggleindicator={indicators.toggle} onremoveindicator={indicators.remove} />
 		</div>
-		<ChartMarkets origin={overviewOrigin?.input} realm={data.realm} league={data.loadingOptions ? '' : data.league} pairs={data.loadingOptions ? [] : data.marketPairs}
-			bookmarks={pairBookmarks} activePair={data.marketFile} open={marketsOpen} {mobile} onclose={closeMarkets} onselect={selectListedPair} />
-	</div>
-	{#if mobile}
-		<div class="mobile-actions">
-			{@render actions()}
-			<DataAsOf ts={data.leagueLatest} />
+		{#key JSON.stringify([data.realm, data.league, overviewOrigin?.input])}
+			<ChartMarkets origin={overviewOrigin?.input} realm={data.realm} league={data.league} latest={data.leagueLatest}
+				pairs={data.marketPairs} loadingOptions={data.loadingOptions} bookmarks={pairBookmarks} activePair={data.marketFile}
+				open={marketsOpen} {mobile} onclose={closeMarkets} onselect={selectListedPair} />
+		{/key}
+		<div class="chart-menu-slot">
+			{#if mobile}
+				<div class="mobile-data"><DataAsOf ts={data.leagueLatest} /></div>
+			{/if}
+			<ChartMenu {mobile} {marketsOpen} pairDisabled={!data.marketPairs.length || data.loadingOptions}
+				indicatorsDisabled={!data.selectedPair || data.loading} onaction={openAction} />
 		</div>
-	{/if}
+	</div>
 </main>
 
 <PairSearch open={sheet === 'pair'} marketPairs={data.marketPairs} onselectpair={data.selectPair} onclose={closeSheet} />
@@ -194,8 +189,9 @@
 		min-width: 0;
 		min-height: 0;
 		display: grid;
-		grid-template: "plot" minmax(0, 1fr) / minmax(0, 1fr);
-		&.with-markets { grid-template: "plot markets" minmax(0, 1fr) / minmax(0, 1fr) clamp(15rem, 22vw, 19rem); }
+		grid-template: "plot menu" minmax(0, 1fr) / minmax(0, 1fr) auto;
+		&.with-markets { grid-template: "plot markets menu" minmax(0, 1fr) / minmax(0, 1fr) clamp(15rem, 24vw, 20rem) auto; }
+		&.mobile-layout { grid-template: "plot" minmax(0, 1fr) "menu" auto / minmax(0, 1fr); }
 	}
 	.plot {
 		grid-area: plot;
@@ -212,12 +208,13 @@
 		background: var(--surface);
 	}
 	.plot-controls { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.6rem; }
-	.time-controls, .chart-actions, .desktop-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; }
-	.desktop-actions { gap: 0.55rem 0.8rem; }
+	.time-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; }
+	.chart-menu-slot { grid-area: menu; display: grid; grid-template-rows: minmax(0, 1fr); }
+	.mobile-layout .chart-menu-slot { grid-template-rows: auto auto; }
 	.option-error { color: var(--text); font-size: 0.8rem; margin-bottom: 0.4rem; }
 	@media (max-width: 899px) {
 		.plot-toolbar { padding-inline: var(--page-gutter); }
-		.mobile-actions { display: grid; gap: 0.55rem; padding: 0.6rem var(--page-gutter) 0; }
+		.mobile-data { padding: 0.35rem var(--page-gutter); }
 	}
 	@media (max-width: 499px) {
 		.time-controls { gap: 0.38rem; align-items: end; }

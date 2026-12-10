@@ -199,6 +199,23 @@ const shouldSwapStoredPair = (baseItem: string, quoteItem: string, tick: RatioTi
 	return rate != null && rate > 1;
 };
 
+export const listSidebarRates = async (realm: Realm, league: string, fileKeys: string[], client?: SQL) => {
+	const rows = await query<RatioTick & { file_key: string; displayed_base_item: string | null }>(
+		`SELECT file_key, base_item, quote_item, displayed_base_item, priced_ts AS ts,
+		        high_ratio_base, high_ratio_quote, low_ratio_base, low_ratio_quote
+		 FROM markets
+		 WHERE realm = $1 AND league = $2 AND file_key = ANY($3::text[])`,
+		[realm, league, fileKeys],
+		client
+	);
+	return rows.map((row) => {
+		const tick = row.ts == null ? undefined : row;
+		const baseItem = row.displayed_base_item ??
+			(shouldSwapStoredPair(row.base_item, row.quote_item, tick) ? row.quote_item : row.base_item);
+		return { fileKey: row.file_key, baseItem, rate: tick ? displayedQuotePerBase(tick, baseItem) : null };
+	});
+};
+
 const orientStoredPair = (pair: StoredPair): StoredPair => {
 	if (!shouldSwapStoredPair(pair.baseItem, pair.quoteItem, pair.tick)) return pair;
 	return {
@@ -424,6 +441,18 @@ export const computeLeagueRankedPairs = async (
 ): Promise<TopPair[]> => {
 	const oriented = await loadOrientedPairs(realm, league, '', null, endTs, client);
 	return attachDivineVolumes(realm, league, oriented, client);
+};
+
+export const listLiveRelatedPairs = async (
+	realm: Realm, league: string, baseItem: string, activeFile: string, sort: OverviewSort, endTs: number, client: SQL
+): Promise<TopPair[]> => {
+	const oriented = await loadOrientedPairs(realm, league, '', baseItem, endTs, client);
+	const pairs = await attachDivineVolumes(realm, league, oriented.filter((pair) =>
+		pair.baseItem === baseItem && pair.fileKey !== activeFile
+	), client);
+	const value = (pair: TopPair) => sort === 'base' ? pair.baseVolume
+		: sort === 'quote' ? pair.quoteVolume : pair.divineVolume ?? -Infinity;
+	return pairs.sort((a, b) => value(b) - value(a) || byFileKey(a, b));
 };
 
 /** Bootstrap the overview while the league is awaiting its first published snapshot. */

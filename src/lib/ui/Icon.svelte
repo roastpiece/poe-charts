@@ -48,6 +48,14 @@
 		<path d="M4 14c2.6-4.6 6-7 10-7s7.4 2.4 10 7c-2.6 4.6-6 7-10 7s-7.4-2.4-10-7z"/>
 		<circle cx="14" cy="14" r="3"/>
 		<path d="M6 22 22 6"/>
+	{:else if name === 'pairs'}
+		<rect x="5" y="6" width="18" height="16" rx="2"/>
+		<path d="M10 11h9m-9 6h9M8 11h.1M8 17h.1"/>
+	{:else if name === 'search'}
+		<circle cx="12.3" cy="12.3" r="5.8"/>
+		<path d="m16.5 16.5 5 5"/>
+	{:else if name === 'indicators'}
+		<path d="M5 6v16h18M8 17l4-5 4 2 6-7"/>
 	{:else if name === 'settings'}
 		<circle cx="14" cy="14" r="3"/>
 		<circle cx="14" cy="14" r="7"/>

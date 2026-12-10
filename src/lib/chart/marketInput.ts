@@ -17,3 +17,16 @@ export function rangeError(start: number, end: number): string | undefined {
 }
 
 export const pairHistoryInput = v.object({ realm, base: v.pipe(v.string(), v.nonEmpty()), quote: v.pipe(v.string(), v.nonEmpty()) });
+
+export const SIDEBAR_RATE_BATCH_SIZE = 100;
+export const sidebarRatesInput = v.object({
+	realm,
+	league: identity.league,
+	fileKeys: v.pipe(v.array(identity.marketFile), v.maxLength(SIDEBAR_RATE_BATCH_SIZE))
+});
+export const sidebarRelatedInput = v.object({
+	...identity,
+	sort: v.picklist(['base', 'quote', 'divine'])
+});
+
+export type SidebarPairRate = { fileKey: string; baseItem: string; rate: number | null };
