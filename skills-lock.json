@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "sql-queries": {
+      "commit": "ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25",
+      "computedHash": "b466ccfeda5f2b46338652bf0994ff8f6938bc1743cf18d65cb6cb42f7551429",
+      "skillPath": "data/skills/sql-queries/SKILL.md",
+      "source": "anthropics/knowledge-work-plugins",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

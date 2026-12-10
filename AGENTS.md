@@ -14,6 +14,10 @@
 - Keep :global exclusively in the root layout.
 - Let the icon and version components own their SVG sizing and margins.
 
+### SQL Queries
+
+use sql-queries skill.
+
 
 You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:
 

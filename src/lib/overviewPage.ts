@@ -6,8 +6,8 @@ export type OverviewPoint = {
 	value?: number;
 };
 
-export type OverviewPairRow = {
-	rank: number;
+export type OverviewPairDetails = {
+	fileKey: string;
 	label: string;
 	baseLabel: string;
 	baseIcon: string | null;
@@ -19,6 +19,12 @@ export type OverviewPairRow = {
 	points: OverviewPoint[];
 	changePercent: number | null;
 	href: string;
+};
+
+export type OverviewPairRow = OverviewPairDetails & {
+	rank: number;
+	baseItem: string;
+	hasAlternates: boolean;
 };
 
 export type OverviewItemOption = {
@@ -57,6 +63,19 @@ export const overviewInputSchema = v.object({
 });
 
 export type OverviewInput = v.InferOutput<typeof overviewInputSchema>;
+
+export const overviewSubrowsInputSchema = v.object({
+	realm: v.picklist(['pc', 'poe2']),
+	league: v.pipe(v.string(), v.nonEmpty()),
+	category: v.string(),
+	item: v.string(),
+	sort: v.picklist(['base', 'quote', 'divine']),
+	endTs: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(2_147_483_647)),
+	baseItem: v.pipe(v.string(), v.nonEmpty()),
+	leaderFileKey: v.pipe(v.string(), v.nonEmpty())
+});
+
+export type OverviewSubrowsInput = v.InferOutput<typeof overviewSubrowsInputSchema>;
 
 export const readOverviewInput = ({ searchParams }: { searchParams: Pick<URLSearchParams, 'get'> }): OverviewInput => ({
 	realm: searchParams.get('realm'),

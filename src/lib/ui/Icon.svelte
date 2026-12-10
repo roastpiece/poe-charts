@@ -54,6 +54,10 @@
 		<circle cx="14" cy="14" r="8" pathLength="32" stroke-width="3" stroke-linecap="butt" stroke-dasharray="2 2"/>
 	{:else if name === 'close'}
 		<path d="m8 8 12 12M20 8 8 20"/>
+	{:else if name === 'chevron-right'}
+		<path d="m10.5 7 7 7-7 7"/>
+	{:else if name === 'chevron-down'}
+		<path d="m7 10.5 7 7 7-7"/>
 	{:else if name === 'trash'}
 		<path d="M6 8h16M11 8V5.5h6V8M8 8l1 14.5h10L20 8M12 12v7M16 12v7"/>
 	{:else if name === 'download'}

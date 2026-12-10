@@ -9,10 +9,9 @@
 	import { modal } from '#lib/ui/modal.svelte.ts';
 	import SheetHeading from '#lib/ui/SheetHeading.svelte';
 
-	import Sparkline from '#lib/Sparkline.svelte';
+	import OverviewPairGroup from '#lib/overview/OverviewPairGroup.svelte';
 	import SearchCombobox, { type ComboboxOption } from '#lib/ui/SearchCombobox.svelte';
 	import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
-	import { formatMarketChange, formatMarketNumber, formatOverviewPrice, formatVolume, rateUnit } from '#lib/marketFormat.ts';
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { readOverviewInput } from '#lib/overviewPage.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
@@ -147,10 +146,6 @@
 	context={{ active: 'markets', realm: data.realm, league: data.league, leagues: data.leagues,
 		disabled: loading, onrealmchange: changeRealm, onleaguechange: () => void submitFilters() }} />
 
-{#snippet unavailable(label: string)}
-	<span title={label}><span aria-hidden="true">—</span><span class="sr-only">{label}</span></span>
-{/snippet}
-
 {#snippet filterFields(mobile: boolean)}
 	<label>
 		Category
@@ -245,7 +240,7 @@
 				<thead role="rowgroup">
 					<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
 					<tr role="row">
-						<th role="columnheader" scope="col">Pair</th>
+						<th role="columnheader" scope="col">Base item</th>
 						<th role="columnheader" scope="col">Price</th>
 						<th role="columnheader" scope="col">24h change</th>
 						<th role="columnheader" scope="col">24h trend</th>
@@ -256,77 +251,11 @@
 						</th>
 					</tr>
 				</thead>
-				<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
-				<tbody role="rowgroup">
-					{#each data.pairs as pair (pair.href)}
-						{@const price = pair.points.findLast((point) => point.value != null)?.value}
-						<!-- svelte-ignore a11y_no_redundant_roles (mobile rows use CSS grid) -->
-						<tr role="row">
-							<td class="pair" role="cell">
-								<a href={pair.href}>
-									{#if pair.baseIcon}<img src={pair.baseIcon} alt="" width="26" height="26" />{/if}
-									<span>{pair.label}</span>
-								</a>
-							</td>
-							<td class="price" role="cell">
-								{#if price != null}
-									<span class="sr-only">Price, </span><strong>{formatOverviewPrice(price)}</strong>
-									{#if pair.quoteIcon}
-										<img class="unit-icon" src={pair.quoteIcon} alt={rateUnit(pair.quoteLabel, price)} title={pair.quoteLabel} width="19" height="19" />
-									{:else}
-										<span class="sr-only">{rateUnit(pair.quoteLabel, price)}</span>
-									{/if}
-									<span class="sr-only"> per {pair.baseLabel}</span>
-								{:else}
-									{@render unavailable('Price unavailable')}
-								{/if}
-							</td>
-							<td class="change" role="cell">
-								{#if pair.changePercent != null}
-									<span class:up={pair.changePercent > 0} class:down={pair.changePercent < 0}>
-										<span class="sr-only">24-hour change, </span>{formatMarketChange(pair.changePercent)}
-									</span>
-								{:else}
-									{@render unavailable('24-hour change unavailable')}
-								{/if}
-							</td>
-							<td class="trend" role="cell">
-								{#if showTrends && pair.changePercent != null}
-									{#key JSON.stringify(pair.points)}
-										<Sparkline points={pair.points} change={pair.changePercent} />
-									{/key}
-								{:else}
-									{@render unavailable('Trend unavailable')}
-								{/if}
-							</td>
-							<td class="base" role="cell">
-								<span class="mobile-label">Base traded</span>
-								<strong>{formatMarketNumber(pair.baseVolume)}</strong>
-								{#if pair.baseIcon}
-									<img class="unit-icon" src={pair.baseIcon} alt={rateUnit(pair.baseLabel, pair.baseVolume)} title={pair.baseLabel} width="19" height="19" />
-								{:else}
-									<span class="sr-only">{rateUnit(pair.baseLabel, pair.baseVolume)}</span>
-								{/if}
-							</td>
-							<td class="value" role="cell">
-								<span class="mobile-label">Value traded</span>
-								{#if pair.divineVolume != null}
-									<strong>{formatVolume(pair.divineVolume)}</strong> <img class="unit-icon" alt="Divine Orbs" title="Divine Orbs" width="19" height="19" src={data.divineIcon} />
-								{:else}
-									{@render unavailable('Divine valuation unavailable')}
-								{/if}
-								<details class="quote-details">
-									<summary aria-label={`Quote traded for ${pair.label}`} title="Quote traded">···</summary>
-									<div>
-										<span class="unit">Quote traded</span>
-										<strong>{formatMarketNumber(pair.quoteVolume)}</strong>
-										<span class="unit">{rateUnit(pair.quoteLabel, pair.quoteVolume)}</span>
-									</div>
-								</details>
-							</td>
-						</tr>
+				{#key JSON.stringify([data.realm, data.league, data.category, data.item, data.sort, data.page, data.latestTs])}
+					{#each data.pairs as pair, index (pair.baseItem)}
+						<OverviewPairGroup {pair} {data} {showTrends} striped={index % 2 === 1} />
 					{/each}
-				</tbody>
+				{/key}
 			</table>
 		{/if}
 	</div>
@@ -372,45 +301,13 @@
 	.status { margin: 0.5rem 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.4rem; }
 	.status button { margin-left: 0.5rem; }
 	table { width: 100%; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
-	th, td { text-align: right; padding: 0.34rem 0.65rem; border-bottom: 1px solid var(--border); }
+	th { text-align: right; padding: 0.34rem 0.65rem; border-bottom: 1px solid var(--border); }
 	th { background: var(--surface-raised); color: var(--muted); font-size: 0.78rem; font-weight: 650; }
-	th:first-child { width: 31%; text-align: left; }
-	th:nth-child(2) { width: 16%; }
+	th:first-child { width: 23%; text-align: left; }
+	th:nth-child(2) { width: 24%; text-align: left; }
 	th:nth-child(3) { width: 9%; }
 	th:nth-child(4) { width: 10%; }
 	th:nth-child(5) { width: 17%; }
-	td { background: var(--surface); font-size: 0.85rem; overflow-wrap: anywhere; }
-	td.trend { height: 2.5rem; }
-	tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
-	tbody tr:hover td, tbody tr:focus-within td { background: var(--surface-hover); }
-	.price strong { white-space: nowrap; }
-	.pair { text-align: left; }
-	.pair a { display: flex; align-items: center; min-height: 1.65rem; gap: 0.55rem; color: var(--text); text-decoration: none; font-weight: 650; }
-	.pair a:hover { color: var(--accent); }
-	.pair img { flex: none; object-fit: contain; }
-	.unit-icon { vertical-align: middle; object-fit: contain; margin-left: 0.15rem; }
-	.unit { color: var(--muted); font-size: 0.77rem; }
-	.up { color: var(--positive); }
-	.down { color: var(--negative); }
-	.mobile-label { display: none; }
-	.value { position: relative; padding-right: 2rem; }
-	.quote-details { position: absolute; right: 0.45rem; top: 50%; transform: translateY(-50%); }
-	.quote-details summary { list-style: none; padding: 0.15rem 0.2rem; color: var(--accent); font-weight: 700; line-height: 1; }
-	.quote-details summary::-webkit-details-marker { display: none; }
-	.quote-details[open] { z-index: 1; }
-	.quote-details div {
-		position: absolute;
-		right: 0;
-		top: calc(100% + 0.25rem);
-		width: max-content;
-		max-width: min(13rem, 70vw);
-		padding: 0.55rem;
-		border: 1px solid var(--border);
-		border-radius: 0.4rem;
-		background: var(--surface-raised);
-		box-shadow: 0 8px 20px #0005;
-	}
-	.quote-details div span:first-child { display: block; }
 	.pager, .page-links { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.85rem; }
 	.pager { justify-content: space-between; margin-top: 0.75rem; color: var(--muted); font-size: 0.82rem; }
 	.page-links a { padding: 0.25rem; }
@@ -423,21 +320,8 @@
 		.desktop-filters { display: none; }
 		.filters-button { display: flex; flex-direction: column; justify-content: center; max-width: 45%; text-align: left; }
 		.filters-button span { color: var(--muted); font-size: 0.68rem; }
-		table, tbody { display: block; }
+		table { display: block; }
 		thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-		tbody tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.3rem 0.6rem; background: var(--surface); padding: 0.62rem 0.7rem; border-bottom: 1px solid var(--border); }
-		tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
-		tbody tr td, tbody tr:nth-child(even) td, tbody tr:hover td, tbody tr:focus-within td { border: 0; padding: 0; background: transparent; }
-		.pair { grid-column: 1 / -1; }
-		.pair a { margin-right: 1.6rem; }
-		.price, .base, .value { text-align: left; }
-		.price { grid-column: 1 / -1; grid-row: 2; margin-right: 5rem; }
-		.change { grid-column: 2; grid-row: 2; justify-self: end; }
-		.trend { display: none; }
-		.base, .value { grid-row: 3; }
-		.value { position: static; }
-		.mobile-label { display: block; color: var(--muted); font-size: 0.72rem; }
-		.quote-details { top: 0.6rem; right: 0.65rem; transform: none; }
-		.quote-details summary { padding: 0.35rem; }
+
 	}
 </style>

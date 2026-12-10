@@ -1,6 +1,6 @@
 import type { OverviewInput, OverviewPageData } from './overviewPage.ts';
 
-const STORAGE_KEY = 'poe-charts.overview.v2';
+const STORAGE_KEY = 'poe-charts.overview.v3';
 export const OVERVIEW_CACHE_TTL_MS = 60_000;
 
 type Entry = {

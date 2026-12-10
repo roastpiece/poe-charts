@@ -29,7 +29,7 @@ const SPARKLINE_GAP_SECONDS = 60 * 60;
 export type OverviewSort = 'base' | 'quote' | 'divine';
 
 export type OverviewPairPage = {
-	pairs: TopPair[];
+	pairs: Array<TopPair & { hasAlternates: boolean }>;
 	total: number;
 };
 
@@ -215,7 +215,8 @@ const matchesDisplayedCategory = (pair: StoredPair, category: string): boolean =
 	return pair.baseCategory === category;
 };
 
-const byFileKey = (a: { fileKey: string }, b: { fileKey: string }): number => a.fileKey.localeCompare(b.fileKey);
+const byFileKey = (a: { fileKey: string }, b: { fileKey: string }): number =>
+	a.fileKey < b.fileKey ? -1 : Number(a.fileKey > b.fileKey);
 
 type OverviewPairRow = {
 	file_key: string;
@@ -300,9 +301,7 @@ type LeaderboardQuery = {
 	sort: OverviewSort;
 	endTs: number;
 	item?: string | null;
-	page: number;
-	pageSize: number;
-};
+} & ({ page: number; pageSize: number } | { baseItem: string; leaderFileKey: string });
 
 const STORED_SORT_COLUMN: Record<OverviewSort, string> = {
 	base: 'volume_base_24h',
@@ -315,9 +314,15 @@ const loadOrientedPairs = async (
 	league: string,
 	category: string,
 	item: string | null,
-	endTs: number
+	endTs: number,
+	displayedBase?: string
 ): Promise<StoredPair[]> => {
-	const selected = item
+	const selected = displayedBase
+		? `SELECT ${PAIR_COLUMNS}
+		   FROM markets
+		   WHERE realm = $1 AND league = $2 AND (base_item = $3 OR quote_item = $3)
+		     AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)`
+		: item
 		? `SELECT ${PAIR_COLUMNS}
 		   FROM markets
 		   WHERE realm = $1
@@ -340,11 +345,13 @@ const loadOrientedPairs = async (
 			   FROM markets
 			   WHERE realm = $1
 			     AND league = $2`;
-	const params = item || category
+	const params = displayedBase
+		? [realm, league, displayedBase, item, endTs, VOLUME_WINDOW_SECONDS]
+		: item || category
 		? [realm, league, item ?? category, endTs, VOLUME_WINDOW_SECONDS]
 		: [realm, league, endTs, VOLUME_WINDOW_SECONDS];
-	const endTsParam = item || category ? '$4' : '$3';
-	const windowParam = item || category ? '$5' : '$4';
+	const endTsParam = `$${params.length - 1}`;
+	const windowParam = `$${params.length}`;
 	const result = await query<OverviewPairRow>(
 		overviewPairsSql(selected, endTsParam, windowParam),
 		params
@@ -377,7 +384,8 @@ const loadOrientedPairs = async (
 				tick
 			});
 		})
-		.filter((pair) => item != null || matchesDisplayedCategory(pair, category));
+		.filter((pair) => (!displayedBase || pair.baseItem === displayedBase) &&
+			(item != null || matchesDisplayedCategory(pair, category)));
 };
 
 const attachDivineVolumes = async (realm: Realm, league: string, pairs: StoredPair[]): Promise<TopPair[]> => {
@@ -444,12 +452,45 @@ const listStoredTopPairs = async (
 	options: LeaderboardQuery
 ): Promise<OverviewPairPage> => {
 	const item = options.item || null;
-	const pageSize = Math.max(1, Math.floor(options.pageSize));
-	// The SQL clamps to the last page after binding the requested page as a PostgreSQL integer.
-	const page = Number.isFinite(options.page) && options.page >= 1
-		? Math.min(Math.floor(options.page), 2_147_483_647)
-		: 1;
-	const orderColumn = STORED_SORT_COLUMN[options.sort];
+	const order = `${STORED_SORT_COLUMN[options.sort]} DESC NULLS LAST, file_key COLLATE "C"`;
+	const filters = [realm, league, category, item];
+	const filtered = `SELECT file_key, base_item, quote_item,
+	       COALESCE(displayed_base_item, base_item) AS displayed_base_item,
+	       COALESCE(displayed_quote_item, quote_item) AS displayed_quote_item,
+	       volume_base_24h, volume_quote_24h, divine_volume_24h
+		FROM markets
+		WHERE realm = $1 AND league = $2
+		  AND ($4::text IS NOT NULL OR $3 = '' OR displayed_filter_category = $3)
+		  AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)
+		  AND (volume_base_24h > 0 OR volume_quote_24h > 0)`;
+
+	const statement = 'baseItem' in options
+		? `SELECT *, false AS has_alternates, 0 AS total
+		   FROM (${filtered}) pairs
+		   WHERE displayed_base_item = $5 AND file_key <> $6
+		   ORDER BY ${order}`
+		: `WITH ranked AS (
+		     SELECT *, ROW_NUMBER() OVER (PARTITION BY displayed_base_item ORDER BY ${order}) AS position,
+		            COUNT(*) OVER (PARTITION BY displayed_base_item) > 1 AS has_alternates
+		     FROM (${filtered}) pairs
+		   ), leaders AS (
+		     SELECT * FROM ranked WHERE position = 1
+		   ), bounds AS (
+		     SELECT COUNT(*)::int AS total,
+		            GREATEST(LEAST($5::int, CEIL(COUNT(*)::numeric / $6::int)::int) - 1, 0) * $6::int AS offset_rows
+		     FROM leaders
+		   )
+		   SELECT leaders.*, bounds.total
+		   FROM bounds
+		   LEFT JOIN LATERAL (
+		     SELECT * FROM leaders
+		     ORDER BY ${order}
+		     LIMIT $6::int OFFSET bounds.offset_rows
+		   ) leaders ON true
+		   ORDER BY ${order}`;
+	const params = 'baseItem' in options
+		? [...filters, options.baseItem, options.leaderFileKey]
+		: [...filters, Math.min(options.page, 2_147_483_647), options.pageSize];
 	const result = await query<{
 		file_key: string | null;
 		base_item: string | null;
@@ -459,50 +500,9 @@ const listStoredTopPairs = async (
 		volume_base_24h: number | null;
 		volume_quote_24h: number | null;
 		divine_volume_24h: number | null;
+		has_alternates: boolean | null;
 		total: number;
-	}>(
-		`WITH filtered AS (
-		   SELECT file_key,
-		          base_item,
-		          quote_item,
-		          displayed_base_item,
-		          displayed_quote_item,
-		          volume_base_24h,
-		          volume_quote_24h,
-		          divine_volume_24h
-		   FROM markets
-		   WHERE realm = $1
-		     AND league = $2
-		     AND ($4::text IS NOT NULL OR $3 = '' OR displayed_filter_category = $3)
-		     AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)
-		     AND (volume_base_24h > 0 OR volume_quote_24h > 0)
-		 ),
-		 bounds AS (
-		   SELECT COUNT(*)::int AS total,
-		          CASE
-		            WHEN COUNT(*) = 0 THEN 0
-		            ELSE (LEAST($5::int, CEIL(COUNT(*)::numeric / $6::int)::int) - 1) * $6::int
-		          END AS offset_rows
-		   FROM filtered
-		 )
-		 SELECT f.file_key,
-		        f.base_item,
-		        f.quote_item,
-		        f.displayed_base_item,
-		        f.displayed_quote_item,
-		        f.volume_base_24h,
-		        f.volume_quote_24h,
-		        f.divine_volume_24h,
-		        b.total
-		 FROM bounds b
-		 LEFT JOIN LATERAL (
-		   SELECT *
-		   FROM filtered
-		   ORDER BY ${orderColumn} DESC NULLS LAST, file_key
-		   LIMIT $6::int OFFSET b.offset_rows
-		 ) f ON true`,
-		[realm, league, category, item, page, pageSize]
-	);
+	}>(statement, params);
 
 	const total = result[0]?.total ?? 0;
 	return {
@@ -516,6 +516,7 @@ const listStoredTopPairs = async (
 					storedQuoteItem: row.quote_item,
 					baseItem: row.displayed_base_item ?? row.base_item,
 					quoteItem: row.displayed_quote_item ?? row.quote_item,
+					hasAlternates: row.has_alternates === true,
 					baseVolume: Number(row.volume_base_24h ?? 0),
 					quoteVolume: Number(row.volume_quote_24h ?? 0),
 					divineVolume: row.divine_volume_24h == null ? null : Number(row.divine_volume_24h)
@@ -531,23 +532,37 @@ const listTopPairsLive = async (
 	category: string,
 	options: LeaderboardQuery
 ): Promise<OverviewPairPage> => {
-	const item = options.item || null;
-	const oriented = await loadOrientedPairs(realm, league, category, item, options.endTs);
-	const volumeOf = (pair: StoredPair): number => (options.sort === 'quote' ? pair.quoteVolume : pair.baseVolume);
-	const byVolume = (a: StoredPair, b: StoredPair): number => volumeOf(b) - volumeOf(a) || byFileKey(a, b);
-	const ordered = options.sort === 'divine' ? oriented : oriented.toSorted(byVolume);
-	const candidates = options.sort === 'divine' ? ordered : pageSlice(ordered, options.page, options.pageSize);
-	const ranked = await attachDivineVolumes(realm, league, candidates);
-	if (options.sort !== 'divine') return { pairs: ranked, total: ordered.length };
+	const alternatives = 'baseItem' in options ? options : null;
+	const oriented = await loadOrientedPairs(realm, league, category, options.item || null, options.endTs, alternatives?.baseItem);
+	const candidates = alternatives ? oriented.filter((pair) => pair.fileKey !== alternatives.leaderFileKey) : oriented;
+	const { sort } = options;
+	const value = (pair: StoredPair | TopPair): number => {
+		if (sort === 'quote') return pair.quoteVolume;
+		if (sort === 'base') return pair.baseVolume;
+		return 'divineVolume' in pair ? pair.divineVolume ?? -Infinity : -Infinity;
+	};
+	const counts = new Map<string, number>();
+	const select = <Pair extends StoredPair | TopPair>(pairs: Pair[]) => {
+		const ordered = pairs.toSorted((a, b) => value(b) - value(a) || byFileKey(a, b));
+		if (!('page' in options)) return { selected: ordered, total: ordered.length };
 
-	const byDivine = ranked.toSorted((a, b) => {
-		if (a.divineVolume == null && b.divineVolume == null) return byFileKey(a, b);
-		if (a.divineVolume == null) return 1;
-		if (b.divineVolume == null) return -1;
-		if (a.divineVolume !== b.divineVolume) return b.divineVolume - a.divineVolume;
-		return byFileKey(a, b);
-	});
-	return { pairs: pageSlice(byDivine, options.page, options.pageSize), total: byDivine.length };
+		const leaders = ordered.filter(({ baseItem }) => {
+			const count = counts.get(baseItem) ?? 0;
+			counts.set(baseItem, count + 1);
+			return count === 0;
+		});
+		return { selected: pageSlice(leaders, options.page, options.pageSize), total: leaders.length };
+	};
+	const rank = async () => {
+		if (sort === 'divine') return select(await attachDivineVolumes(realm, league, candidates));
+		const { selected, total } = select(candidates);
+		return { selected: await attachDivineVolumes(realm, league, selected), total };
+	};
+	const { selected, total } = await rank();
+	return {
+		total,
+		pairs: selected.map((pair) => ({ ...pair, hasAlternates: (counts.get(pair.baseItem) ?? 0) > 1 }))
+	};
 };
 
 export const listTopPairsByCategory = async (
