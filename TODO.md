@@ -17,6 +17,7 @@
 - [ ] filter on mobile should appply on close. add cancel instead of apply
 - [ ] scroll behavoiour on mobile on chart page.
 - [ ] overhaul sidebar on chart & buttons.
+- [ ] show sparklines on mobile
 - [x] persist pane layout & indicators across chart pairs.
   - [x] only drawings stay chart specific
   - [x] hide indicator name on price scale
