@@ -189,6 +189,7 @@
 	@media (max-width: 799px) {
 		.chevron-desktop { display: none; }
 		.chevron-mobile { display: block; }
+		tr.group-head td:first-child,
 		tr.group-child td:first-child { box-shadow: none; }
 
 		tr { position: relative; display: grid; grid-template-columns: 5.65rem 1fr max-content 3.5rem; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
