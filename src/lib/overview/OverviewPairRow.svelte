@@ -190,7 +190,7 @@
 		.chevron-desktop { display: none; }
 		.chevron-mobile { display: block; }
 
-		tr { position: relative; display: grid; grid-template-columns: 5.65rem minmax(4.75rem, 1fr) max-content 3.5rem; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
+		tr { position: relative; display: grid; grid-template-columns: 5.65rem 1fr max-content 3.5rem; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
 		tr:has(.toggle) { grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content auto; cursor: pointer; }
 		tr.striped { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
 		tr td, tr.striped td, tr:hover td, tr:focus-within td { border: 0; padding: 0; background: transparent; }
@@ -201,7 +201,7 @@
 		.pair a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.alternate .pair-content { padding-inline-start: 0; }
 		.price { grid-column: 3 / 4; grid-row: 1; min-width: 0; margin-right: 0; }
-		.price-quote { grid-template-columns: auto 19px minmax(0, 1fr); }
+		.price-quote { display: flex; align-items: center; justify-content: end; gap: 0.3rem; }
 		.quote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.change { grid-column: 4; grid-row: 2 / span 2; justify-self: end; align-self: center; white-space: nowrap; }
 		.base, td.value { grid-column: 1; text-align: left; justify-self: stretch; align-self: start; }

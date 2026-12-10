@@ -68,6 +68,8 @@
 		<path d="m10.5 7 7 7-7 7"/>
 	{:else if name === 'chevron-down'}
 		<path d="m7 10.5 7 7 7-7"/>
+	{:else if name === 'chevron-up'}
+		<path d="m7 17.5 7-7 7 7"/>
 	{:else if name === 'trash'}
 		<path d="M6 8h16M11 8V5.5h6V8M8 8l1 14.5h10L20 8M12 12v7M16 12v7"/>
 	{:else if name === 'download'}

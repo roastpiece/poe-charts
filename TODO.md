@@ -3,6 +3,8 @@
 ### Bugfixes
 - [x] ux: fix categories: create custom categories, so items are grouped like in game
 - [x] ux: when re-activating tab, the rendering fails, while trying to reload data
+- [x] ui: mobile: chevron up missing
+- [x] ui: mobile: price still missaligned
 
 ### Features
 - [x] harden deployment.
