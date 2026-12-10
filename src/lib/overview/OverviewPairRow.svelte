@@ -21,7 +21,8 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_redundant_roles (mobile rows use CSS grid) -->
-<tr role="row" class={{ striped, alternate }}>
+<tr role="row" class={{ striped, alternate }} data-overview-file={pair.fileKey}
+	data-overview-alternate={alternate ? '' : undefined}>
 	<td class="pair" role="cell">
 		<div class="pair-content">
 			{#if disclosure}

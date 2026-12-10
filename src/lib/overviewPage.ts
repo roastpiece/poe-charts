@@ -47,8 +47,9 @@ export type OverviewPageData = {
 	page: number;
 	pageSize: number;
 	total: number;
-	/** Unix seconds of the newest tick for the selected league. */
+	/** Unix seconds of the newest tick in the displayed leaderboard. */
 	latestTs: number | null;
+	snapshotRevision: string | null;
 	divineIcon: string | null;
 	pairs: OverviewPairRow[];
 };
@@ -70,12 +71,15 @@ export const overviewSubrowsInputSchema = v.object({
 	category: v.string(),
 	item: v.string(),
 	sort: v.picklist(['base', 'quote', 'divine']),
-	endTs: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(2_147_483_647)),
-	baseItem: v.pipe(v.string(), v.nonEmpty()),
-	leaderFileKey: v.pipe(v.string(), v.nonEmpty())
+	revision: v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,18}$/)),
+	baseItem: v.pipe(v.string(), v.nonEmpty())
 });
 
 export type OverviewSubrowsInput = v.InferOutput<typeof overviewSubrowsInputSchema>;
+
+export type OverviewSubrowsResult =
+	| { status: 'ok'; rows: OverviewPairDetails[] }
+	| { status: 'stale' };
 
 export const readOverviewInput = ({ searchParams }: { searchParams: Pick<URLSearchParams, 'get'> }): OverviewInput => ({
 	realm: searchParams.get('realm'),

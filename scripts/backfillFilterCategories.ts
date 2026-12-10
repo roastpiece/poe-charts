@@ -1,4 +1,5 @@
 import { closePool, query } from '../src/lib/common/db/pool.ts';
+import { refreshOverviewLeaderboards } from '../src/lib/common/db/refresh.ts';
 import { createLogger } from '../src/lib/common/logger.ts';
 import { loadItemDescriptions } from '../src/lib/items.ts';
 import { REALMS, type Realm } from '../src/lib/common/realm.ts';
@@ -38,9 +39,12 @@ const backfillRealm = async (realm: Realm): Promise<void> => {
 		 updated AS (
 		   UPDATE markets AS m
 		   SET base_filter_category = matched.base_category,
-		       quote_filter_category = matched.quote_category
+		       quote_filter_category = matched.quote_category,
+		       leaderboard_end_ts = NULL
 		   FROM matched
 		   WHERE m.id = matched.id
+		     AND (m.base_filter_category, m.quote_filter_category)
+		         IS DISTINCT FROM (matched.base_category, matched.quote_category)
 		   RETURNING m.id
 		 )
 		 SELECT (SELECT COUNT(*)::int FROM updated) AS updated,
@@ -50,6 +54,7 @@ const backfillRealm = async (realm: Realm): Promise<void> => {
 	);
 
 	const counts = result[0];
+	await refreshOverviewLeaderboards(realm);
 	log.info('filter_categories.backfilled', 'Backfilled market filter categories', {
 		realm,
 		updated: Number(counts?.updated ?? 0),

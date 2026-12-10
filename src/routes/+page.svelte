@@ -15,25 +15,27 @@
 	import { overviewCacheKey, withOverviewRefreshResult, writeOverviewCache } from '#lib/overviewClientCache.ts';
 	import { readOverviewInput } from '#lib/overviewPage.ts';
 	import { getOverview } from '#lib/overview.remote.ts';
-	import { readOverviewScroll, saveOverviewScroll } from '#lib/overviewScroll.ts';
+	import { captureOverviewAnchor, findOverviewRow, readSavedOverview, saveOverviewScroll, type OverviewReturnAnchor } from '#lib/overviewScroll.ts';
 	import { onMount, tick } from 'svelte';
 
 	const dialogTitle = $props.id();
 
 	let { data } = $props();
 	let filtersForm: HTMLFormElement;
+	const attachFiltersForm = (form: HTMLFormElement) => { filtersForm = form; };
 	let filtersOpen = $state(false);
 	const closeFilters = () => { filtersOpen = false; };
-	let itemInput = $state('');
-	let selectedItem = $state('');
-	let draftCategory = $state('');
-	let draftSort = $state('divine');
 	let refreshFailed = $state(false);
 	let refreshing = $state(false);
 	let showTrends = $state(false);
+	let returnAnchor = $state.raw<OverviewReturnAnchor>();
 
 	const sortLabels = { divine: 'Value traded', base: 'Base traded', quote: 'Quote traded' } as const;
 	const selectedItemLabel = $derived(data.items.find((item) => item.id === data.item)?.label ?? '');
+	let itemInput = $derived(selectedItemLabel);
+	let selectedItem = $derived(data.item);
+	let draftCategory = $derived(data.category);
+	let draftSort = $derived(data.sort);
 	const itemChoices = $derived<ComboboxOption[]>(
 		data.items.filter((item) => item.label.toLowerCase().includes(itemInput.trim().toLowerCase()))
 			.slice(0, 120).map((item) => ({ id: item.id, primary: item.label }))
@@ -43,14 +45,6 @@
 	const rangeEnd = $derived(Math.min(data.page * data.pageSize, data.total));
 	const loading = $derived(navigating.to != null || refreshing);
 	const chartHref = $derived(`/chart?${new URLSearchParams({ realm: data.realm, league: data.league })}`);
-
-	$effect(() => {
-		selectedItem = data.item;
-		itemInput = selectedItemLabel;
-		draftCategory = data.category;
-		draftSort = data.sort;
-		refreshFailed = false;
-	});
 
 	const refreshOverview = async () => {
 		const input = readOverviewInput(page.url);
@@ -119,21 +113,40 @@
 	};
 
 	beforeNavigate((navigation) => {
-		if (navigation.shallow || navigation.to?.url.pathname !== '/chart') return;
+		if (navigation.shallow) return;
+		returnAnchor = undefined;
+		if (navigation.to?.url.pathname !== '/chart') return;
 		const input = { ...readOverviewInput(page.url), realm: data.realm, league: data.league };
-		saveOverviewScroll(`${page.url.pathname}${page.url.search}`, window.scrollY, input);
+		const anchor = captureOverviewAnchor(navigation.to.url, data.snapshotRevision);
+		saveOverviewScroll(`${page.url.pathname}${page.url.search}`, window.scrollY, input, anchor);
 		if (!data.marketLoadError) writeOverviewCache(overviewCacheKey(input), data);
 	});
 
+	const scrollToMarketRow = (row: HTMLTableRowElement, viewportTop: number) => {
+		window.scrollBy(0, row.getBoundingClientRect().top - viewportTop);
+	};
+
+	const restoreMarketRow = (baseItem: string, fileKey: string) => {
+		const anchor = returnAnchor;
+		if (anchor?.baseItem !== baseItem || anchor.fileKey !== fileKey || anchor.revision !== data.snapshotRevision) return;
+		const row = findOverviewRow(baseItem, fileKey);
+		if (row) scrollToMarketRow(row, anchor.viewportTop);
+	};
+
 	afterNavigate((navigation) => {
 		if (navigation.shallow) return;
+		refreshFailed = false;
 		if (!navigation.from || navigation.from.url.pathname === '/chart') {
 			trackPageView(data.browserAnalyticsEnabled, { path: '/', realm: data.realm, league: data.league });
 		}
-		if (navigation.from?.url.pathname === '/chart') {
-			const top = readOverviewScroll(`${page.url.pathname}${page.url.search}`);
-			if (top != null) window.scrollTo(0, top);
-		}
+		if (navigation.from?.url.pathname !== '/chart') return;
+		const saved = readSavedOverview();
+		if (saved?.href !== `${page.url.pathname}${page.url.search}`) return;
+		const { anchor, top } = saved;
+		const parent = anchor && findOverviewRow(anchor.baseItem);
+		if (parent) scrollToMarketRow(parent, anchor.viewportTop);
+		else window.scrollTo(0, top);
+		if (parent && anchor.alternate && anchor.revision === data.snapshotRevision) returnAnchor = anchor;
 	});
 </script>
 
@@ -172,7 +185,7 @@
 		<DataAsOf ts={data.latestTs} />
 	</div>
 
-	<form id="overview-filters" method="GET" bind:this={filtersForm} onsubmit={() => { filtersOpen = false; }}>
+	<form id="overview-filters" method="GET" {@attach attachFiltersForm} onsubmit={() => { filtersOpen = false; }}>
 		<input type="hidden" name="item" value={selectedItem} />
 		<input type="hidden" name="category" value={draftCategory} />
 		<input type="hidden" name="sort" value={draftSort} />
@@ -251,9 +264,14 @@
 						</th>
 					</tr>
 				</thead>
-				{#key JSON.stringify([data.realm, data.league, data.category, data.item, data.sort, data.page, data.latestTs])}
+				{#key JSON.stringify([data.realm, data.league, data.category, data.item, data.sort, data.page, data.latestTs, data.snapshotRevision])}
 					{#each data.pairs as pair, index (pair.baseItem)}
-						<OverviewPairGroup {pair} {data} {showTrends} striped={index % 2 === 1} />
+						{@const restoreFileKey = returnAnchor?.baseItem === pair.baseItem && returnAnchor.revision === data.snapshotRevision
+							? returnAnchor.fileKey : undefined}
+						{#key restoreFileKey}
+							<OverviewPairGroup {pair} {data} {showTrends} striped={index % 2 === 1} {restoreFileKey}
+								onrestored={restoreMarketRow} onrefresh={() => void refreshOverview()} />
+						{/key}
 					{/each}
 				{/key}
 			</table>

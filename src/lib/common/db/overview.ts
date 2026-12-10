@@ -1,3 +1,4 @@
+import type { SQL } from 'bun';
 import { CHAOS_ORB, DIVINE_ORB, preferredMarketQuote } from '../marketQuote.ts';
 import type { Realm } from '../realm.ts';
 import { query } from './pool.ts';
@@ -100,7 +101,8 @@ const latestCounterMarket = async (
 	realm: Realm,
 	league: string,
 	items: string[],
-	counter: string
+	counter: string,
+	client?: SQL
 ): Promise<Map<string, RatioTick>> => {
 	const latest = new Map<string, RatioTick>();
 	if (items.length === 0) return latest;
@@ -121,7 +123,8 @@ const latestCounterMarket = async (
 		     (base_item = ANY($3::text[]) AND quote_item = $4)
 		     OR (quote_item = ANY($3::text[]) AND base_item = $4)
 		   )`,
-		[realm, league, items, counter]
+		[realm, league, items, counter],
+		client
 	);
 
 	for (const row of result) {
@@ -297,32 +300,15 @@ const pageSlice = <T>(rows: T[], page: number, pageSize: number): T[] => {
 	return rows.slice(offset, offset + size);
 };
 
-type LeaderboardQuery = {
-	sort: OverviewSort;
-	endTs: number;
-	item?: string | null;
-} & ({ page: number; pageSize: number } | { baseItem: string; leaderFileKey: string });
-
-const STORED_SORT_COLUMN: Record<OverviewSort, string> = {
-	base: 'volume_base_24h',
-	quote: 'volume_quote_24h',
-	divine: 'divine_volume_24h'
-};
-
 const loadOrientedPairs = async (
 	realm: Realm,
 	league: string,
 	category: string,
 	item: string | null,
 	endTs: number,
-	displayedBase?: string
+	client?: SQL
 ): Promise<StoredPair[]> => {
-	const selected = displayedBase
-		? `SELECT ${PAIR_COLUMNS}
-		   FROM markets
-		   WHERE realm = $1 AND league = $2 AND (base_item = $3 OR quote_item = $3)
-		     AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)`
-		: item
+	const selected = item
 		? `SELECT ${PAIR_COLUMNS}
 		   FROM markets
 		   WHERE realm = $1
@@ -345,16 +331,15 @@ const loadOrientedPairs = async (
 			   FROM markets
 			   WHERE realm = $1
 			     AND league = $2`;
-	const params = displayedBase
-		? [realm, league, displayedBase, item, endTs, VOLUME_WINDOW_SECONDS]
-		: item || category
+	const params = item || category
 		? [realm, league, item ?? category, endTs, VOLUME_WINDOW_SECONDS]
 		: [realm, league, endTs, VOLUME_WINDOW_SECONDS];
 	const endTsParam = `$${params.length - 1}`;
 	const windowParam = `$${params.length}`;
 	const result = await query<OverviewPairRow>(
 		overviewPairsSql(selected, endTsParam, windowParam),
-		params
+		params,
+		client
 	);
 
 	return result
@@ -384,11 +369,16 @@ const loadOrientedPairs = async (
 				tick
 			});
 		})
-		.filter((pair) => (!displayedBase || pair.baseItem === displayedBase) &&
-			(item != null || matchesDisplayedCategory(pair, category)));
+		.filter((pair) => item != null || matchesDisplayedCategory(pair, category));
 };
 
-const attachDivineVolumes = async (realm: Realm, league: string, pairs: StoredPair[]): Promise<TopPair[]> => {
+const attachDivineVolumes = async (
+	realm: Realm,
+	league: string,
+	pairs: StoredPair[],
+	client?: SQL
+): Promise<TopPair[]> => {
+	if (pairs.length === 0) return [];
 	const quoteItems = [
 		...new Set(
 			pairs
@@ -397,9 +387,9 @@ const attachDivineVolumes = async (realm: Realm, league: string, pairs: StoredPa
 		)
 	];
 	const [chaosDivineMarkets, chaosMarkets, divineMarkets] = await Promise.all([
-		latestCounterMarket(realm, league, [CHAOS_ORB], DIVINE_ORB),
-		latestCounterMarket(realm, league, quoteItems, CHAOS_ORB),
-		latestCounterMarket(realm, league, quoteItems, DIVINE_ORB)
+		latestCounterMarket(realm, league, [CHAOS_ORB], DIVINE_ORB, client),
+		latestCounterMarket(realm, league, quoteItems, CHAOS_ORB, client),
+		latestCounterMarket(realm, league, quoteItems, DIVINE_ORB, client)
 	]);
 	const chaosDivine = chaosDivineMarkets.get(CHAOS_ORB) ?? null;
 	const divinesPerChaos = chaosDivine ? priceInCounter(chaosDivine, CHAOS_ORB, DIVINE_ORB) : null;
@@ -426,155 +416,49 @@ const attachDivineVolumes = async (realm: Realm, league: string, pairs: StoredPa
 };
 
 /** Every pair with 24h volume in the league, oriented and priced in divines. */
-export const computeLeagueRankedPairs = async (realm: Realm, league: string, endTs: number): Promise<TopPair[]> => {
-	const oriented = await loadOrientedPairs(realm, league, '', null, endTs);
-	return attachDivineVolumes(realm, league, oriented);
+export const computeLeagueRankedPairs = async (
+	realm: Realm,
+	league: string,
+	endTs: number,
+	client: SQL
+): Promise<TopPair[]> => {
+	const oriented = await loadOrientedPairs(realm, league, '', null, endTs, client);
+	return attachDivineVolumes(realm, league, oriented, client);
 };
 
-export const leaderboardIsFresh = async (realm: Realm, league: string, endTs: number): Promise<boolean> => {
-	const result = await query<{ stale: boolean }>(
-		`SELECT EXISTS (
-		   SELECT 1
-		   FROM markets
-		   WHERE realm = $1
-		     AND league = $2
-		     AND leaderboard_end_ts IS DISTINCT FROM $3::int
-		 ) AS stale`,
-		[realm, league, endTs]
-	);
-	return result[0]?.stale !== true;
-};
-
-const listStoredTopPairs = async (
+/** Bootstrap the overview while the league is awaiting its first published snapshot. */
+export const listTopPairsLive = async (
 	realm: Realm,
 	league: string,
 	category: string,
-	options: LeaderboardQuery
-): Promise<OverviewPairPage> => {
-	const item = options.item || null;
-	const order = `${STORED_SORT_COLUMN[options.sort]} DESC NULLS LAST, file_key COLLATE "C"`;
-	const filters = [realm, league, category, item];
-	const filtered = `SELECT file_key, base_item, quote_item,
-	       COALESCE(displayed_base_item, base_item) AS displayed_base_item,
-	       COALESCE(displayed_quote_item, quote_item) AS displayed_quote_item,
-	       volume_base_24h, volume_quote_24h, divine_volume_24h
-		FROM markets
-		WHERE realm = $1 AND league = $2
-		  AND ($4::text IS NOT NULL OR $3 = '' OR displayed_filter_category = $3)
-		  AND ($4::text IS NULL OR base_item = $4 OR quote_item = $4)
-		  AND (volume_base_24h > 0 OR volume_quote_24h > 0)`;
-
-	const statement = 'baseItem' in options
-		? `SELECT *, false AS has_alternates, 0 AS total
-		   FROM (${filtered}) pairs
-		   WHERE displayed_base_item = $5 AND file_key <> $6
-		   ORDER BY ${order}`
-		: `WITH ranked AS (
-		     SELECT *, ROW_NUMBER() OVER (PARTITION BY displayed_base_item ORDER BY ${order}) AS position,
-		            COUNT(*) OVER (PARTITION BY displayed_base_item) > 1 AS has_alternates
-		     FROM (${filtered}) pairs
-		   ), leaders AS (
-		     SELECT * FROM ranked WHERE position = 1
-		   ), bounds AS (
-		     SELECT COUNT(*)::int AS total,
-		            GREATEST(LEAST($5::int, CEIL(COUNT(*)::numeric / $6::int)::int) - 1, 0) * $6::int AS offset_rows
-		     FROM leaders
-		   )
-		   SELECT leaders.*, bounds.total
-		   FROM bounds
-		   LEFT JOIN LATERAL (
-		     SELECT * FROM leaders
-		     ORDER BY ${order}
-		     LIMIT $6::int OFFSET bounds.offset_rows
-		   ) leaders ON true
-		   ORDER BY ${order}`;
-	const params = 'baseItem' in options
-		? [...filters, options.baseItem, options.leaderFileKey]
-		: [...filters, Math.min(options.page, 2_147_483_647), options.pageSize];
-	const result = await query<{
-		file_key: string | null;
-		base_item: string | null;
-		quote_item: string | null;
-		displayed_base_item: string | null;
-		displayed_quote_item: string | null;
-		volume_base_24h: number | null;
-		volume_quote_24h: number | null;
-		divine_volume_24h: number | null;
-		has_alternates: boolean | null;
-		total: number;
-	}>(statement, params);
-
-	const total = result[0]?.total ?? 0;
-	return {
-		total,
-		pairs: result.flatMap((row) => {
-			if (row.file_key == null || row.base_item == null || row.quote_item == null) return [];
-			return [
-				{
-					fileKey: row.file_key,
-					storedBaseItem: row.base_item,
-					storedQuoteItem: row.quote_item,
-					baseItem: row.displayed_base_item ?? row.base_item,
-					quoteItem: row.displayed_quote_item ?? row.quote_item,
-					hasAlternates: row.has_alternates === true,
-					baseVolume: Number(row.volume_base_24h ?? 0),
-					quoteVolume: Number(row.volume_quote_24h ?? 0),
-					divineVolume: row.divine_volume_24h == null ? null : Number(row.divine_volume_24h)
-				}
-			];
-		})
-	};
-};
-
-const listTopPairsLive = async (
-	realm: Realm,
-	league: string,
-	category: string,
-	options: LeaderboardQuery
-): Promise<OverviewPairPage> => {
-	const alternatives = 'baseItem' in options ? options : null;
-	const oriented = await loadOrientedPairs(realm, league, category, options.item || null, options.endTs, alternatives?.baseItem);
-	const candidates = alternatives ? oriented.filter((pair) => pair.fileKey !== alternatives.leaderFileKey) : oriented;
-	const { sort } = options;
-	const value = (pair: StoredPair | TopPair): number => {
-		if (sort === 'quote') return pair.quoteVolume;
-		if (sort === 'base') return pair.baseVolume;
-		return 'divineVolume' in pair ? pair.divineVolume ?? -Infinity : -Infinity;
-	};
-	const counts = new Map<string, number>();
-	const select = <Pair extends StoredPair | TopPair>(pairs: Pair[]) => {
-		const ordered = pairs.toSorted((a, b) => value(b) - value(a) || byFileKey(a, b));
-		if (!('page' in options)) return { selected: ordered, total: ordered.length };
-
-		const leaders = ordered.filter(({ baseItem }) => {
-			const count = counts.get(baseItem) ?? 0;
-			counts.set(baseItem, count + 1);
-			return count === 0;
-		});
-		return { selected: pageSlice(leaders, options.page, options.pageSize), total: leaders.length };
-	};
-	const rank = async () => {
-		if (sort === 'divine') return select(await attachDivineVolumes(realm, league, candidates));
-		const { selected, total } = select(candidates);
-		return { selected: await attachDivineVolumes(realm, league, selected), total };
-	};
-	const { selected, total } = await rank();
-	return {
-		total,
-		pairs: selected.map((pair) => ({ ...pair, hasAlternates: (counts.get(pair.baseItem) ?? 0) > 1 }))
-	};
-};
-
-export const listTopPairsByCategory = async (
-	realm: Realm,
-	league: string,
-	category: string,
-	options: LeaderboardQuery
-): Promise<OverviewPairPage> => {
-	if (await leaderboardIsFresh(realm, league, options.endTs)) {
-		return listStoredTopPairs(realm, league, category, options);
+	{ sort, endTs, item, page, pageSize }: {
+		sort: OverviewSort;
+		endTs: number;
+		item: string;
+		page: number;
+		pageSize: number;
 	}
-	return listTopPairsLive(realm, league, category, options);
+): Promise<OverviewPairPage> => {
+	const oriented = await loadOrientedPairs(realm, league, category, item || null, endTs);
+	const firstPerBase = <Pair extends StoredPair | TopPair>(
+		pairs: Pair[],
+		value: (pair: Pair) => number
+	): Pair[] => {
+		const bases = new Set<string>();
+		return pairs.toSorted((a, b) => value(b) - value(a) || byFileKey(a, b)).filter(({ baseItem }) => {
+			if (bases.has(baseItem)) return false;
+			bases.add(baseItem);
+			return true;
+		});
+	};
+	if (sort === 'divine') {
+		const leaders = firstPerBase(await attachDivineVolumes(realm, league, oriented), (pair) => pair.divineVolume ?? -Infinity);
+		return { total: leaders.length, pairs: pageSlice(leaders, page, pageSize).map((pair) => ({ ...pair, hasAlternates: false })) };
+	}
+
+	const leaders = firstPerBase(oriented, sort === 'quote' ? (pair) => pair.quoteVolume : (pair) => pair.baseVolume);
+	const selected = await attachDivineVolumes(realm, league, pageSlice(leaders, page, pageSize));
+	return { total: leaders.length, pairs: selected.map((pair) => ({ ...pair, hasAlternates: false })) };
 };
 
 type SparklineTickRow = {

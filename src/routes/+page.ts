@@ -41,6 +41,7 @@ export const load: PageLoad = async ({ url, setHeaders, depends }) => {
 			pageSize: 50,
 			total: 0,
 			latestTs: null,
+			snapshotRevision: null,
 			divineIcon: null,
 			pairs: []
 		};

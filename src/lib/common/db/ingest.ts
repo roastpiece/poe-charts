@@ -39,6 +39,12 @@ export const upsertMarket = async (
 		`INSERT INTO markets (realm, league, market_id, base_item, quote_item, base_filter_category, quote_filter_category)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (realm, league, market_id) DO UPDATE SET
+		   leaderboard_end_ts = CASE
+		     WHEN (markets.base_item, markets.quote_item, markets.base_filter_category, markets.quote_filter_category)
+		          IS DISTINCT FROM
+		          (EXCLUDED.base_item, EXCLUDED.quote_item, EXCLUDED.base_filter_category, EXCLUDED.quote_filter_category)
+		     THEN NULL ELSE markets.leaderboard_end_ts
+		   END,
 		   base_item = EXCLUDED.base_item,
 		   quote_item = EXCLUDED.quote_item,
 		   base_filter_category = EXCLUDED.base_filter_category,

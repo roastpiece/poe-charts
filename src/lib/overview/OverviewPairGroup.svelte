@@ -1,13 +1,17 @@
 <script lang="ts">
 	import { getOverviewSubrows } from '#lib/overview.remote.ts';
 	import type { OverviewPageData, OverviewPairDetails, OverviewPairRow } from '#lib/overviewPage.ts';
+	import { onMount, tick } from 'svelte';
 	import PairRow from './OverviewPairRow.svelte';
 
-	let { pair, data, showTrends, striped }: {
+	let { pair, data, showTrends, striped, restoreFileKey, onrestored, onrefresh }: {
 		pair: OverviewPairRow;
-		data: Pick<OverviewPageData, 'realm' | 'league' | 'category' | 'item' | 'sort' | 'latestTs' | 'divineIcon'>;
+		data: Pick<OverviewPageData, 'realm' | 'league' | 'category' | 'item' | 'sort' | 'snapshotRevision' | 'divineIcon'>;
 		showTrends: boolean;
 		striped: boolean;
+		restoreFileKey?: string;
+		onrestored: (baseItem: string, fileKey: string) => void;
+		onrefresh: () => void;
 	} = $props();
 
 	const controls = $props.id();
@@ -15,20 +19,20 @@
 	let rows = $state.raw<OverviewPairDetails[]>();
 	let loading = $state(false);
 	let failed = $state(false);
+	let stale = $state(false);
 
 	const load = async () => {
-		const { realm, league, category, item, sort, latestTs } = data;
-		if (latestTs == null || rows || loading) return;
+		const { realm, league, category, item, sort, snapshotRevision: revision } = data;
+		if (revision === null || rows || loading || stale) return;
 
 		loading = true;
 		failed = false;
-		const request = getOverviewSubrows({
-			realm, league, category, item, sort, endTs: latestTs,
-			baseItem: pair.baseItem, leaderFileKey: pair.fileKey
-		});
 		try {
+			const request = getOverviewSubrows({ realm, league, category, item, sort, revision, baseItem: pair.baseItem });
 			if (request.error) await request.refresh();
-			rows = await request;
+			const result = await request;
+			if (result.status === 'ok') rows = result.rows;
+			else stale = true;
 		} catch {
 			failed = true;
 		} finally {
@@ -40,16 +44,30 @@
 		expanded = !expanded;
 		if (expanded) void load();
 	};
+
+	const restore = async (fileKey: string) => {
+		expanded = true;
+		await load();
+		await tick();
+		if (expanded && restoreFileKey === fileKey && rows?.some((row) => row.fileKey === fileKey)) {
+			onrestored(pair.baseItem, fileKey);
+		}
+	};
+
+	onMount(() => {
+		const fileKey = restoreFileKey;
+		if (fileKey && pair.hasAlternates) void restore(fileKey);
+	});
 </script>
 
 <!-- svelte-ignore a11y_no_redundant_roles (mobile CSS changes the native table display) -->
-<tbody role="rowgroup">
+<tbody role="rowgroup" data-overview-group={pair.baseItem}>
 	<PairRow {pair} {showTrends} {striped} divineIcon={data.divineIcon}
 		disclosure={pair.hasAlternates ? { expanded, controls, ontoggle: toggle } : undefined} />
 </tbody>
 {#if pair.hasAlternates}
 	<!-- svelte-ignore a11y_no_redundant_roles (mobile CSS changes the native table display) -->
-	<tbody id={controls} role="rowgroup" hidden={!expanded}>
+	<tbody id={controls} role="rowgroup" data-overview-group={pair.baseItem} hidden={!expanded}>
 		{#if expanded}
 			{#if rows?.length}
 				{#each rows as row (row.fileKey)}
@@ -60,6 +78,9 @@
 					<td colspan="6">
 						{#if loading}
 							<span role="status">Loading pairs…</span>
+						{:else if stale}
+							<span role="status">The leaderboard has updated.</span>
+							<button type="button" onclick={onrefresh}>Refresh overview</button>
 						{:else if failed}
 							<span role="alert">Could not load pairs.</span>
 							<button type="button" onclick={() => void load()}>Retry</button>
