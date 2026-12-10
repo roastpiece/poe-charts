@@ -1,6 +1,6 @@
 import { command, getRequestEvent, query } from '$app/server';
 import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
-import { countChart } from '#lib/analytics/counts.server.ts';
+import { allowChartCountAttempt, countChart } from '#lib/analytics/counts.server.ts';
 import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
 import { findMarket, listPairHistory } from '#lib/common/db/series.ts';
 import { itemLabel, loadItemNames } from '#lib/items.ts';
@@ -14,7 +14,9 @@ const chartViews = metrics.getMeter('poe-charts').createCounter('poe_charts.char
 });
 
 function canCountChart(): boolean {
-	return serverCountsEnabled() && getRequestEvent().cookies.get(OPT_OUT_COOKIE) === '1';
+	if (!serverCountsEnabled()) return false;
+	const { cookies, getClientAddress } = getRequestEvent();
+	return cookies.get(OPT_OUT_COOKIE) === '1' && allowChartCountAttempt(getClientAddress);
 }
 
 export const getPairHistory = query(pairHistoryInput, listPairHistory);

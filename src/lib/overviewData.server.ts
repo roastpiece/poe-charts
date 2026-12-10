@@ -12,8 +12,8 @@ import {
 import { DIVINE_ORB } from '#lib/common/marketQuote.ts';
 import { parseRealm, type Realm } from '#lib/common/realm.ts';
 import { itemIconUrl, itemKey, itemLabel, loadItemNames, loadItemsByPath } from '#lib/items.ts';
-import type { OverviewInput, OverviewPageData, OverviewPairRow } from '#lib/overviewPage.ts';
-import { cachedOverviewItems, cachedOverviewPairs } from '#lib/serverCache.server.ts';
+import type { OverviewInput, OverviewPageData } from '#lib/overviewPage.ts';
+import { cachedOverviewItems, cachedOverviewPairs, type OverviewPairs } from '#lib/serverCache.server.ts';
 
 const overviewPage = (value: string | null): number => {
 	const parsed = Number(value);
@@ -28,7 +28,7 @@ const buildPairs = async (
 	item: string,
 	page: number,
 	endTs: number
-): Promise<{ pairs: OverviewPairRow[]; total: number; page: number }> => {
+): Promise<OverviewPairs> => {
 	const top = await listTopPairsByCategory(realm, league, category, {
 		sort,
 		endTs,
@@ -53,6 +53,7 @@ const buildPairs = async (
 	return {
 		total: top.total,
 		page: resolvedPage,
+		lastPage,
 		pairs: topPairs.map((pair, index) => {
 			const params = new URLSearchParams({
 				realm,
@@ -126,8 +127,8 @@ export const loadOverview = async (input: OverviewInput): Promise<OverviewPageDa
 	const requestedPage = overviewPage(input.page);
 	const built =
 		league && endTs != null
-			? await cachedOverviewPairs(realm, league, category, sort, item, requestedPage, endTs, () =>
-					buildPairs(realm, league, category, sort, item, requestedPage, endTs)
+			? await cachedOverviewPairs(realm, league, category, sort, item, requestedPage, endTs, (page) =>
+					buildPairs(realm, league, category, sort, item, page, endTs)
 				)
 			: { pairs: [], total: 0, page: 1 };
 

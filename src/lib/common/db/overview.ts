@@ -445,7 +445,10 @@ const listStoredTopPairs = async (
 ): Promise<OverviewPairPage> => {
 	const item = options.item || null;
 	const pageSize = Math.max(1, Math.floor(options.pageSize));
-	const page = Number.isFinite(options.page) && options.page >= 1 ? Math.floor(options.page) : 1;
+	// The SQL clamps to the last page after binding the requested page as a PostgreSQL integer.
+	const page = Number.isFinite(options.page) && options.page >= 1
+		? Math.min(Math.floor(options.page), 2_147_483_647)
+		: 1;
 	const orderColumn = STORED_SORT_COLUMN[options.sort];
 	const result = await query<{
 		file_key: string | null;

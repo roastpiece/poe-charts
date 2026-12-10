@@ -12,10 +12,11 @@ type Entry<T> = {
 	value: Promise<T>;
 };
 
-type OverviewPairs = {
+export type OverviewPairs = {
 	pairs: OverviewPairRow[];
 	total: number;
 	page: number;
+	lastPage: number;
 };
 
 const remember = <T>(
@@ -47,6 +48,7 @@ const remember = <T>(
 
 const overviewItemCache = new Map<string, Entry<OverviewItemOption[]>>();
 const overviewPairCache = new Map<string, Entry<OverviewPairs>>();
+const overviewLastPageCache = new Map<string, Entry<number>>();
 
 export const cachedOverviewItems = (
 	realm: Realm,
@@ -55,22 +57,27 @@ export const cachedOverviewItems = (
 	load: () => Promise<OverviewItemOption[]>
 ): Promise<OverviewItemOption[]> => remember(overviewItemCache, `${realm}\0${league}\0${endTs}`, null, load);
 
-export const cachedOverviewPairs = (
+export const cachedOverviewPairs = async (
 	realm: Realm,
 	league: string,
 	category: string,
 	sort: OverviewSort,
 	item: string,
-	page: number,
+	requestedPage: number,
 	endTs: number,
-	load: () => Promise<OverviewPairs>
-): Promise<OverviewPairs> =>
-	remember(
-		overviewPairCache,
-		`${realm}\0${league}\0${category}\0${sort}\0${item}\0${page}\0${endTs}`,
-		null,
-		load
-	);
+	load: (page: number) => Promise<OverviewPairs>
+): Promise<OverviewPairs> => {
+	const scope = `${realm}\0${league}\0${category}\0${sort}\0${item}\0${endTs}`;
+	const pageKey = (page: number) => `${scope}\0${page}`;
+	const lastPage = await remember(overviewLastPageCache, scope, null, async () => {
+		// Share the first load while the page count for this snapshot is unknown.
+		const result = await load(requestedPage);
+		await remember(overviewPairCache, pageKey(result.page), null, async () => result);
+		return result.lastPage;
+	});
+	const page = Math.min(requestedPage, lastPage);
+	return remember(overviewPairCache, pageKey(page), null, () => load(page));
+};
 
 /** Fill the default overview for each realm. */
 export const warmServerCaches = async (): Promise<void> => {
