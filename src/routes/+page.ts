@@ -10,7 +10,10 @@ let loadedInBrowser = false;
 
 export const load: PageLoad = async ({ url, setHeaders, depends }) => {
 	depends('market:overview');
-	if (!browser) setHeaders({ 'cache-control': 'private, max-age=60' });
+	if (!browser) setHeaders({
+		'cache-control': 'private, max-age=60',
+		...(url.search ? { 'x-robots-tag': 'noindex' } : {})
+	});
 
 	const input = readOverviewInput(url);
 	const key = overviewCacheKey(input);

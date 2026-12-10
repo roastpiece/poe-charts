@@ -44,6 +44,17 @@
 	const rangeEnd = $derived(Math.min(data.page * data.pageSize, data.total));
 	const loading = $derived(navigating.to != null || refreshing);
 	const chartHref = $derived(`/chart?${new URLSearchParams({ realm: data.realm, league: data.league })}`);
+	const description = 'Browse Path of Exile currency exchange markets: trade volume, price change, and recent price history for the current league.';
+	const pageTitle = $derived(`${data.league ? `${data.league} Markets` : 'Markets'} | PoE Charts`);
+	const canonical = $derived(new URL('/', page.url.origin).href);
+	const socialImage = $derived(new URL('/app-icon-512.png', page.url.origin).href);
+	const websiteJsonLd = $derived(JSON.stringify({
+		'@context': 'https://schema.org',
+		'@type': 'WebSite',
+		name: 'PoE Charts',
+		url: canonical,
+		description
+	}).replaceAll('<', '\\u003c'));
 
 	const refreshOverview = async () => {
 		const input = readOverviewInput(page.url);
@@ -155,7 +166,23 @@
 </script>
 
 <svelte:head>
-	<title>{data.league ? `${data.league} Markets` : 'Markets'} | PoE Charts</title>
+	<title>{pageTitle}</title>
+	<meta name="description" content={description} />
+	<link rel="canonical" href={canonical} />
+	{#if page.url.search}
+		<meta name="robots" content="noindex" />
+	{/if}
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="PoE Charts" />
+	<meta property="og:title" content={pageTitle} />
+	<meta property="og:description" content={description} />
+	<meta property="og:url" content={canonical} />
+	<meta property="og:image" content={socialImage} />
+	<meta name="twitter:card" content="summary" />
+	<meta name="twitter:title" content={pageTitle} />
+	<meta name="twitter:description" content={description} />
+	<meta name="twitter:image" content={socialImage} />
+	<svelte:element this={"script"} type="application/ld+json">{websiteJsonLd}</svelte:element>
 </svelte:head>
 
 <MarketHeader marketsHref={page.url.pathname + page.url.search} {chartHref}

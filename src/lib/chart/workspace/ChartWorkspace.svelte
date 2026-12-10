@@ -113,6 +113,7 @@
 
 <svelte:head>
 	<title>{data.selectedPair ? `${data.selectedPair.label}${data.league ? ` · ${data.league}` : ''}` : 'Chart'} | PoE Charts</title>
+	<meta name="robots" content="noindex" />
 </svelte:head>
 
 

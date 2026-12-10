@@ -2,15 +2,15 @@
 
 ### Bugfixes
 - [x] ux: fix categories: create custom categories, so items are grouped like in game
-- [ ] ux: when re-activating tab, the rendering fails, while trying to reload data
+- [x] ux: when re-activating tab, the rendering fails, while trying to reload data
 
 ### Features
 - [x] harden deployment.
 - [x] fix favicon on mobile. create manifest
 - [x] show other exchange rates for pair (eg chaos rate when divine is quote)
 - [x] Landing page?
+- [x] SEO
 - [ ] expand about page. add privacy policy and other legal stuff.
-- [ ] SEO
 - [ ] fetch script: retry update, when no new data was available after the hour
 - [ ] add "AI" chat
 
