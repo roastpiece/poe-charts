@@ -8,9 +8,9 @@
 - [x] harden deployment.
 - [x] fix favicon on mobile. create manifest
 - [x] show other exchange rates for pair (eg chaos rate when divine is quote)
+- [x] Landing page?
 - [ ] expand about page. add privacy policy and other legal stuff.
 - [ ] SEO
-- [ ] Landing page?
 - [ ] fetch script: retry update, when no new data was available after the hour
 - [ ] add "AI" chat
 
@@ -29,13 +29,14 @@
   - [x] extend settings: colour(s), custom settings
   - [x] auto choose default location: pane/overlay based on indicator type
 - [x] hovering the pair title should not move the chart. currently it rescales the price axis
-- [ ] overhaul sidebar on chart & buttons.
-- [ ] chart -> markets side view:
+- [x] overhaul sidebar on chart & buttons.
+- [x] chart -> markets side view:
   - should fetch exchange rate for saved pairs
   - add filters for category
   - add paging
   - improve ui
     - consistent height, handle long names better
+- [ ] better visually seperate grouped rows (overview and chart market sidebar)
     
 ### Verifications
 - [ ] Test league start behaviour, when not enough data points are available
