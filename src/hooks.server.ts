@@ -1,9 +1,6 @@
 import { DATABASE_URL } from '$app/env/private';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
-import { serverCountsEnabled } from '#lib/analytics/config.server.ts';
-import { countOverview } from '#lib/analytics/counts.server.ts';
-import { OPT_OUT_COOKIE } from '#lib/analytics/preferences.ts';
 import { configurePool } from '#lib/common/db/pool.ts';
 import { warmServerCaches } from '#lib/serverCache.server.ts';
 import { createLogger, errorFields } from '#lib/common/logger.ts';
@@ -52,15 +49,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const started = performance.now();
 	try {
 		const response = await resolve(event);
-		if (
-			serverCountsEnabled() &&
-			event.route.id === '/' &&
-			event.request.method === 'GET' &&
-			response.headers.get('content-type')?.startsWith('text/html')
-		) {
-			response.headers.set('cache-control', 'private, no-store');
-			if (response.ok && event.cookies.get(OPT_OUT_COOKIE) === '1') await countOverview();
-		}
 		logFailedResponse(event, response.status, started);
 		return response;
 	} catch (error) {

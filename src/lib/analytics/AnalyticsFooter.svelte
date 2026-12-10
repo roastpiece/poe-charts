@@ -3,7 +3,7 @@
 	import { browserAnalyticsOptedOut } from './preferences';
 	import { setAnalyticsOptOut } from './preferences.remote';
 
-	let { browserEnabled, serverEnabled }: { browserEnabled: boolean; serverEnabled: boolean } = $props();
+	let { browserEnabled }: { browserEnabled: boolean } = $props();
 	let optedOut = $state(false);
 	let savingPreference = $state(false);
 	let preferenceError = $state(false);
@@ -49,10 +49,7 @@
 			Browser analytics are off. When enabled, this site uses Matomo to measure overview visits and chart pair views.
 		{/if}
 	</p>
-	{#if serverEnabled}
-		<p>When browser analytics are turned off, this site stores daily totals of overview page loads that reach the server and chart loads by pair.</p>
-	{/if}
-	{#if browserEnabled || serverEnabled}
+	{#if browserEnabled}
 		<button type="button" onclick={togglePreference} disabled={savingPreference}>
 			{optedOut ? 'Turn on browser analytics' : 'Turn off browser analytics'}
 		</button>

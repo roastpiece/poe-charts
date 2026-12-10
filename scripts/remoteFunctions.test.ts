@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import type { Cookies } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { clearVisitorId, readOrCreateVisitorId } from '../src/lib/analytics/visitorCookie.server.ts';
-import { cachedChartViewInput, initialMarketSeriesInput, marketSeriesInput, rangeError } from '../src/lib/chart/marketInput.ts';
+import { marketSeriesInput, rangeError } from '../src/lib/chart/marketInput.ts';
 import { MAX_SERIES_SPAN_SECONDS } from '../src/lib/common/seriesLimits.ts';
 import { overviewCacheKey } from '../src/lib/overviewClientCache.ts';
 import { overviewInputSchema, readOverviewInput } from '../src/lib/overviewPage.ts';
@@ -37,16 +37,6 @@ test('series require a supported realm and safe integer bounds', () => {
 	expect(rangeError(100, 100 + MAX_SERIES_SPAN_SECONDS)).toBe(undefined);
 	expect(rangeError(100, 99) ?? '').toMatch(/Invalid timeframe/);
 	expect(rangeError(100, 101 + MAX_SERIES_SPAN_SECONDS) ?? '').toMatch(/90 days/);
-});
-
-test('chart analytics accept only a valid retry key when one is required or supplied', () => {
-	const market = { realm: 'poe2', league: 'Standard', marketFile: 'base-quote' };
-	const range = { ...market, start: 100, end: 200 };
-	expect(safeParse(initialMarketSeriesInput, range).success).toBeTruthy();
-	expect(safeParse(initialMarketSeriesInput, { ...range, retryKey: 'bad' }).success).toBe(false);
-	expect(safeParse(cachedChartViewInput, market).success).toBe(false);
-	expect(safeParse(cachedChartViewInput, { ...market, retryKey: 'a'.repeat(32) }).success).toBeTruthy();
-	expect(safeParse(cachedChartViewInput, { ...market, retryKey: 'A'.repeat(32) }).success).toBe(false);
 });
 
 test('visitor deletion targets the tracker path when the command receives no visitor cookie', () => {

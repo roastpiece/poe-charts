@@ -110,7 +110,7 @@
 
 
 <MarketHeader {marketsHref} {chartHref}
-	browserEnabled={Boolean(page.data.browserAnalyticsEnabled)} serverEnabled={Boolean(page.data.serverAnalyticsEnabled)}
+	browserEnabled={Boolean(page.data.browserAnalyticsEnabled)}
 	context={{ active: 'chart', realm: data.realm, league: data.league, leagues: data.leagueOptions, showPast: showPastLeagues,
 		disabled: data.loadingOptions, onrealmchange: data.onRealmChange, onleaguechange: data.onLeagueChange }} />
 

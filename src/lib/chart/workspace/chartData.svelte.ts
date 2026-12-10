@@ -6,7 +6,6 @@ import { comparisonLookaheadSeconds, dayOffset } from '#lib/chart/comparisonRang
 import { marketOptionsCacheKey, readMarketOptionsCache, readMarketOptionsMemory, writeMarketOptionsCache } from '#lib/chart/marketOptionsCache.ts';
 import { getPairHistory } from '#lib/chart/market.remote.ts';
 import { trackPageView } from '#lib/analytics/siteViews.ts';
-import { browserAnalyticsOptedOut, randomHex } from '#lib/analytics/preferences.ts';
 import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 import { SvelteMap } from 'svelte/reactivity';
 import { preferredMarketQuote } from '#lib/common/marketQuote.ts';
@@ -32,7 +31,6 @@ export function createChartData() {
 		realm: Realm;
 		league: string;
 		loaded: boolean;
-		retryKey?: string;
 	};
 	let selection: ChartSelection | undefined;
 
@@ -261,14 +259,9 @@ export function createChartData() {
 		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; forward?: boolean },
 		currentSelection?: ChartSelection
 	) => {
-		let initialRetryKey: string | undefined;
-		if (currentSelection && !currentSelection.loaded && page.data.serverAnalyticsEnabled && browserAnalyticsOptedOut()) {
-			initialRetryKey = currentSelection.retryKey ??= randomHex(16);
-		}
-
 		const result = await loader.fetchRange(
 			realm, league, marketFile, leagueLatest, start, end,
-			{ ...options, initialRetryKey },
+			options,
 			{
 				onError: (message) => {
 					error = message;

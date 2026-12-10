@@ -1,6 +1,6 @@
 import type { Realm } from '#lib/common/realm.ts';
 import { isHttpError } from '@sveltejs/kit';
-import { getMarketSeries, loadInitialMarketSeries, recordCachedChartView } from './market.remote';
+import { getMarketSeries, loadInitialMarketSeries } from './market.remote';
 import type { MarketSeriesInput } from './marketInput';
 import { lookupSeries, storeSeriesRange } from './seriesCache';
 import type { MarketSeriesEntry } from './types';
@@ -15,18 +15,9 @@ export type SeriesPublish = {
 	fitContent: boolean;
 };
 
-async function withTransportRetry<T>(run: () => Promise<T>, retry: boolean): Promise<T> {
+async function requestInitialSeries(range: MarketSeriesInput) {
 	try {
-		return await run();
-	} catch (error) {
-		if (isHttpError(error) || !retry) throw error;
-		return run();
-	}
-}
-
-async function requestInitialSeries(range: MarketSeriesInput, retryKey?: string) {
-	try {
-		return await withTransportRetry(() => loadInitialMarketSeries({ ...range, retryKey }), Boolean(retryKey));
+		return await loadInitialMarketSeries(range);
 	} catch (error) {
 		if (isHttpError(error)) throw error;
 		return null;
@@ -62,7 +53,7 @@ export class SeriesLoader {
 		leagueLatest: number | null,
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; initialRetryKey?: string },
+		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean },
 		hooks: {
 			onError: (message: string) => void;
 			onPublish: (publish: SeriesPublish) => void;
@@ -106,19 +97,16 @@ export class SeriesLoader {
 			}
 
 			const market = { realm: requestRealm, league: requestLeague, marketFile: requestMarketFile };
-			let useInitialCommand = Boolean(options.initialRetryKey) ||
-				(Boolean(options.initial) && this.initialRequestVersion !== options.currentRequestVersion);
-			let initialRangeHadData = false;
+			let useInitialCommand = options.initial && this.initialRequestVersion !== options.currentRequestVersion;
 
 			for (const [gapStart, gapEnd] of gaps) {
 				if (!stillCurrent()) return false;
 				const range = { ...market, start: gapStart, end: gapEnd };
 				if (useInitialCommand) this.initialRequestVersion = options.currentRequestVersion;
-				const initial = useInitialCommand ? await requestInitialSeries(range, options.initialRetryKey) : null;
+				const initial = useInitialCommand ? await requestInitialSeries(range) : null;
 				useInitialCommand = false;
 				const payload = initial ?? await readGap(range);
 
-				if (initial) initialRangeHadData = initial.data.length > 0;
 				hasData ||= payload.data.length > 0;
 				const [pairBase, pairQuote] = payload.marketPair;
 				if (pairBase && pairQuote) {
@@ -143,10 +131,6 @@ export class SeriesLoader {
 			}
 
 			if (!stillCurrent()) return false;
-			const retryKey = options.initialRetryKey;
-			if (retryKey && !initialRangeHadData && this.entries.size > 0) {
-				void withTransportRetry(() => recordCachedChartView({ ...market, retryKey }), true).catch(() => {});
-			}
 			publish();
 			return hasData ? 'data' : 'empty';
 		} catch (error) {

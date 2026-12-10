@@ -143,7 +143,7 @@
 </svelte:head>
 
 <MarketHeader marketsHref={page.url.pathname + page.url.search} {chartHref}
-	browserEnabled={Boolean(page.data.browserAnalyticsEnabled)} serverEnabled={Boolean(page.data.serverAnalyticsEnabled)}
+	browserEnabled={Boolean(page.data.browserAnalyticsEnabled)}
 	context={{ active: 'markets', realm: data.realm, league: data.league, leagues: data.leagues,
 		disabled: loading, onrealmchange: changeRealm, onleaguechange: () => void submitFilters() }} />
 

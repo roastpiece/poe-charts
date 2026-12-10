@@ -92,14 +92,6 @@ opt-out in a separate first-party cookie for up to one year. Turning browser
 analytics back on creates a new visitor ID on the next eligible view.
 The tracker is distributed under the [BSD 3-Clause license](static/licenses/site-view-6.0.0.txt).
 
-Set `ANALYTICS_SERVER_COUNTS=true` after running `bun run db:migrate` to enable
-server counts for opted-out browsers. This is off by default. The app stores
-daily UTC totals in `analytics_daily_counts` for overview HTML requests that
-reach the server and for the first successful load of each chart pair
-selection, including loads from the browser's chart cache. Retry keys expire
-after 24 hours and are removed during later aggregate writes. Docker Compose
-passes the flag through to the app container.
-
 ### Realm and league reports
 
 For the Matomo site configured above, create two Custom Dimensions named

@@ -2,12 +2,12 @@
 	import AnalyticsFooter from '#lib/analytics/AnalyticsFooter.svelte';
 	import AppVersion from '#lib/AppVersion.svelte';
 
-	let { browserEnabled, serverEnabled }: { browserEnabled: boolean; serverEnabled: boolean } = $props();
+	let { browserEnabled }: { browserEnabled: boolean } = $props();
 </script>
 
 <div class="about">
 	<p>PoE Charts is not affiliated with or endorsed by Grinding Gear Games.</p>
-	<AnalyticsFooter {browserEnabled} {serverEnabled} />
+	<AnalyticsFooter {browserEnabled} />
 	<AppVersion />
 </div>
 

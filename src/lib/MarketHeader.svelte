@@ -11,7 +11,7 @@
 
 	const dialogTitle = $props.id();
 
-	let { context, marketsHref, chartHref, browserEnabled, serverEnabled }: {
+	let { context, marketsHref, chartHref, browserEnabled }: {
 		context: { realm: Realm; league: string; disabled: boolean } & (
 			| { active: 'chart'; leagues: LeagueOption[]; showPast: boolean; onrealmchange: (realm: Realm) => void; onleaguechange: (league: string) => void }
 			| { active: 'markets'; leagues: string[]; onrealmchange: (realm: Realm) => void; onleaguechange: () => void }
@@ -19,7 +19,6 @@
 		marketsHref: string;
 		chartHref: string;
 		browserEnabled: boolean;
-		serverEnabled: boolean;
 	} = $props();
 
 	let aboutOpen = $state(false);
@@ -54,7 +53,7 @@
 <dialog class="sheet" use:modal={() => ({ open: aboutOpen, close: closeAbout })} aria-labelledby={dialogTitle}>
 	<SheetHeading id={dialogTitle} title="About" onclose={closeAbout} />
 	<div class="content">
-		<MarketFooter {browserEnabled} {serverEnabled} />
+		<MarketFooter {browserEnabled} />
 	</div>
 </dialog>
 

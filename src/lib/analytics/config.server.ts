@@ -2,8 +2,7 @@ import {
 	MATOMO_URL,
 	MATOMO_SITE_ID,
 	MATOMO_REALM_DIMENSION_ID,
-	MATOMO_LEAGUE_DIMENSION_ID,
-	ANALYTICS_SERVER_COUNTS
+	MATOMO_LEAGUE_DIMENSION_ID
 } from '$app/env/private';
 
 type MatomoConfig = {
@@ -45,5 +44,3 @@ export const getMatomoConfig = (headers: Headers): MatomoConfig | null => {
 		return null;
 	}
 };
-
-export const serverCountsEnabled = (): boolean => ANALYTICS_SERVER_COUNTS === 'true';
