@@ -7,6 +7,7 @@
 	import Hint from '#lib/Hint.svelte';
 	import MarketHeader from '#lib/MarketHeader.svelte';
 	import { modal } from '#lib/ui/modal.svelte.ts';
+	import Icon from '#lib/ui/Icon.svelte';
 	import SheetHeading from '#lib/ui/SheetHeading.svelte';
 
 	import OverviewPairGroup from '#lib/overview/OverviewPairGroup.svelte';
@@ -216,23 +217,23 @@
 			/>
 		</div>
 		<div class="desktop-filters">{@render filterFields(false)}</div>
-		<button type="button" class="filters-button" aria-haspopup="dialog" aria-expanded={filtersOpen}
+		<button type="button" class="filters-button" aria-label="Filters" aria-haspopup="dialog" aria-expanded={filtersOpen}
 			onclick={() => {
 				draftCategory = data.category;
 				draftSort = data.sort;
 				filtersOpen = true;
 			}}>
-			Filters <span>{data.item ? 'Category paused' : data.category || 'All categories'} · {sortLabels[data.sort]}</span>
+			<Icon name="filter" size={18} />
 		</button>
 	</form>
 	<dialog class="sheet" use:modal={() => ({ open: filtersOpen, close: () => { void commitFilters(); } })}
 		aria-labelledby={dialogTitle}
 		onclick={(event) => { if (event.target === event.currentTarget) void commitFilters(); }}>
-	<SheetHeading id={dialogTitle} title="Market filters" onclose={() => { void commitFilters(); }} />
+	<SheetHeading id={dialogTitle} title="Market filters" onclose={() => { void discardFilters(); }} />
 	<div class="content">
 			<div class="sheet-fields">{@render filterFields(true)}</div>
 			{#if data.item}<p class="filter-note">Item search includes every base category. Clear the search to use the category filter.</p>{/if}
-			<button type="button" class="cancel" onclick={discardFilters}>Cancel</button>
+			<button type="button" class="apply" onclick={commitFilters}>Apply</button>
 	</div>
 </dialog>
 
@@ -334,7 +335,7 @@
 	.item-filter { width: min(24rem, 48vw); }
 	.filters-button { display: none; }
 	.sheet-fields > label { flex: 1; }
-	.cancel { width: 100%; margin-top: 0.8rem; }
+	.apply { width: 100%; margin-top: 0.8rem; }
 	.filter-note, .results-meta { color: var(--muted); font-size: 0.8rem; }
 	.results-meta { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.75rem; }
 	.results { margin-top: 0.55rem; }
@@ -357,11 +358,18 @@
 	@media (max-width: 799px) {
 		.markets-page { padding-top: 0.85rem; }
 		.page-title { align-items: flex-start; flex-direction: column; }
-		form { align-items: stretch; gap: 0.55rem; }
+		form { align-items: end; gap: 0.55rem; }
 		.item-filter { width: auto; flex: 1; }
 		.desktop-filters { display: none; }
-		.filters-button { display: flex; flex-direction: column; justify-content: center; max-width: 45%; text-align: left; }
-		.filters-button span { color: var(--muted); font-size: 0.68rem; }
+		.filters-button {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			flex: none;
+			width: 2.15rem;
+			height: 2.15rem;
+			padding: 0;
+		}
 		table { display: block; }
 		thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

@@ -88,7 +88,7 @@
 	</td>
 	<td class="base" role="cell">
 		<span class="mobile-label">Base volume</span>
-		<strong>{formatMarketNumber(pair.baseVolume)}</strong>
+		<strong>{formatVolume(pair.baseVolume)}</strong>
 		{#if pair.baseIcon}
 			<img class="unit-icon" src={pair.baseIcon} alt={rateUnit(pair.baseLabel, pair.baseVolume)} title={pair.baseLabel} width="19" height="19" />
 		{:else}
@@ -190,11 +190,11 @@
 		.chevron-desktop { display: none; }
 		.chevron-mobile { display: block; }
 
-		tr { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content max-content; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
+		tr { position: relative; display: grid; grid-template-columns: 5.65rem minmax(4.75rem, 1fr) max-content 3.5rem; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
 		tr:has(.toggle) { grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content auto; cursor: pointer; }
 		tr.striped { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
 		tr td, tr.striped td, tr:hover td, tr:focus-within td { border: 0; padding: 0; background: transparent; }
-		.pair { grid-column: 1 / 4; grid-row: 1; min-width: 0; }
+		.pair { grid-column: 1 / 3; grid-row: 1; min-width: 0; }
 		.pair-content { display: flex; align-items: center; gap: 0.35rem; }
 		tr:has(.toggle) td.pair, tr:has(.toggle) .pair-content { display: contents; }
 		.pair a, tr:has(.toggle) .pair-content a { grid-column: 1 / 3; grid-row: 1; min-width: 0; min-height: 0; }
@@ -203,7 +203,7 @@
 		.price { grid-column: 3 / 4; grid-row: 1; min-width: 0; margin-right: 0; }
 		.price-quote { grid-template-columns: auto 19px minmax(0, 1fr); }
 		.quote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-		.change { grid-column: 4; grid-row: 2 / span 2; justify-self: start; align-self: center; white-space: nowrap; }
+		.change { grid-column: 4; grid-row: 2 / span 2; justify-self: end; align-self: center; white-space: nowrap; }
 		.base, td.value { grid-column: 1; text-align: left; justify-self: stretch; align-self: start; }
 		.base { grid-row: 2; }
 		.toggle-row { grid-row: 1; grid-column: 4; justify-self: end; align-self: center; }
@@ -221,5 +221,6 @@
 		tr.group-child:last-child { border-bottom: 2px solid var(--border); }
 		.mobile-label { display: block; color: var(--muted); font-size: 0.68rem; line-height: 1.15; }
 		.quote-details { display: none; }
+		.quote-name { display: none; }
 	}
 </style>

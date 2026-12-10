@@ -54,6 +54,8 @@
 	{:else if name === 'search'}
 		<circle cx="12.3" cy="12.3" r="5.8"/>
 		<path d="m16.5 16.5 5 5"/>
+	{:else if name === 'filter'}
+		<path d="M5.5 6.5h17l-6.2 7.6v7.2l-4.6 2.2v-9.4z"/>
 	{:else if name === 'indicators'}
 		<path d="M5 6v16h18M8 17l4-5 4 2 6-7"/>
 	{:else if name === 'settings'}
