@@ -267,6 +267,7 @@
 				<thead role="rowgroup">
 					<!-- svelte-ignore a11y_no_redundant_roles (preserve the mobile table structure) -->
 					<tr role="row">
+						<th role="columnheader" scope="col"></th>
 						<th role="columnheader" scope="col">Base item</th>
 						<th role="columnheader" scope="col">Price</th>
 						<th role="columnheader" scope="col">24h change</th>
@@ -343,11 +344,12 @@
 	table { width: 100%; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
 	th { text-align: right; padding: 0.34rem 0.65rem; border-bottom: 1px solid var(--border); }
 	th { background: var(--surface-raised); color: var(--muted); font-size: 0.78rem; font-weight: 650; }
-	th:first-child { width: 23%; text-align: left; }
-	th:nth-child(2) { width: 24%; text-align: left; }
-	th:nth-child(3) { width: 9%; }
-	th:nth-child(4) { width: 10%; }
-	th:nth-child(5) { width: 17%; }
+	th:nth-child(1) { width: 3%; }
+	th:nth-child(2) { width: 23%; text-align: left; }
+	th:nth-child(3) { width: 24%; text-align: left; }
+	th:nth-child(4) { width: 9%; }
+	th:nth-child(5) { width: 10%; }
+	th:nth-child(6) { width: 17%; }
 	.pager, .page-links { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.85rem; }
 	.pager { justify-content: space-between; margin-top: 0.75rem; color: var(--muted); font-size: 0.82rem; }
 	.page-links a { padding: 0.25rem; }

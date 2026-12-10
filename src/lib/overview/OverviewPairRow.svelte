@@ -31,15 +31,22 @@
 	data-overview-file={pair.fileKey}
 	data-overview-alternate={alternate ? '' : undefined}
 	onclick={toggleFromRow}>
+	<td class="toggle-row" role="cell">
+		{#if disclosure}
+			<button type="button" class="toggle" aria-label={`Other pairs for ${pair.baseLabel}`}
+				aria-expanded={disclosure.expanded} aria-controls={disclosure.controls}
+				onclick={disclosure.ontoggle}>
+				<div class="chevron-desktop">
+					<Icon name={disclosure.expanded ? 'chevron-down' : 'chevron-right'} size={16} />
+				</div>
+				<div class="chevron-mobile">
+					<Icon name={disclosure.expanded ? 'chevron-up' : 'chevron-down'} size={16} />
+				</div>
+			</button>
+		{/if}
+	</td>
 	<td class="pair" role="cell">
 		<div class="pair-content">
-			{#if disclosure}
-				<button type="button" class="toggle" aria-label={`Other pairs for ${pair.baseLabel}`}
-					aria-expanded={disclosure.expanded} aria-controls={disclosure.controls}
-					onclick={disclosure.ontoggle}>
-					<Icon name={disclosure.expanded ? 'chevron-down' : 'chevron-right'} size={16} />
-				</button>
-			{/if}
 			<a href={pair.href} aria-label={`${pair.label}, view price history`}>
 				{#if pair.baseIcon}<img src={pair.baseIcon} alt="" width="26" height="26" />{/if}
 				<span>{pair.baseLabel}</span>
@@ -154,13 +161,6 @@
 	}
 	.quote-details div span:first-child { display: block; }
 	td { text-align: right; padding: 0.34rem 0.65rem; border-bottom: 1px solid var(--border); }
-	.pair-content {
-		display: grid;
-		grid-template-columns: 1.65rem minmax(0, 1fr);
-		align-items: center;
-		gap: 0.2rem;
-	}
-	.pair-content a { grid-column: 2; }
 	.alternate .pair-content { padding-inline-start: 1.15rem; }
 	tr.group-head td:first-child,
 	tr.group-child td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
@@ -170,7 +170,7 @@
 	tr.group-child:hover td,
 	tr.group-child:focus-within td { background: color-mix(in srgb, var(--accent), var(--surface-hover) 88%); }
 	tr.group-child:last-child td { border-bottom: 2px solid var(--border); }
-	.pair-content .toggle {
+	.toggle-row .toggle {
 		display: grid;
 		place-items: center;
 		width: 1.65rem;
@@ -182,9 +182,14 @@
 		border: 0;
 		border-radius: 0.3rem;
 	}
-	.pair-content .toggle:hover { background: var(--surface-raised); }
+	.toggle-row .toggle:hover { background: var(--surface-raised); }
+	.chevron-desktop { display: block; }
+	.chevron-mobile { display: none; }
 
 	@media (max-width: 799px) {
+		.chevron-desktop { display: none; }
+		.chevron-mobile { display: block; }
+
 		tr { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content max-content; align-items: center; gap: 0.12rem 0.45rem; background: var(--surface); padding: 0.32rem 0.7rem; border-bottom: 1px solid var(--border); }
 		tr:has(.toggle) { grid-template-columns: minmax(0, 1.15fr) minmax(4.75rem, 1fr) max-content auto; cursor: pointer; }
 		tr.striped { background: color-mix(in srgb, var(--surface), var(--page) 35%); }
@@ -195,13 +200,13 @@
 		.pair a, tr:has(.toggle) .pair-content a { grid-column: 1 / 3; grid-row: 1; min-width: 0; min-height: 0; }
 		.pair a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.alternate .pair-content { padding-inline-start: 0; }
-		.pair-content .toggle { grid-column: 4; grid-row: 1; justify-self: end; align-self: center; }
-		.price { grid-column: 3 / 5; grid-row: 1; min-width: 0; margin-right: 0; }
+		.price { grid-column: 3 / 4; grid-row: 1; min-width: 0; margin-right: 0; }
 		.price-quote { grid-template-columns: auto 19px minmax(0, 1fr); }
 		.quote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		.change { grid-column: 4; grid-row: 2 / span 2; justify-self: start; align-self: center; white-space: nowrap; }
 		.base, td.value { grid-column: 1; text-align: left; justify-self: stretch; align-self: start; }
 		.base { grid-row: 2; }
+		.toggle-row { grid-row: 1; grid-column: 4; justify-self: end; align-self: center; }
 		td.value { grid-row: 3; position: static; padding-right: 0; }
 		td.trend { grid-column: 2 / 4; grid-row: 2 / span 2; justify-self: stretch; align-self: stretch; width: auto; height: auto; min-width: 0; min-height: 2.6rem; margin: 0; overflow: hidden; }
 		.trend:not(.has-spark) { display: none; }
