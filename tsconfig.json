@@ -1,16 +1,9 @@
 {
-	"extends": "$app/tsconfig",
-	"compilerOptions": {
-		"sourceMap": true,
-		"strict": true,
-		"types": [
-			"$app/types",
-			"bun-types",
-			"node"
-		]
-	},
-	"include": [
-		"src",
-		"vite.config.ts"
-	]
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "sourceMap": true,
+    "strict": true,
+    "types": ["$app/types", "bun-types", "node"]
+  },
+  "include": ["src", "vite.config.ts", "scripts"]
 }
