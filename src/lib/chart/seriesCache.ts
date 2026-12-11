@@ -68,11 +68,11 @@ const lastPersistedTouch = new Map<string, number>();
 let chain: Promise<unknown> = Promise.resolve();
 let databasePromise: Promise<IDBDatabase> | null = null;
 
-const cacheKey = (realm: string, league: string, marketFile: string): string =>
-	`${realm}\0${league}\0${marketFile}`;
-
-const recordKey = (record: SeriesCacheRecord): string =>
-	record.realm ? cacheKey(record.realm, record.league, record.marketFile) : `${record.league}\0${record.marketFile}`;
+const cacheKey = (realm: string, league: string, marketFile: string): string => {
+	// PoE2 1.0 reuses these league names for new economies.
+	const version = realm === 'poe2' && (league === 'Standard' || league === 'Hardcore') ? '1.0\0' : '';
+	return `${version}${realm}\0${league}\0${marketFile}`;
+};
 
 const normalizeRange = (start: number, end: number): CoveredRange | null => {
 	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
@@ -403,23 +403,32 @@ const idbDelete = async (key: string): Promise<void> => {
 	await runRequest('readwrite', (store) => store.delete(key));
 };
 
-const idbGetAll = async (): Promise<SeriesCacheRecord[]> => {
-	const result = await runRequest('readonly', (store) => store.getAll());
-	if (!Array.isArray(result)) return [];
-	return result.map((entry) => sanitizeRecord(entry)).filter((entry): entry is SeriesCacheRecord => entry !== null);
-};
-
-const touchedAtOf = (record: SeriesCacheRecord): number => {
-	return memory.get(recordKey(record))?.touchedAt ?? record.touchedAt;
+const readStoredTouches = async (): Promise<{ key: string; touchedAt: number }[]> => {
+	const database = await openDatabase();
+	return new Promise((resolve, reject) => {
+		const transaction = database.transaction(SERIES_CACHE_STORE, 'readonly');
+		const request = transaction.objectStore(SERIES_CACHE_STORE).openCursor();
+		const entries: { key: string; touchedAt: number }[] = [];
+		request.onsuccess = () => {
+			const cursor = request.result;
+			if (!cursor) {
+				resolve(entries);
+				return;
+			}
+			if (typeof cursor.primaryKey === 'string' && isRecord(cursor.value)) {
+				const key = cursor.primaryKey;
+				entries.push({ key, touchedAt: memory.get(key)?.touchedAt ?? cursor.value.touchedAt });
+			}
+			cursor.continue();
+		};
+		request.onerror = () => reject(request.error);
+		transaction.onabort = () => reject(transaction.error);
+	});
 };
 
 const deleteOldest = async (keepKey: string): Promise<boolean> => {
-	const records = await idbGetAll();
+	const records = await readStoredTouches();
 	const oldest = records
-		.map((record) => ({
-			key: recordKey(record),
-			touchedAt: touchedAtOf(record)
-		}))
 		.filter((entry) => entry.key !== keepKey)
 		.sort((a, b) => a.touchedAt - b.touchedAt)[0];
 	if (!oldest) return false;
@@ -429,15 +438,10 @@ const deleteOldest = async (keepKey: string): Promise<boolean> => {
 };
 
 const trimToLimit = async (keepKey: string): Promise<void> => {
-	const records = await idbGetAll();
+	const records = await readStoredTouches();
 	if (records.length <= SERIES_CACHE_LIMIT) return;
 
-	const sorted = records
-		.map((record) => ({
-			key: recordKey(record),
-			touchedAt: touchedAtOf(record)
-		}))
-		.sort((a, b) => a.touchedAt - b.touchedAt);
+	const sorted = records.sort((a, b) => a.touchedAt - b.touchedAt);
 
 	let extra = records.length - SERIES_CACHE_LIMIT;
 	for (const entry of sorted) {
