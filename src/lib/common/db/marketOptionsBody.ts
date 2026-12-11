@@ -36,11 +36,11 @@ const leagueOptions = (summaries: LeagueSummary[]): LeagueOption[] =>
 		traded: entry.traded
 	}));
 
-const resolveLeague = (summaries: LeagueSummary[], requestedLeague?: string): string | null => {
-	const leagues = leagueOptions(summaries);
-	if (requestedLeague && leagues.some((entry) => entry.name === requestedLeague)) return requestedLeague;
+const resolveLeague = (summaries: LeagueSummary[], requestedLeague?: string): LeagueSummary | undefined => {
+	const requested = requestedLeague ? summaries.find((entry) => entry.league === requestedLeague) : undefined;
+	if (requested) return requested;
 	const active = pickDefaultLeague(activeLeagueSummaries(summaries));
-	return active || null;
+	return active ? summaries.find((entry) => entry.league === active) : undefined;
 };
 
 const loadNames = async (realm: Realm): Promise<Map<string, string>> => {
@@ -101,6 +101,18 @@ const buildPairs = async (
 
 const encoder = new TextEncoder();
 
+const buildOptions = async (
+	realm: Realm,
+	leagues: LeagueOption[],
+	summary: LeagueSummary,
+	names: Map<string, string>,
+	items: Map<string, ItemDescription>
+): Promise<MarketOptions> => {
+	const { league, latestTs: latest } = summary;
+	const marketPairs = await buildPairs(realm, league, names, items);
+	return { leagues, league, latest, marketPairs };
+};
+
 const asBody = (value: unknown): Uint8Array<ArrayBuffer> | null => {
 	if (value == null) return null;
 	if (value instanceof Uint8Array) return new Uint8Array(value);
@@ -127,23 +139,22 @@ const readBody = async (realm: Realm, league: string): Promise<Uint8Array<ArrayB
 	return asBody(result[0]?.options_body);
 };
 
-/** Serialized chart options for one league. Builds and stores the body when the row has none yet. */
-export const marketOptionsJson = async (realm: Realm, requestedLeague?: string): Promise<Uint8Array<ArrayBuffer>> => {
+/** Use the published chart options when available, with a read-only fallback. */
+export const marketOptionsJson = async (
+	realm: Realm,
+	requestedLeague?: string
+): Promise<{ body: Uint8Array<ArrayBuffer>; published: boolean }> => {
 	const summaries = await listLeagues(realm);
-	const leagues = leagueOptions(summaries);
-	const league = resolveLeague(summaries, requestedLeague);
-	if (!league) return encoder.encode(JSON.stringify(emptyOptions()));
+	const summary = resolveLeague(summaries, requestedLeague);
+	if (!summary) return { body: encoder.encode(JSON.stringify(emptyOptions())), published: false };
 
-	const stored = await readBody(realm, league);
-	if (stored) return stored;
+	const stored = await readBody(realm, summary.league);
+	if (stored) return { body: stored, published: true };
 
 	const names = await loadNames(realm);
 	const items = await loadItems(realm);
-	const marketPairs = await buildPairs(realm, league, names, items);
-	const latest = summaries.find((entry) => entry.league === league)?.latestTs ?? null;
-	const body = encoder.encode(JSON.stringify({ leagues, league, latest, marketPairs } satisfies MarketOptions));
-	await storeBody(realm, league, body);
-	return body;
+	const options = await buildOptions(realm, leagueOptions(summaries), summary, names, items);
+	return { body: encoder.encode(JSON.stringify(options)), published: false };
 };
 
 /** Replace every league's stored options after the summary timestamps are current. */
@@ -155,18 +166,11 @@ export const refreshMarketOptionBodies = async (realm: Realm): Promise<void> => 
 	const names = await loadNames(realm);
 	const items = await loadItems(realm);
 	for (const entry of summaries) {
-		const marketPairs = await buildPairs(realm, entry.league, names, items);
-		const body = encoder.encode(
-			JSON.stringify({
-				leagues,
-				league: entry.league,
-				latest: entry.latestTs,
-				marketPairs
-			} satisfies MarketOptions)
-		);
+		const options = await buildOptions(realm, leagues, entry, names, items);
+		const body = encoder.encode(JSON.stringify(options));
 		await storeBody(realm, entry.league, body);
 		log.info('market_options.stored', 'Stored market options', {
-			realm, league: entry.league, pairCount: marketPairs.length, bytes: body.length
+			realm, league: entry.league, pairCount: options.marketPairs.length, bytes: body.length
 		});
 	}
 };

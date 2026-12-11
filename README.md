@@ -53,6 +53,28 @@ bun run db:migrate down
 
 `down` reverts one migration. If `markets` already exists and there is no migration history, the first migration is recorded without running it.
 
+## Read-only web database access
+
+The data refresh publishes the chart options after market ticks are updated.
+To republish them, run `bun scripts/refreshDatabase.ts all` with write credentials.
+Until a league has a published body, the web app builds the JSON from reads and
+returns it with `Cache-Control: no-store`.
+
+After migrating the database, create a dedicated web login as the database administrator.
+This example uses `psql` and prompts for the password.
+
+```sql
+CREATE ROLE poe_web LOGIN;
+GRANT CONNECT ON DATABASE poe_charts TO poe_web;
+GRANT USAGE ON SCHEMA public TO poe_web;
+GRANT SELECT ON public.league_summary, public.markets, public.market_ticks, public.overview_groups TO poe_web;
+\password poe_web
+```
+
+Set the web process's `DATABASE_URL` to the read-only login. For Compose, set
+`APP_DATABASE_URL` to supply that URL to the web container. Give ingestion,
+refresh, and migration commands a separate `DATABASE_URL` with write access.
+
 ## Docker app
 
 `docker compose --profile app up --build` builds and serves the app with Bun on port 3000. `DATABASE_URL` inside that container points at the `postgres` service.
@@ -64,11 +86,14 @@ and sets SvelteKit's `paths.origin` for same-origin POSTs. For a prebuilt image
 with no configured `paths.origin`, the Bun adapter also accepts `ORIGIN`
 at runtime.
 
-Migrations inside the image:
+Migrations inside the image with the default local credentials:
 
 ```sh
 docker compose --profile app run --rm app bun scripts/migrateDb.ts
 ```
+
+With a read-only `APP_DATABASE_URL`, export the write URL as `DATABASE_URL` in
+your shell and add `-e DATABASE_URL` to `docker compose run` before `app`.
 
 ## Analytics
 
