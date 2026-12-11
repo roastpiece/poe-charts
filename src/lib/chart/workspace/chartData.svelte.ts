@@ -118,9 +118,11 @@ export function createChartData() {
 	const comparisonRows = $derived(Array.from(comparisonSources, ([name, source]) =>
 		({ name, hue: colorFor(name), error: source.error })));
 	const plotComparisons = $derived<PlotComparison[]>(Array.from(comparisonSources, ([name, source]) => {
-		const { candles, volumes } = buildChartSeries({ entries: source.entries,
+		const { candles, volumes } = buildChartSeries({
+			entries: source.entries,
 			baseCurrency: activeBaseCurrency, quoteCurrency: activeQuoteCurrency, forcePairReverse: displayedReversed,
-			autoReverseIfQuoteLower: false, barSizeHours });
+			autoReverseIfQuoteLower: false, barSizeHours
+		});
 		return { name, hue: colorFor(name), candles, volumes, fit: comparisonWindow === null };
 	}));
 
@@ -480,7 +482,7 @@ export function createChartData() {
 			: `/market-options/${encodeURIComponent(realm)}`;
 
 	const fetchMarketOptions = async (requestedLeague?: string): Promise<MarketOptions> => {
-		const response = await fetch(marketOptionsPath(requestedLeague), { credentials: 'omit' });
+		const response = await fetch(marketOptionsPath(requestedLeague));
 		if (!response.ok) throw new Error('Failed to load market options.');
 		return response.json() as Promise<MarketOptions>;
 	};
@@ -606,7 +608,7 @@ export function createChartData() {
 		void loadMarketSelection(league || undefined);
 
 		const stopHourlyRefresh = startHourlyRefresh(() => {
-			void refreshMarketData().catch(() => {});
+			void refreshMarketData().catch(() => { });
 		});
 
 		return () => {
