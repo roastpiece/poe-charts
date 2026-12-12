@@ -13,12 +13,16 @@ const OUTPUT_PATH = path.resolve('static/items.json');
 const POE2_SOURCE_PATH = path.resolve('data/poe2_base_items.json');
 const POE2_OUTPUT_PATH = path.resolve('static/items-poe2.json');
 const POE2_URL = 'https://repoe-fork.github.io/poe2/base_items.min.json';
-const REPOE_ICON_URL = 'https://repoe-fork.github.io/poe2/Art/2DItems/';
-const POE2_ICON_DIRECTORY = 'assets/item-icons/poe2';
+const REPOE_ICON_URLS: Record<Realm, string> = {
+	pc: 'https://repoe-fork.github.io/Art/2DItems/',
+	poe2: 'https://repoe-fork.github.io/poe2/Art/2DItems/'
+};
 const ICON_DOWNLOAD_CONCURRENCY = 8;
 const CDN_ORIGIN = 'https://web.poecdn.com';
-const POE1_STATIC_URL = 'https://www.pathofexile.com/api/trade/data/static';
-const POE2_STATIC_URL = 'https://www.pathofexile.com/api/trade2/data/static';
+const TRADE_STATIC_URLS: Record<Realm, string> = {
+	pc: 'https://www.pathofexile.com/api/trade/data/static',
+	poe2: 'https://www.pathofexile.com/api/trade2/data/static'
+};
 const ICON_PARAM_KEYS = new Set(['f', 'scale', 'w', 'h', 'realm']);
 
 const BLACKLISTED_CLASSES = new Set([
@@ -139,11 +143,6 @@ const CURRENCY_PREFIX = 'Metadata/Items/Currency/';
 
 const isFragment = (item: BaseItem): boolean => item.item_class === 'MapFragment';
 
-type CompressOptions = {
-	realm: Realm;
-	icons: Map<string, string>;
-};
-
 const artKeyFromDds = (dds: string): string => {
 	const withoutRoot = dds.startsWith('Art/') ? dds.slice(4) : dds;
 	return withoutRoot.toLowerCase().endsWith('.dds') ? withoutRoot.slice(0, -4) : withoutRoot;
@@ -166,7 +165,10 @@ const writeAtomically = async (file: string, data: string | Uint8Array, createPa
 	}
 };
 
-const downloadRepoeIcon = async (art: string): Promise<string | undefined> => {
+const isWebp = (image: Buffer): boolean =>
+	image.toString('latin1', 0, 4) === 'RIFF' && image.toString('latin1', 8, 12) === 'WEBP';
+
+const resolveRepoeIcon = async (art: string, realm: Realm): Promise<string | undefined> => {
 	const prefix = '2DItems/';
 	if (!art.startsWith(prefix)) return;
 
@@ -175,7 +177,15 @@ const downloadRepoeIcon = async (art: string): Promise<string | undefined> => {
 	if (segments.some((segment) => !segment || segment === '.' || segment === '..' || /[\\\0]/.test(segment))) return;
 
 	const encodedFile = `${segments.map((segment) => encodeURIComponent(segment)).join('/')}.webp`;
-	const url = `${REPOE_ICON_URL}${encodedFile}`;
+	const directory = `assets/item-icons/${realm === 'pc' ? 'poe1' : 'poe2'}`;
+	const outputPath = path.resolve('static', directory, `${relativeArt}.webp`);
+	const publicUrl = `/${directory}/${encodedFile}`;
+	const cachedIcon = Bun.file(outputPath);
+	if (await cachedIcon.exists() && isWebp(Buffer.from(await cachedIcon.slice(0, 12).arrayBuffer()))) {
+		return publicUrl;
+	}
+
+	const url = `${REPOE_ICON_URLS[realm]}${encodedFile}`;
 	const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
 	if (!response.ok) {
 		await response.body?.cancel();
@@ -184,12 +194,10 @@ const downloadRepoeIcon = async (art: string): Promise<string | undefined> => {
 	}
 
 	const image = Buffer.from(await response.arrayBuffer());
-	if (image.toString('latin1', 0, 4) !== 'RIFF' || image.toString('latin1', 8, 12) !== 'WEBP') {
-		throw new Error(`Invalid WebP image from ${url}`);
-	}
+	if (!isWebp(image)) throw new Error(`Invalid WebP image from ${url}`);
 
-	await writeAtomically(path.resolve('static', POE2_ICON_DIRECTORY, `${relativeArt}.webp`), image, true);
-	return `/${POE2_ICON_DIRECTORY}/${encodedFile}`;
+	await writeAtomically(outputPath, image, true);
+	return publicUrl;
 };
 
 const modifierPenalty = (params: Record<string, unknown>): number => {
@@ -260,13 +268,13 @@ const loadStaticIcons = async (url: string): Promise<Map<string, string>> => {
 	return icons;
 };
 
-const isFiltered = (itemPath: string, item: BaseItem, options: CompressOptions): boolean => {
-	if (options.realm === 'pc' && isPoe1FossilOutcome(itemPath)) return true;
-	if (options.realm === 'poe2' && isPoe2CatalogArtifact(itemPath, item)) return true;
+const isFiltered = (itemPath: string, item: BaseItem, realm: Realm): boolean => {
+	if (realm === 'pc' && isPoe1FossilOutcome(itemPath)) return true;
+	if (realm === 'poe2' && isPoe2CatalogArtifact(itemPath, item)) return true;
 	if ((item.tags ?? []).includes('non_exchange_currency')) return true;
 	if (itemPath.startsWith(CURRENCY_PREFIX)) return false;
 	if (item.item_class && WHITE_LISTED_CLASSES.has(item.item_class)) return false;
-	if (options.realm === 'poe2' && item.item_class === 'Support Skill Gem') {
+	if (realm === 'poe2' && item.item_class === 'Support Skill Gem') {
 		return item.release_state === 'unreleased';
 	}
 	if (item.release_state === 'unreleased') return true;
@@ -280,19 +288,19 @@ const compress = async (
 	data: Record<string, BaseItem>,
 	outputPath: string,
 	label: string,
-	options: CompressOptions
+	realm: Realm
 ): Promise<void> => {
 	const kept: Record<string, ItemEntry> = {};
 	const classes = new Map<string, Counts>();
 	const categories = new Map<string, number>();
-	const repoeCandidates = new Map<string, ItemEntry[]>();
+	const pendingIcons = new Map<string, { entry: ItemEntry; dds: string }[]>();
 	let keptCount = 0;
 	let filteredCount = 0;
 	let matchedCount = 0;
 	let fallbackCount = 0;
 
 	for (const [itemPath, item] of Object.entries(data)) {
-		const filtered = isFiltered(itemPath, item, options);
+		const filtered = isFiltered(itemPath, item, realm);
 		const field: keyof Counts = filtered ? 'filtered' : 'kept';
 		bump(classes, item.item_class ?? '(none)', field);
 
@@ -307,20 +315,11 @@ const compress = async (
 		const dds = item.visual_identity?.dds_file;
 		if (dds) {
 			const art = artKeyFromDds(dds);
-			const staticIcon = options.icons.get(art);
-			if (staticIcon) {
-				entry.icon = staticIcon;
-				matchedCount += 1;
-			} else if (options.realm === 'pc') {
-				entry.icon = fallbackIcon(dds);
-				fallbackCount += 1;
-			} else {
-				const entries = repoeCandidates.get(art) ?? [];
-				entries.push(entry);
-				repoeCandidates.set(art, entries);
-			}
+			const entries = pendingIcons.get(art) ?? [];
+			entries.push({ entry, dds });
+			pendingIcons.set(art, entries);
 		}
-		const category = options.realm === 'pc'
+		const category = realm === 'pc'
 			? classifyPoe1Item(itemPath, item)
 			: classifyPoe2Item(itemPath, item);
 		entry.filter_category = category;
@@ -329,15 +328,30 @@ const compress = async (
 	}
 
 	let repoeCount = 0;
-	const downloads = [...repoeCandidates];
-	for (let index = 0; index < downloads.length; index += ICON_DOWNLOAD_CONCURRENCY) {
-		const batch = downloads.slice(index, index + ICON_DOWNLOAD_CONCURRENCY);
+	const candidates = [...pendingIcons];
+	for (let index = 0; index < candidates.length; index += ICON_DOWNLOAD_CONCURRENCY) {
+		const batch = candidates.slice(index, index + ICON_DOWNLOAD_CONCURRENCY);
 		await Promise.all(batch.map(async ([art, entries]) => {
-			const icon = await downloadRepoeIcon(art);
+			const icon = await resolveRepoeIcon(art, realm);
 			if (!icon) return;
-			for (const entry of entries) entry.icon = icon;
+			for (const { entry } of entries) entry.icon = icon;
+			pendingIcons.delete(art);
 			repoeCount += entries.length;
 		}));
+	}
+
+	if (pendingIcons.size) {
+		const tradeIcons = await loadStaticIcons(TRADE_STATIC_URLS[realm]);
+		for (const [art, entries] of pendingIcons) {
+			const icon = tradeIcons.get(art);
+			if (icon) {
+				for (const { entry } of entries) entry.icon = icon;
+				matchedCount += entries.length;
+			} else if (realm === 'pc') {
+				for (const { entry, dds } of entries) entry.icon = fallbackIcon(dds);
+				fallbackCount += entries.length;
+			}
+		}
 	}
 
 	const ordered: Record<string, ItemEntry> = {};
@@ -384,18 +398,6 @@ const loadPoe2Items = async (): Promise<Record<string, BaseItem>> => {
 };
 
 await runCommand(log, async () => {
-	const [poe1Icons, poe2Icons] = await Promise.all([
-		loadStaticIcons(POE1_STATIC_URL),
-		loadStaticIcons(POE2_STATIC_URL)
-	]);
-	log.info('catalog.icons_loaded', 'Loaded trade icons', { pcCount: poe1Icons.size, poe2Count: poe2Icons.size });
-
-	await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', {
-		realm: 'pc',
-		icons: poe1Icons
-	});
-	await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', {
-		realm: 'poe2',
-		icons: poe2Icons
-	});
+	await compress(await loadJson(SOURCE_PATH), OUTPUT_PATH, 'static/items.json', 'pc');
+	await compress(await loadPoe2Items(), POE2_OUTPUT_PATH, 'static/items-poe2.json', 'poe2');
 });
