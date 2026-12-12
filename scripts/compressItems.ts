@@ -1,3 +1,4 @@
+import { rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '../src/lib/common/logger.ts';
 import type { Realm } from '../src/lib/common/realm.ts';
@@ -12,6 +13,9 @@ const OUTPUT_PATH = path.resolve('static/items.json');
 const POE2_SOURCE_PATH = path.resolve('data/poe2_base_items.json');
 const POE2_OUTPUT_PATH = path.resolve('static/items-poe2.json');
 const POE2_URL = 'https://repoe-fork.github.io/poe2/base_items.min.json';
+const REPOE_ICON_URL = 'https://repoe-fork.github.io/poe2/Art/2DItems/';
+const POE2_ICON_DIRECTORY = 'assets/item-icons/poe2';
+const ICON_DOWNLOAD_CONCURRENCY = 8;
 const CDN_ORIGIN = 'https://web.poecdn.com';
 const POE1_STATIC_URL = 'https://www.pathofexile.com/api/trade/data/static';
 const POE2_STATIC_URL = 'https://www.pathofexile.com/api/trade2/data/static';
@@ -150,6 +154,44 @@ const fallbackIcon = (dds: string): string => {
 	return `${CDN_ORIGIN}/image/${file}?scale=1`;
 };
 
+const writeAtomically = async (file: string, data: string | Uint8Array, createPath = false): Promise<number> => {
+	const temporaryFile = `${file}.${crypto.randomUUID()}.tmp`;
+	try {
+		const bytes = await Bun.write(temporaryFile, data, { createPath });
+		await rename(temporaryFile, file);
+		return bytes;
+	} catch (error) {
+		await rm(temporaryFile, { force: true }).catch(() => {});
+		throw error;
+	}
+};
+
+const downloadRepoeIcon = async (art: string): Promise<string | undefined> => {
+	const prefix = '2DItems/';
+	if (!art.startsWith(prefix)) return;
+
+	const relativeArt = art.slice(prefix.length);
+	const segments = relativeArt.split('/');
+	if (segments.some((segment) => !segment || segment === '.' || segment === '..' || /[\\\0]/.test(segment))) return;
+
+	const encodedFile = `${segments.map((segment) => encodeURIComponent(segment)).join('/')}.webp`;
+	const url = `${REPOE_ICON_URL}${encodedFile}`;
+	const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+	if (!response.ok) {
+		await response.body?.cancel();
+		if (response.status === 404) return;
+		throw new Error(`Failed to download RePoE icon from ${url}: ${response.status} ${response.statusText}`);
+	}
+
+	const image = Buffer.from(await response.arrayBuffer());
+	if (image.toString('latin1', 0, 4) !== 'RIFF' || image.toString('latin1', 8, 12) !== 'WEBP') {
+		throw new Error(`Invalid WebP image from ${url}`);
+	}
+
+	await writeAtomically(path.resolve('static', POE2_ICON_DIRECTORY, `${relativeArt}.webp`), image, true);
+	return `/${POE2_ICON_DIRECTORY}/${encodedFile}`;
+};
+
 const modifierPenalty = (params: Record<string, unknown>): number => {
 	let score = 0;
 	for (const [key, value] of Object.entries(params)) {
@@ -243,6 +285,7 @@ const compress = async (
 	const kept: Record<string, ItemEntry> = {};
 	const classes = new Map<string, Counts>();
 	const categories = new Map<string, number>();
+	const repoeCandidates = new Map<string, ItemEntry[]>();
 	let keptCount = 0;
 	let filteredCount = 0;
 	let matchedCount = 0;
@@ -263,13 +306,18 @@ const compress = async (
 		if (item.name) entry.name = item.name;
 		const dds = item.visual_identity?.dds_file;
 		if (dds) {
-			const staticIcon = options.icons.get(artKeyFromDds(dds));
+			const art = artKeyFromDds(dds);
+			const staticIcon = options.icons.get(art);
 			if (staticIcon) {
 				entry.icon = staticIcon;
 				matchedCount += 1;
-			} else {
+			} else if (options.realm === 'pc') {
 				entry.icon = fallbackIcon(dds);
 				fallbackCount += 1;
+			} else {
+				const entries = repoeCandidates.get(art) ?? [];
+				entries.push(entry);
+				repoeCandidates.set(art, entries);
 			}
 		}
 		const category = options.realm === 'pc'
@@ -280,13 +328,26 @@ const compress = async (
 		kept[itemPath] = entry;
 	}
 
+	let repoeCount = 0;
+	const downloads = [...repoeCandidates];
+	for (let index = 0; index < downloads.length; index += ICON_DOWNLOAD_CONCURRENCY) {
+		const batch = downloads.slice(index, index + ICON_DOWNLOAD_CONCURRENCY);
+		await Promise.all(batch.map(async ([art, entries]) => {
+			const icon = await downloadRepoeIcon(art);
+			if (!icon) return;
+			for (const entry of entries) entry.icon = icon;
+			repoeCount += entries.length;
+		}));
+	}
+
 	const ordered: Record<string, ItemEntry> = {};
 	for (const itemPath of Object.keys(kept).sort((a, b) => a.localeCompare(b))) ordered[itemPath] = kept[itemPath];
 
 	const json = `${JSON.stringify(ordered)}\n`;
-	const bytes = await Bun.write(outputPath, json, { createPath: false });
+	const bytes = await writeAtomically(outputPath, json);
 	log.info('catalog.written', 'Wrote item catalog', {
-		catalog: label, bytes, keptCount, filteredCount, matchedCount, fallbackCount
+		catalog: label, bytes, keptCount, filteredCount, matchedCount, fallbackCount, repoeCount,
+		missingIconCount: keptCount - matchedCount - fallbackCount - repoeCount
 	});
 
 	const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
