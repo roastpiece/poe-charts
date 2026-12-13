@@ -6,8 +6,18 @@ import { preserveTimeViewport } from '#lib/chart/plot/viewport.ts';
 import type { CandlePoint, MarketSeriesEntry, VolumePoint } from '#lib/chart/types.ts';
 import { createChartTickFormatter, createChartTimeFormatter } from '#lib/chart/utils.ts';
 import { CHAOS_ORB, DIVINE_ORB, displayedMarketBase, marketQuoteRate } from '#lib/common/marketQuote.ts';
+import { formatChartPrice } from '#lib/marketFormat.ts';
 
 const time = (seconds: number) => seconds as UTCTimestamp;
+
+test('chart price labels include reciprocals for positive rates below one', () => {
+	expect(formatChartPrice(0.0001)).toBe("0.0001 (1 / 10'000)");
+	expect(formatChartPrice(0.003)).toBe('0.003 (1 / 333.3)');
+	expect(formatChartPrice(0.5)).toBe('0.5 (1 / 2)');
+	expect(formatChartPrice(1)).toBe('1');
+	expect(formatChartPrice(1.25)).toBe('1.25');
+	expect(formatChartPrice(0)).toBe('0');
+});
 
 test('axis and crosshair display the same timezone across a DST transition', () => {
 	const axis = createChartTickFormatter('Europe/Zurich');

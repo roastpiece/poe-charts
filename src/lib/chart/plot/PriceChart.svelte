@@ -26,6 +26,7 @@
 	import { buildRangeLineData, toRawRangeCandles } from '#lib/chart/candles.ts';
 	import { buildSourceBars } from '#lib/chart/indicators.ts';
 	import { createChartTickFormatter, createChartTimeFormatter, toUtcMillis } from '#lib/chart/utils.ts';
+	import { formatChartPrice } from '#lib/marketFormat.ts';
 	import { createSeriesDataUpdater } from './seriesData';
 	import { preserveTimeViewport } from './viewport';
 	import type {
@@ -37,8 +38,7 @@
 	} from '#lib/chart/types.ts';
 
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
-	const rateFormatter = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 10 });
-	const priceFormat: PriceFormatCustom = { type: 'custom', minMove: 1e-12, formatter: (value) => rateFormatter.format(value) };
+	const priceFormat: PriceFormatCustom = { type: 'custom', minMove: 1e-12, formatter: formatChartPrice };
 
 	let {
 		loading, error, mobile, series, comparisons: comparisonData, mode, barSizeHours, timeZone, layout,
