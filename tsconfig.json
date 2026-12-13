@@ -5,5 +5,6 @@
     "strict": true,
     "types": ["$app/types", "bun-types", "node"]
   },
-  "include": ["src", "vite.config.ts", "scripts"]
+  "include": ["src", "vite.config.ts", "scripts"],
+  "exclude": ["src/service-worker"]
 }

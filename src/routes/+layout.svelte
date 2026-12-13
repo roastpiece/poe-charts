@@ -1,7 +1,10 @@
 <script lang="ts">
+	import AppNotices from '#lib/app/AppNotices.svelte';
+
 	let { children } = $props();
 </script>
 
+<AppNotices />
 {@render children()}
 
 <style lang="scss">

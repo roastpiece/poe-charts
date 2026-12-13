@@ -6,7 +6,7 @@ import { defineConfig, loadEnv } from 'vite';
 
 const gitSha = Bun.env.GIT_SHA?.trim() ?? '';
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ command, mode }) => ({
 	plugins: [
 		sveltekit({
 			preprocess: vitePreprocess(),
@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => ({
 				}
 			},
 			adapter: adapter({ precompress: true }),
+			serviceWorker: { register: command === 'build' },
 			experimental: { remoteFunctions: true },
 			paths: { origin: loadEnv(mode, import.meta.dirname, 'ORIGIN').ORIGIN?.trim() || undefined },
 			tracing: { server: true }

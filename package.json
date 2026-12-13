@@ -8,7 +8,7 @@
     "build": "bun run --bun vite build",
     "preview": "bun run --bun vite preview",
     "prepare": "bun run --bun svelte-kit sync",
-    "check": "bun run --bun svelte-kit sync && bun run --bun svelte-check --tsconfig ./tsconfig.json",
+    "check": "bun run --bun svelte-kit sync && bun run --bun svelte-check --tsconfig ./tsconfig.json && bun run --bun tsc --noEmit -p src/service-worker/tsconfig.json",
     "check:watch": "bun run --bun svelte-kit sync && bun run --bun svelte-check --tsconfig ./tsconfig.json --watch",
     "test:remote-functions": "bun test scripts/remoteFunctions.test.ts",
     "test:market-indicators": "bun test scripts/marketIndicators.test.ts",
