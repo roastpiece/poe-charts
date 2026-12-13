@@ -9,7 +9,7 @@ const signed = new Intl.NumberFormat('en-US', {
 export const formatMarketNumber = (value: number) =>
 	Math.abs(value) < 1 ? small.format(value) : quantity.format(value);
 
-const chartRate = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 10 });
+const chartRate = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 7 });
 const chartReciprocal = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 1 });
 
 export const formatChartPrice = (rate: number): string => {
@@ -39,7 +39,7 @@ export const formatOverviewPrice = (value: number) => {
 			: reciprocalDecimals.format(reciprocal);
 	return `1 / ${formatted}`;
 };
-	
+
 export const formatVolume = (value: number) =>
 	new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, notation: 'compact' }).format(value);
 
