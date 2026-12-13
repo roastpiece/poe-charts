@@ -14,6 +14,12 @@
 - Keep :global exclusively in the root layout.
 - Let the icon and version components own their SVG sizing and margins.
 
+### Working with charts
+
+use the following skills:
+- `lightweight-charts`
+- `lightweight-charts-plugin-authoring`
+
 ### SQL Queries
 
 use `sql-queries` and `supabase-postgres-best-practices` skills.
