@@ -1,5 +1,6 @@
 import type { PairHistory } from '../../chart/types.ts';
 import type { MarketSeriesEntry } from '../interfaces.ts';
+import { displayedMarketBase, marketQuoteRate } from '../marketQuote.ts';
 import type { Realm } from '../realm.ts';
 import { MAX_SERIES_TICKS } from '../seriesLimits.ts';
 import { query } from './pool.ts';
@@ -128,15 +129,31 @@ export const getLatestEntries = async (realm: Realm, league: string): Promise<Ma
 };
 
 export async function listPairHistory({ realm, base, quote }: { realm: Realm; base: string; quote: string }): Promise<PairHistory[]> {
-	const result = await query<PairHistory>(
+	const result = await query<Omit<PairHistory, 'displayedBase'> & {
+		base_item: string;
+		quote_item: string;
+		displayed_base_item: string | null;
+		high_ratio_base: number | null;
+		high_ratio_quote: number | null;
+		low_ratio_base: number | null;
+		low_ratio_quote: number | null;
+	}>(
 		`SELECT DISTINCT ON (m.league) m.league, m.file_key AS file,
 		        (SELECT ts FROM market_ticks WHERE market_id = m.id ORDER BY ts LIMIT 1) AS first,
-		        m.latest_ts AS last
+		        m.latest_ts AS last, m.base_item, m.quote_item, m.displayed_base_item,
+		        m.high_ratio_base, m.high_ratio_quote, m.low_ratio_base, m.low_ratio_quote
 		 FROM markets m
 		 WHERE m.realm = $1 AND m.latest_ts IS NOT NULL
 		   AND ((m.base_item = $2 AND m.quote_item = $3) OR (m.quote_item = $2 AND m.base_item = $3))
 		 ORDER BY m.league, (m.base_item = $2) DESC, m.file_key`,
 		[realm, base, quote]
 	);
-	return result;
+	return result.map((row) => ({
+		league: row.league,
+		file: row.file,
+		first: row.first,
+		last: row.last,
+		displayedBase: row.displayed_base_item ?? displayedMarketBase(row.base_item, row.quote_item,
+			marketQuoteRate(row.high_ratio_base, row.high_ratio_quote, row.low_ratio_base, row.low_ratio_quote))
+	}));
 }

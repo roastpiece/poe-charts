@@ -160,4 +160,5 @@ export type PairHistory = {
 	file: string;
 	first: number;
 	last: number;
+	displayedBase: string;
 };

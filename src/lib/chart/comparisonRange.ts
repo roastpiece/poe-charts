@@ -12,7 +12,7 @@ export const dayOffset = (mainFirst: number, first: number) =>
 	(Math.floor(mainFirst / 86400) - Math.floor(first / 86400)) * 86400;
 
 export function* comparisonRanges(
-	history: PairHistory,
+	history: Pick<PairHistory, 'first' | 'last'>,
 	offset: number,
 	window: [number, number] | null,
 	covered: CoveredRange[] = []

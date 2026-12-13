@@ -1,3 +1,4 @@
+import { TickMarkType, type TickMarkFormatter } from 'lightweight-charts';
 import type { CurrencyOption } from './types';
 
 export const uniqueByKey = <T extends { key: string }>(items: T[]): T[] => {
@@ -72,12 +73,27 @@ export const createChartTimeFormatter = (timeZone: string) => {
 		day: '2-digit',
 		hour: '2-digit',
 		minute: '2-digit',
-		hour12: false
+		hourCycle: 'h23'
 	});
 
 	return (time: unknown): string => {
 		const millis = toUtcMillis(time);
 		if (millis == null) return '';
 		return formatter.format(new Date(millis));
+	};
+};
+
+export const createChartTickFormatter = (timeZone: string): TickMarkFormatter => {
+	const formats = [
+		{ year: 'numeric' },
+		{ month: 'short' },
+		{ day: 'numeric' },
+		{ hour: '2-digit', minute: '2-digit' },
+		{ hour: '2-digit', minute: '2-digit', second: '2-digit' }
+	] as const;
+	const formatters = formats.map((options) => new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', ...options }));
+	return (time, type) => {
+		const millis = toUtcMillis(time);
+		return millis == null ? null : formatters[type]?.format(millis) ?? formatters[TickMarkType.Time].format(millis);
 	};
 };

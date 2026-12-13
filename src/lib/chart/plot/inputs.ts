@@ -7,6 +7,7 @@ export type PlotSeries = {
 	stocks: StockBar[];
 	fitContent: boolean;
 	preservePriceRange: boolean;
+	followLatest?: boolean;
 	title?: string;
 };
 
@@ -15,7 +16,6 @@ export type PlotComparison = {
 	hue: number;
 	candles: CandlePoint[];
 	volumes: VolumePoint[];
-	fit: boolean;
 };
 
 export type PlotPair = { realm: Realm; league: string; base: string; quote: string };

@@ -67,6 +67,7 @@
 		const highest = Math.max(...values);
 		const mid = (lowest + highest) / 2;
 		const half = Math.max(highest - lowest, Math.abs(mid) * SPARKLINE_MIN_SPAN) / 2;
+		const autoscale = { priceRange: { minValue: mid - half, maxValue: mid + half } };
 
 		const options = {
 			color: change > 0 ? '#65e4a3' : change < 0 ? '#ff817d' : '#bdb3a3',
@@ -74,9 +75,7 @@
 			priceLineVisible: false,
 			lastValueVisible: false,
 			crosshairMarkerVisible: false,
-			autoscaleInfoProvider: () => ({
-				priceRange: { minValue: mid - half, maxValue: mid + half }
-			})
+			autoscaleInfoProvider: () => autoscale
 		};
 		const holes = points
 			.filter((point) => point.value == null)
@@ -129,6 +128,5 @@
 	@media (max-width: 799px) {
 		.spark-wrap { width: 100%; height: 100%; align-items: stretch; }
 		.spark { flex: 1; width: auto; min-width: 0; height: auto; min-height: 2.4rem; overflow: hidden; }
-		.spark canvas, .spark table { min-width: 0; max-width: 100%; }
 	}
 </style>

@@ -8,7 +8,7 @@ import { getPairHistory } from '#lib/chart/market.remote.ts';
 import { trackPageView } from '#lib/analytics/siteViews.ts';
 import { startHourlyRefresh } from '#lib/hourlyRefresh.ts';
 import { SvelteMap } from 'svelte/reactivity';
-import { preferredMarketQuote } from '#lib/common/marketQuote.ts';
+import { displayedMarketBase } from '#lib/common/marketQuote.ts';
 import { buildChartSeries, getRepresentativeRate } from '#lib/chart/candles.ts';
 import { syncPairSelectionState } from '#lib/chart/pairs.ts';
 import { defaultBarSizeHours, rangeHours, type RangeValue } from '#lib/chart/ranges.ts';
@@ -52,7 +52,8 @@ export function createChartData() {
 	let reversalOverride = $state<boolean | null>(null);
 	let displayedRate = $state<number | null>(null);
 	let displayedReversed = $state(false);
-	let autoReverseIfQuoteLower = $state(true);
+	let autoReverseIfQuoteLower = $state(false);
+	let overviewOrder: { key: string; base: string; confirmed: boolean } | undefined;
 
 	let barSizeHours = $state(1);
 
@@ -120,10 +121,9 @@ export function createChartData() {
 	const plotComparisons = $derived<PlotComparison[]>(Array.from(comparisonSources, ([name, source]) => {
 		const { candles, volumes } = buildChartSeries({
 			entries: source.entries,
-			baseCurrency: activeBaseCurrency, quoteCurrency: activeQuoteCurrency, forcePairReverse: displayedReversed,
-			autoReverseIfQuoteLower: false, barSizeHours
+			baseCurrency: activeBaseCurrency, quoteCurrency: activeQuoteCurrency, reversed: displayedReversed, barSizeHours
 		});
-		return { name, hue: colorFor(name), candles, volumes, fit: comparisonWindow === null };
+		return { name, hue: colorFor(name), candles, volumes };
 	}));
 
 	const changeComparisons = (names: string[]) => {
@@ -140,6 +140,13 @@ export function createChartData() {
 			const rows = await query;
 			if (version !== loader.requestVersion) return;
 			histories = rows;
+			const key = selectionKey();
+			const history = rows.find((row) => row.league === league && row.file === marketFile);
+			if (history && (overviewOrder?.key !== key || !overviewOrder.confirmed)) {
+				const orderChanged = overviewOrder?.key !== key || overviewOrder.base !== history.displayedBase;
+				overviewOrder = { key, base: history.displayedBase, confirmed: true };
+				if (orderChanged && series && reversalOverride === null) rebuildSeriesFromLoadedEntries(false, false);
+			}
 			historyError = '';
 			changeComparisons(comparisons);
 		} catch {
@@ -198,7 +205,7 @@ export function createChartData() {
 		syncSelectionToUrl();
 	};
 
-	const rebuildSeriesFromLoadedEntries = (fitContent = false, preservePriceRange = true) => {
+	const rebuildSeriesFromLoadedEntries = (fitContent = false, preservePriceRange = true, followLatest = false) => {
 		if (!activeBaseCurrency || !activeQuoteCurrency) return;
 
 		const allEntries = Array.from(loader.entries.values()).sort((a, b) => a.timestamp - b.timestamp);
@@ -212,30 +219,35 @@ export function createChartData() {
 		loadedStart = allEntries[0].timestamp;
 		loadedEnd = allEntries[allEntries.length - 1].timestamp;
 
+		const key = selectionKey();
+		const storedRate = getRepresentativeRate(allEntries, activeBaseCurrency, activeQuoteCurrency);
+		const defaultBase = overviewOrder?.key === key ? overviewOrder.base
+			: displayedMarketBase(activeBaseCurrency, activeQuoteCurrency, storedRate);
+		if (overviewOrder?.key !== key && storedRate != null) overviewOrder = { key, base: defaultBase, confirmed: false };
+		const overviewReversed = defaultBase === activeQuoteCurrency;
+		const overviewRate = overviewReversed ? getRepresentativeRate(allEntries, activeQuoteCurrency, activeBaseCurrency) : storedRate;
+		const reversed = reversalOverride ?? (autoReverseIfQuoteLower && overviewRate != null && overviewRate > 0 && overviewRate < 1
+			? !overviewReversed : overviewReversed);
 		const built = buildChartSeries({
 			entries: allEntries,
 			baseCurrency: activeBaseCurrency,
 			quoteCurrency: activeQuoteCurrency,
-			forcePairReverse: reversalOverride === true,
-			autoReverseIfQuoteLower: reversalOverride === null && autoReverseIfQuoteLower,
+			reversed,
 			barSizeHours
 		});
-		displayedReversed = built.shouldReverse;
-		const quoteIsBase = preferredMarketQuote(activeBaseCurrency, activeQuoteCurrency) === activeBaseCurrency;
-		const referenceRate = getRepresentativeRate(
-			allEntries,
-			quoteIsBase ? activeQuoteCurrency : activeBaseCurrency,
-			quoteIsBase ? activeBaseCurrency : activeQuoteCurrency
-		);
-		displayedRate = referenceRate != null && referenceRate > 0
-			? (built.shouldReverse === quoteIsBase ? referenceRate : 1 / referenceRate)
-			: null;
+		const orientationChanged = reversed !== displayedReversed;
+		displayedReversed = reversed;
+		const rate = reversed === overviewReversed ? overviewRate
+			: getRepresentativeRate(allEntries, reversed ? activeQuoteCurrency : activeBaseCurrency,
+				reversed ? activeBaseCurrency : activeQuoteCurrency);
+		displayedRate = rate != null && rate > 0 ? rate : null;
 
 		series = {
 			candles: built.candles, volumes: built.volumes, stocks: built.stocks,
 			fitContent,
-			preservePriceRange,
-			title: built.shouldReverse ? selectedPair?.base.label : selectedPair?.quote.label
+			preservePriceRange: preservePriceRange && !orientationChanged,
+			followLatest,
+			title: reversed ? selectedPair?.base.label : selectedPair?.quote.label
 		};
 	};
 
@@ -258,7 +270,7 @@ export function createChartData() {
 	const fetchRange = async (
 		start: number,
 		end: number,
-		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; forward?: boolean },
+		options: { fitContent?: boolean; currentRequestVersion: number; initial?: boolean; forward?: boolean; followLatest?: boolean },
 		currentSelection?: ChartSelection
 	) => {
 		const result = await loader.fetchRange(
@@ -271,7 +283,7 @@ export function createChartData() {
 				onPublish: ({ baseItem, quoteItem, fitContent }) => {
 					if (baseItem) activeBaseCurrency = baseItem;
 					if (quoteItem) activeQuoteCurrency = quoteItem;
-					rebuildSeriesFromLoadedEntries(fitContent);
+					rebuildSeriesFromLoadedEntries(fitContent, true, options.followLatest);
 				}
 			}
 		);
@@ -385,6 +397,7 @@ export function createChartData() {
 	const selectPair = (pair: MarketPairOption) => {
 		if (pair.value === marketFile) return;
 		reversalOverride = null;
+		overviewOrder = undefined;
 		baseCurrencyKey = pair.base.key;
 		quoteCurrencyKey = pair.quote.key;
 		syncPairSelection();
@@ -507,6 +520,7 @@ export function createChartData() {
 
 	const invalidateSeries = () => {
 		drawingPair = null;
+		overviewOrder = undefined;
 		seriesLoadKey = '';
 		marketPairs = [];
 		leagueOptions = [];
@@ -577,7 +591,7 @@ export function createChartData() {
 			!loading && loader.entries.size > 0 && previousLatest !== null && latest !== null &&
 			latest > previousLatest && latest - previousLatest <= MAX_SERIES_SPAN_SECONDS
 		) {
-			const loaded = await fetchRange(previousLatest + 1, latest, { currentRequestVersion: version });
+			const loaded = await fetchRange(previousLatest + 1, latest, { currentRequestVersion: version, followLatest: true });
 			if (!loaded && version === loader.requestVersion) leagueLatest = previousLatest;
 			return;
 		}

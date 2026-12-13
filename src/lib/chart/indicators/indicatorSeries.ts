@@ -3,6 +3,7 @@ import { createHLCAreaSeries } from '@tradingview/lwc-plugin-hlc-area-series';
 import { calculateBollingerBandsPoints, calculateIndicatorPoints } from '#lib/chart/indicators.ts';
 import { calculateMarketIndicator } from '#lib/chart/marketIndicators.ts';
 import type { IndicatorConfig, MarketIndicatorConfig, SourceBar, StockBar } from '#lib/chart/types.ts';
+import { createSeriesDataUpdater } from '#lib/chart/plot/seriesData.ts';
 
 export type IndicatorSeries = { update: () => void; remove: () => void };
 
@@ -21,12 +22,15 @@ export function createTechnicalSeries(
 		}, paneIndex);
 		const upper = band(config.upperColor);
 		const lower = band(config.lowerColor);
+		const setMiddle = createSeriesDataUpdater(middle);
+		const setUpper = createSeriesDataUpdater(upper);
+		const setLower = createSeriesDataUpdater(lower);
 		return {
 			update: () => {
 				const points = calculateBollingerBandsPoints(bars(), config);
-				middle.setData(points.middle);
-				upper.setData(points.upper);
-				lower.setData(points.lower);
+				setMiddle(points.middle);
+				setUpper(points.upper);
+				setLower(points.lower);
 			},
 			remove: () => { for (const series of [middle, upper, lower]) chart.removeSeries(series); }
 		};
@@ -34,8 +38,9 @@ export function createTechnicalSeries(
 	const series = chart.addSeries(LineSeries, {
 		...options, color: config.color, lineWidth: 2, lastValueVisible: true
 	}, paneIndex);
+	const setPoints = createSeriesDataUpdater(series);
 	return {
-		update: () => series.setData(calculateIndicatorPoints(bars(), config)),
+		update: () => setPoints(calculateIndicatorPoints(bars(), config)),
 		remove: () => chart.removeSeries(series)
 	};
 }
@@ -64,11 +69,13 @@ export function createMarketSeries(
 		const quote = config.currency !== 'base' ? range(config.quoteColor ?? '#ede9fe', {
 			high: '#a78bfa', low: '#b999ff', close: '#ede9fe', upperFill: 'rgba(167, 139, 250, 0.16)', lowerFill: 'rgba(124, 58, 237, 0.10)'
 		}) : null;
+		const setBase = base && createSeriesDataUpdater(base);
+		const setQuote = quote && createSeriesDataUpdater(quote);
 		return {
 			update: () => {
 				const result = calculateMarketIndicator(stocks(), config);
-				base?.setData(result.baseRange);
-				quote?.setData(result.quoteRange);
+				setBase?.(result.baseRange);
+				setQuote?.(result.quoteRange);
 			},
 			remove: () => {
 				if (base) chart.removeSeries(base);
@@ -87,11 +94,13 @@ export function createMarketSeries(
 			...options, color: config.secondaryColor, lineWidth: 1, priceLineVisible: false, lastValueVisible: false
 		}, paneIndex)
 		: null;
+	const setPrimary = createSeriesDataUpdater(primary);
+	const setSecondary = secondary && createSeriesDataUpdater(secondary);
 	return {
 		update: () => {
 			const result = calculateMarketIndicator(stocks(), config);
-			primary.setData(result.primary);
-			secondary?.setData(result.secondary);
+			setPrimary(result.primary);
+			setSecondary?.(result.secondary);
 		},
 		remove: () => {
 			chart.removeSeries(primary);

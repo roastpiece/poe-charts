@@ -1,5 +1,5 @@
 import type { SQL } from 'bun';
-import { CHAOS_ORB, DIVINE_ORB, preferredMarketQuote } from '../marketQuote.ts';
+import { CHAOS_ORB, DIVINE_ORB, displayedMarketBase, marketQuoteRate } from '../marketQuote.ts';
 import type { Realm } from '../realm.ts';
 import { query } from './pool.ts';
 
@@ -66,18 +66,8 @@ type RatioTick = {
 	ts: number;
 };
 
-const midpoint = (rates: number[]): number | null => {
-	if (rates.length === 0) return null;
-	const value = rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
-	return Number.isFinite(value) && value > 0 ? value : null;
-};
-
-const quotePerBase = (tick: RatioTick): number | null => {
-	const rates: number[] = [];
-	if (tick.high_ratio_base > 0) rates.push(tick.high_ratio_quote / tick.high_ratio_base);
-	if (tick.low_ratio_base > 0) rates.push(tick.low_ratio_quote / tick.low_ratio_base);
-	return midpoint(rates);
-};
+const quotePerBase = (tick: RatioTick): number | null =>
+	marketQuoteRate(tick.high_ratio_base, tick.high_ratio_quote, tick.low_ratio_base, tick.low_ratio_quote);
 
 /** How much `counter` one `item` costs, from a market stored in either direction. */
 const priceInCounter = (tick: RatioTick, item: string, counter: string): number | null => {
@@ -91,10 +81,7 @@ const priceInCounter = (tick: RatioTick, item: string, counter: string): number 
 /** Quote currency paid per one displayed base item, using this pair's own ratio. */
 const displayedQuotePerBase = (tick: RatioTick, displayedBase: string): number | null => {
 	if (tick.base_item === displayedBase) return quotePerBase(tick);
-	const rates: number[] = [];
-	if (tick.high_ratio_quote > 0) rates.push(tick.high_ratio_base / tick.high_ratio_quote);
-	if (tick.low_ratio_quote > 0) rates.push(tick.low_ratio_base / tick.low_ratio_quote);
-	return midpoint(rates);
+	return marketQuoteRate(tick.high_ratio_quote, tick.high_ratio_base, tick.low_ratio_quote, tick.low_ratio_base);
 };
 
 const latestCounterMarket = async (
@@ -192,12 +179,8 @@ type StoredPair = {
  * 3. Otherwise the quote is the more valuable item (one base buys less than one quote).
  * Returns true when the stored base and quote should be swapped.
  */
-const shouldSwapStoredPair = (baseItem: string, quoteItem: string, tick: RatioTick | undefined): boolean => {
-	const preferredQuote = preferredMarketQuote(baseItem, quoteItem);
-	if (preferredQuote) return baseItem === preferredQuote;
-	const rate = tick ? quotePerBase(tick) : null;
-	return rate != null && rate > 1;
-};
+const shouldSwapStoredPair = (baseItem: string, quoteItem: string, tick: RatioTick | undefined): boolean =>
+	displayedMarketBase(baseItem, quoteItem, tick ? quotePerBase(tick) : null) === quoteItem;
 
 export const listSidebarRates = async (realm: Realm, league: string, fileKeys: string[], client?: SQL) => {
 	const rows = await query<RatioTick & { file_key: string; displayed_base_item: string | null }>(

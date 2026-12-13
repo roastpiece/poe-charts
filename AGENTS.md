@@ -22,6 +22,8 @@ use the following skills:
 
 ### SQL Queries
 
+The web app is READ ONLY.
+ALL DB updates are executed only through scripts in `/scripts`.
 use `sql-queries` and `supabase-postgres-best-practices` skills.
 
 

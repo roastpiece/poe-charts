@@ -6,12 +6,13 @@
 		CrosshairMode,
 		createChart,
 		HistogramSeries,
-		LineSeries,
 		type IChartApi,
 		type IPaneApi,
 		type ISeriesApi,
+		type PriceFormatCustom,
 		type Time
 	} from 'lightweight-charts';
+	import { createHLCAreaSeries } from '@tradingview/lwc-plugin-hlc-area-series';
 	import { createTechnicalSeries, createMarketSeries, type IndicatorSeries } from '#lib/chart/indicators/indicatorSeries.ts';
 	import PairDetails from './PairDetails.svelte';
 	import DrawingDataModal from '#lib/chart/drawing/DrawingDataModal.svelte';
@@ -24,7 +25,9 @@
 	import type { ChartLayout } from '#lib/chart/persistence.ts';
 	import { buildRangeLineData, toRawRangeCandles } from '#lib/chart/candles.ts';
 	import { buildSourceBars } from '#lib/chart/indicators.ts';
-	import { createChartTimeFormatter, toUtcMillis } from '#lib/chart/utils.ts';
+	import { createChartTickFormatter, createChartTimeFormatter, toUtcMillis } from '#lib/chart/utils.ts';
+	import { createSeriesDataUpdater } from './seriesData';
+	import { preserveTimeViewport } from './viewport';
 	import type {
 		CandlePoint,
 		ChartMode,
@@ -34,6 +37,8 @@
 	} from '#lib/chart/types.ts';
 
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
+	const rateFormatter = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 10 });
+	const priceFormat: PriceFormatCustom = { type: 'custom', minMove: 1e-12, formatter: (value) => rateFormatter.format(value) };
 
 	let {
 		loading, error, mobile, series, comparisons: comparisonData, mode, barSizeHours, timeZone, layout,
@@ -58,15 +63,12 @@
 	let priceChartContainer: HTMLDivElement | undefined = $state();
 	let plotLegend: HTMLElement;
 	let priceChart: IChartApi | null = null;
-	let priceSeries: ISeriesApi<'Candlestick'> | null = null;
-	let midpointSeries: ISeriesApi<'Line'> | null = null;
-	let highSeries: ISeriesApi<'Line'> | null = null;
-	let lowSeries: ISeriesApi<'Line'> | null = null;
-	let volumeSeries: ISeriesApi<'Histogram'> | null = null;
+	let mainSeries: ReturnType<typeof createPriceSeries> | null = null;
+	let setVolumeData: ReturnType<typeof createSeriesDataUpdater<VolumePoint>> | null = null;
 	let drawingManager = $state.raw<DrawingManager | null>(null);
 	let ready = $state(false);
 	let activeDrawingPair: PlotPair | null = null;
-	let attachedDrawingSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null = null;
+	let attachedDrawingSeries: ISeriesApi<'Candlestick'> | ISeriesApi<'Custom'> | null = null;
 	let drawingPersistTimer = 0;
 	const indicatorSeries = new Map<string, { config: ChartIndicator; series: IndicatorSeries }>();
 	const indicatorPanes = new Map<string, IPaneApi<Time>>();
@@ -118,9 +120,8 @@
 	const showsFullOhlc = () => activeBarSizeHours > 1;
 
 	const getActiveDrawingSeries = () => {
-		if (!priceSeries || !midpointSeries) return null;
-		if (showsFullOhlc() || activeChartMode !== 'midpoint-range') return priceSeries;
-		return midpointSeries;
+		if (!mainSeries) return null;
+		return showsFullOhlc() || activeChartMode !== 'midpoint-range' ? mainSeries.candles : mainSeries.range;
 	};
 
 	const syncDrawingManagerAttachment = () => {
@@ -163,56 +164,47 @@
 		indicators = [...layout.technical, ...layout.market];
 		const chart = priceChart;
 		if (!chart) return;
-		const timeScale = chart.timeScale();
-		const visibleRange = timeScale.getVisibleLogicalRange();
-		const wasSuppressed = suppressVisibleRangeLoad;
-		suppressVisibleRangeLoad = true;
-		try {
-			if (!layoutApplied) {
-				chart.panes()[0].setStretchFactor(layout.paneSizes.price ?? 8);
-				chart.panes()[1].setStretchFactor(layout.paneSizes.volume ?? 1);
-				layoutApplied = true;
-			}
-			paneSizes = layout.paneSizes;
-			const configs = new Map(indicators.map((config) => [indicatorKey(config), config]));
-			for (const [key, entry] of indicatorSeries) {
-				if (configs.get(key) === entry.config) continue;
-				entry.series.remove();
-				indicatorSeries.delete(key);
-			}
-			for (const [key, pane] of indicatorPanes) {
-				const config = configs.get(key);
-				if (config && !isOverlay(config)) continue;
-				chart.removePane(pane.paneIndex());
-				indicatorPanes.delete(key);
-			}
-			let targetIndex = 2;
-			for (const [key, config] of configs) {
-				let paneIndex = 0;
-				if (!isOverlay(config)) {
-					let pane = indicatorPanes.get(key);
-					if (!pane) {
-						pane = chart.addPane(true);
-						indicatorPanes.set(key, pane);
-						pane.setStretchFactor(paneSizes[key] ?? 1);
-						pane.priceScale('right').applyOptions({ scaleMargins: { top: 0.18, bottom: 0.08 } });
-					}
-					paneIndex = targetIndex++;
-					if (pane.paneIndex() !== paneIndex) chart.swapPanes(pane.paneIndex(), paneIndex);
-				}
-				if (!indicatorSeries.has(key)) {
-					const series = 'placement' in config
-						? createTechnicalSeries(chart, config, paneIndex, () => indicatorBars)
-						: createMarketSeries(chart, config, paneIndex, () => latestStocks);
-					indicatorSeries.set(key, { config, series });
-				}
-			}
-			updateIndicatorData();
-			if (visibleRange) timeScale.setVisibleLogicalRange(visibleRange);
-			schedulePaneMeasurement();
-		} finally {
-			suppressVisibleRangeLoad = wasSuppressed;
+		if (!layoutApplied) {
+			chart.panes()[0].setStretchFactor(layout.paneSizes.price ?? 8);
+			chart.panes()[1].setStretchFactor(layout.paneSizes.volume ?? 1);
+			layoutApplied = true;
 		}
+		paneSizes = layout.paneSizes;
+		const configs = new Map(indicators.map((config) => [indicatorKey(config), config]));
+		for (const [key, entry] of indicatorSeries) {
+			if (configs.get(key) === entry.config) continue;
+			entry.series.remove();
+			indicatorSeries.delete(key);
+		}
+		for (const [key, pane] of indicatorPanes) {
+			const config = configs.get(key);
+			if (config && !isOverlay(config)) continue;
+			chart.removePane(pane.paneIndex());
+			indicatorPanes.delete(key);
+		}
+		let targetIndex = 2;
+		for (const [key, config] of configs) {
+			let paneIndex = 0;
+			if (!isOverlay(config)) {
+				let pane = indicatorPanes.get(key);
+				if (!pane) {
+					pane = chart.addPane(true);
+					indicatorPanes.set(key, pane);
+					pane.setStretchFactor(paneSizes[key] ?? 1);
+					pane.priceScale('right').applyOptions({ scaleMargins: { top: 0.18, bottom: 0.08 } });
+				}
+				paneIndex = targetIndex++;
+				if (pane.paneIndex() !== paneIndex) chart.swapPanes(pane.paneIndex(), paneIndex);
+			}
+			if (!indicatorSeries.has(key)) {
+				const series = 'placement' in config
+					? createTechnicalSeries(chart, config, paneIndex, () => indicatorBars)
+					: createMarketSeries(chart, config, paneIndex, () => latestStocks);
+				indicatorSeries.set(key, { config, series });
+			}
+		}
+		updateIndicatorData();
+		schedulePaneMeasurement();
 	}
 
 	const resetPriceScales = () => {
@@ -231,165 +223,101 @@
 		priceChart?.timeScale().fitContent();
 	};
 
-	type PriceLines = {
-		priceSeries: ISeriesApi<'Candlestick'>;
-		midpointSeries: ISeriesApi<'Line'>;
-		highSeries: ISeriesApi<'Line'>;
-		lowSeries: ISeriesApi<'Line'>;
-	};
-
-	const drawPrices = ({ priceSeries, midpointSeries, highSeries, lowSeries }: PriceLines,
-		candles: CandlePoint[]) => {
-		if (showsFullOhlc() || activeChartMode === 'synthetic-candles') {
-			priceSeries.applyOptions({ visible: true });
-			midpointSeries.applyOptions({ visible: false });
-			highSeries.applyOptions({ visible: false });
-			lowSeries.applyOptions({ visible: false });
-			priceSeries.setData(candles);
-			midpointSeries.setData([]);
-			highSeries.setData([]);
-			lowSeries.setData([]);
-		} else if (activeChartMode === 'raw-range-candles') {
-			priceSeries.applyOptions({ visible: true });
-			midpointSeries.applyOptions({ visible: false });
-			highSeries.applyOptions({ visible: false });
-			lowSeries.applyOptions({ visible: false });
-			const { upColor, downColor } = priceSeries.options();
-			priceSeries.setData(toRawRangeCandles(candles, upColor, downColor));
-			midpointSeries.setData([]);
-			highSeries.setData([]);
-			lowSeries.setData([]);
-		} else {
-			priceSeries.applyOptions({ visible: false });
-			midpointSeries.applyOptions({ visible: true });
-			highSeries.applyOptions({ visible: true });
-			lowSeries.applyOptions({ visible: true });
-			priceSeries.setData([]);
-			const { midpointData, highData, lowData } = buildRangeLineData(candles);
-			midpointSeries.setData(midpointData);
-			highSeries.setData(highData);
-			lowSeries.setData(lowData);
-		}
-	};
-
-	const comparisons = new Map<string, PriceLines & { volume: ISeriesApi<'Histogram'> }>();
-
-	function removeComparison(name: string, fit: boolean) {
-		const group = comparisons.get(name);
-		if (!group) return;
-		for (const series of Object.values(group)) priceChart?.removeSeries(series);
-		comparisons.delete(name);
-		if (fit) rescaleAxes();
+	function createPriceSeries(
+		chart: IChartApi, colors: { up: string; down: string; midpoint: string; range: string; priceLine?: string },
+		title?: string
+	) {
+		const candles = chart.addSeries(CandlestickSeries, {
+			title, priceFormat, upColor: colors.up, downColor: colors.down,
+			wickUpColor: colors.up, wickDownColor: colors.down, borderVisible: false,
+			priceLineVisible: title === undefined, priceLineColor: colors.priceLine
+		});
+		const range = createHLCAreaSeries(chart, {
+			title: title ?? 'Midpoint', priceFormat, visible: false,
+			color: colors.midpoint, closeLineColor: colors.midpoint,
+			highLineColor: colors.range, lowLineColor: colors.range,
+			highLineWidth: 1, lowLineWidth: 1, closeLineWidth: 2,
+			areaVisible: false, hoverPointRadius: 0, priceLineVisible: false
+		});
+		return {
+			candles, range, colors,
+			setCandles: createSeriesDataUpdater<CandlePoint>(candles),
+			setRange: createSeriesDataUpdater<ReturnType<typeof buildRangeLineData>[number]>(range)
+		};
 	}
 
-	function drawComparison(name: string, hue: number, candles: CandlePoint[], volumes: VolumePoint[], fit: boolean) {
-		if (!priceChart) return;
-		const up = `hsl(${hue}, 89%, 76%)`;
-		const down = `hsl(${hue}, 79%, 56%)`;
+	type PriceSeries = ReturnType<typeof createPriceSeries>;
+
+	function drawPrices(group: PriceSeries, candles: CandlePoint[]) {
+		const midpointMode = !showsFullOhlc() && activeChartMode === 'midpoint-range';
+		if (group.candles.options().visible === midpointMode) {
+			group.candles.applyOptions({ visible: !midpointMode });
+			group.range.applyOptions({ visible: midpointMode });
+		}
+		if (midpointMode) {
+			group.setRange(buildRangeLineData(candles, activeBarSizeHours * 3600));
+			group.setCandles([]);
+		} else {
+			const raw = !showsFullOhlc() && activeChartMode === 'raw-range-candles';
+			group.setCandles(raw ? toRawRangeCandles(candles, group.colors.up, group.colors.down) : candles);
+			group.setRange([]);
+		}
+	}
+
+	const comparisons = new Map<string, PriceSeries & {
+		volume: ISeriesApi<'Histogram'>;
+		setVolume: ReturnType<typeof createSeriesDataUpdater<VolumePoint>>;
+	}>();
+
+	function removeComparison(chart: IChartApi, name: string) {
+		const group = comparisons.get(name);
+		if (!group) return;
+		for (const series of [group.candles, group.range, group.volume]) chart.removeSeries(series);
+		comparisons.delete(name);
+	}
+
+	function drawComparison(chart: IChartApi, { name, hue, candles, volumes }: PlotComparison) {
 		let group = comparisons.get(name);
 		if (!group && !candles.length && !volumes.length) return;
 		if (!group) {
-			const line = (middle: boolean) => priceChart!.addSeries(LineSeries, {
-				color: middle ? up : down, lineWidth: middle ? 2 : 1, title: middle ? name : '',
-				priceLineVisible: false, lastValueVisible: middle
-			});
-			group = {
-				priceSeries: priceChart.addSeries(CandlestickSeries, { title: name, upColor: up, downColor: down,
-					wickUpColor: up, wickDownColor: down, borderVisible: false, priceLineVisible: false }),
-				midpointSeries: line(true), highSeries: line(false), lowSeries: line(false),
-				volume: priceChart.addSeries(HistogramSeries, { title: name, priceFormat: { type: 'volume' },
-					priceLineVisible: false, color: `hsla(${hue}, 80%, 68%, 0.68)` }, 1)
-			};
+			const up = `hsl(${hue}, 89%, 76%)`;
+			const down = `hsl(${hue}, 79%, 56%)`;
+			const price = createPriceSeries(chart, { up, down, midpoint: up, range: down }, name);
+			const volume = chart.addSeries(HistogramSeries, {
+				title: name, priceFormat: { type: 'volume' },
+				priceLineVisible: false, color: `hsla(${hue}, 80%, 68%, 0.68)`
+			}, 1);
+			group = { ...price, volume, setVolume: createSeriesDataUpdater<VolumePoint>(volume) };
 			comparisons.set(name, group);
-			priceChart.priceScale('right').applyOptions({ autoScale: true });
-			priceChart.priceScale('right', 1).applyOptions({ autoScale: true });
+			chart.priceScale('right').setAutoScale(true);
+			chart.priceScale('right', 1).setAutoScale(true);
 		}
-		const timeScale = priceChart.timeScale();
-		const { shiftVisibleRangeOnNewBar } = timeScale.options();
-		timeScale.applyOptions({ shiftVisibleRangeOnNewBar: false });
-		try {
-			drawPrices(group, candles);
-			group.volume.setData(volumes.map(({ time, value }) => ({ time, value })));
-		} finally {
-			timeScale.applyOptions({ shiftVisibleRangeOnNewBar });
-		}
-		if (fit) rescaleAxes();
+		drawPrices(group, candles);
+		group.setVolume(volumes.map(({ time, value }) => ({ time, value })));
 	}
 
-	const renderCharts = (candles: CandlePoint[], volumes: VolumePoint[]) => {
-		if (!priceChartContainer) return;
-		if (!priceChart || !priceSeries || !midpointSeries || !highSeries || !lowSeries || !volumeSeries) return;
+	function render(chart: IChartApi, data: PlotSeries | null) {
+		if (!mainSeries) return;
+		latestCandles = data?.candles ?? [];
+		latestVolumes = data?.volumes ?? [];
+		latestStocks = data?.stocks ?? [];
+		if (data?.title !== undefined) mainSeries.candles.applyOptions({ title: data.title });
 
-		drawPrices({ priceSeries, midpointSeries, highSeries, lowSeries }, candles);
-
-		volumeSeries.setData(volumes);
-		syncDrawingManagerAttachment();
-	};
-
-
-	function render(
-		candles: CandlePoint[],
-		volumes: VolumePoint[],
-		stocks: StockBar[],
-		options: Pick<PlotSeries, 'fitContent' | 'preservePriceRange' | 'title'> & { chartMode: ChartMode; barSizeHours: number }
-	) {
-		latestCandles = candles;
-		latestVolumes = volumes;
-		latestStocks = stocks;
-		activeChartMode = options.chartMode;
-		activeBarSizeHours = options.barSizeHours;
-		if (options.title !== undefined) priceSeries?.applyOptions({ title: options.title });
-
-		const priceScale = priceChart?.priceScale('right');
-		// setVisibleRange keeps a range the user already froze by dragging.
-		const keepManualPriceRange =
-			!options.fitContent &&
-			options.preservePriceRange &&
-			priceScale != null &&
-			!priceScale.options().autoScale;
+		const priceScale = chart.priceScale('right');
+		const keepManualPriceRange = data?.preservePriceRange && !data.fitContent && !priceScale.options().autoScale;
 		const pinnedPriceRange = keepManualPriceRange ? priceScale.getVisibleRange() : null;
-
-		suppressVisibleRangeLoad = !options.fitContent;
-		try {
-			renderCharts(candles, volumes);
-			updateIndicatorData();
-			if (options.fitContent) rescaleAxes();
-			if (pinnedPriceRange) priceScale?.setVisibleRange(pinnedPriceRange);
-		} finally {
-			suppressVisibleRangeLoad = false;
-		}
-	}
-
-	function onModeChange(mode: ChartMode, barSizeHours: number) {
-		activeChartMode = mode;
-		activeBarSizeHours = barSizeHours;
+		if (data && !data.preservePriceRange) priceScale.setAutoScale(true);
+		drawPrices(mainSeries, latestCandles);
+		setVolumeData?.(latestVolumes);
 		syncDrawingManagerAttachment();
-		if (latestCandles.length > 0 || latestVolumes.length > 0) {
-			renderCharts(latestCandles, latestVolumes);
-			rescaleAxes();
-		}
+		if (pinnedPriceRange) priceScale.setVisibleRange(pinnedPriceRange);
 	}
 
-	function applyTimeZone(timeZone: string) {
-		activeTimeZone = timeZone;
-		if (!priceChart) return;
-		priceChart.applyOptions({
-			localization: {
-				timeFormatter: createChartTimeFormatter(timeZone)
-			}
-		});
-	}
-
-	function clear() {
-		latestCandles = [];
-		latestVolumes = [];
-		latestStocks = [];
-		priceSeries?.setData([]);
-		midpointSeries?.setData([]);
-		highSeries?.setData([]);
-		lowSeries?.setData([]);
-		volumeSeries?.setData([]);
-		updateIndicatorData();
+	function timeOptions(zone: string) {
+		return {
+			timeScale: { tickMarkFormatter: createChartTickFormatter(zone) },
+			localization: { timeFormatter: createChartTimeFormatter(zone) }
+		};
 	}
 
 	function persistDrawings() {
@@ -431,55 +359,59 @@
 
 	$effect(() => {
 		if (!ready) return;
-		const nextLayout = layout;
-		untrack(() => applyIndicatorLayout(nextLayout));
+		activeTimeZone = timeZone;
+		priceChart?.applyOptions(timeOptions(timeZone));
 	});
 
-	$effect(() => {
-		if (ready) applyTimeZone(timeZone);
-	});
-
+	let renderedLayout: ChartLayout | undefined;
 	let renderedSeries: PlotSeries | null = null;
+	let renderedComparisons: PlotComparison[] | undefined;
 	$effect(() => {
 		if (!ready) return;
 		const data = series;
+		const nextComparisons = comparisonData;
+		const nextLayout = layout;
 		const chartMode = mode;
 		const hours = barSizeHours;
 		untrack(() => {
-			if (data && data !== renderedSeries) {
-				render(data.candles, data.volumes, data.stocks, { ...data, chartMode, barSizeHours: hours });
-			} else if (activeChartMode !== chartMode || activeBarSizeHours !== hours) {
-				onModeChange(chartMode, hours);
-			}
-			if (!data && renderedSeries) clear();
-			renderedSeries = data;
-		});
-	});
+			const chart = priceChart;
+			if (!chart) return;
+			const seriesChanged = data !== renderedSeries;
+			const modeChanged = chartMode !== activeChartMode || hours !== activeBarSizeHours;
+			const comparisonsChanged = nextComparisons !== renderedComparisons;
+			const layoutChanged = nextLayout !== renderedLayout;
+			if (!seriesChanged && !modeChanged && !comparisonsChanged && !layoutChanged) return;
 
-	const renderedComparisons = new Map<string, PlotComparison>();
-	let comparisonMode: ChartMode | undefined;
-	let comparisonHours: number | undefined;
-	$effect(() => {
-		if (!ready) return;
-		const data = comparisonData;
-		const chartMode = mode;
-		const hours = barSizeHours;
-		untrack(() => {
-			const names = new Set(data.map(({ name }) => name));
-			for (const [name, previous] of renderedComparisons) {
-				if (names.has(name)) continue;
-				removeComparison(name, previous.fit);
-				renderedComparisons.delete(name);
-			}
-			for (const next of data) {
-				const previous = renderedComparisons.get(next.name);
-				if (previous !== next || chartMode !== comparisonMode || hours !== comparisonHours) {
-					drawComparison(next.name, next.hue, next.candles, next.volumes, next.fit);
-					renderedComparisons.set(next.name, next);
+			const fit = (seriesChanged && data?.fitContent) || (modeChanged && !!data);
+			const timeScale = chart.timeScale();
+			const followLatest = seriesChanged && data?.followLatest && timeScale.scrollPosition() >= 0;
+			const restoreViewport = fit || followLatest ? null : preserveTimeViewport(timeScale);
+			const { shiftVisibleRangeOnNewBar } = timeScale.options();
+			suppressVisibleRangeLoad = !fit;
+			activeChartMode = chartMode;
+			activeBarSizeHours = hours;
+			try {
+				if (seriesChanged || modeChanged) render(chart, data);
+				timeScale.applyOptions({ shiftVisibleRangeOnNewBar: false });
+				if (comparisonsChanged || modeChanged) {
+					const next = new Set(nextComparisons.map(({ name }) => name));
+					for (const name of comparisons.keys()) if (!next.has(name)) removeComparison(chart, name);
+					const previous = new Map(renderedComparisons?.map((comparison) => [comparison.name, comparison]));
+					for (const comparison of nextComparisons) {
+						if (modeChanged || previous.get(comparison.name) !== comparison) drawComparison(chart, comparison);
+					}
 				}
+				if (layoutChanged) applyIndicatorLayout(nextLayout);
+				else if (seriesChanged) updateIndicatorData();
+				if (fit) rescaleAxes();
+				else restoreViewport?.();
+			} finally {
+				timeScale.applyOptions({ shiftVisibleRangeOnNewBar });
+				suppressVisibleRangeLoad = false;
 			}
-			comparisonMode = chartMode;
-			comparisonHours = hours;
+			renderedSeries = data;
+			renderedComparisons = nextComparisons;
+			renderedLayout = nextLayout;
 		});
 	});
 
@@ -501,6 +433,7 @@
 		const grid = themeColor('--chart-grid');
 		const up = themeColor('--positive');
 		const down = themeColor('--negative');
+		const localized = timeOptions(activeTimeZone);
 
 		priceChart = createChart(container, {
 			height: getChartHeight(),
@@ -523,62 +456,29 @@
 			rightPriceScale: {
 				borderColor: border
 			},
+			localization: localized.localization,
 			timeScale: {
+				...localized.timeScale,
 				borderColor: border,
 				timeVisible: true,
+				secondsVisible: false,
 				rightOffset: INITIAL_RIGHT_OFFSET_BARS
-			},
-			localization: {
-				timeFormatter: createChartTimeFormatter(activeTimeZone)
 			}
 		});
 
-		priceSeries = priceChart.addSeries(CandlestickSeries, {
-			upColor: up,
-			downColor: down,
-			wickUpColor: up,
-			wickDownColor: down,
-			priceLineColor: valueMarker,
-			borderVisible: false
-		});
-
-		highSeries = priceChart.addSeries(LineSeries, {
-			color: themeColor('--chart-range-line'),
-			lineWidth: 1,
-			lastValueVisible: false,
-			priceLineVisible: false,
-			visible: true
-		});
-
-		lowSeries = priceChart.addSeries(LineSeries, {
-			color: themeColor('--chart-range-line'),
-			lineWidth: 1,
-			lastValueVisible: false,
-			priceLineVisible: false,
-			visible: true
-		});
-
-		midpointSeries = priceChart.addSeries(LineSeries, {
-			color: themeColor('--chart-midpoint-line'),
-			lineWidth: 2,
-			lastValueVisible: true,
-			priceLineColor: valueMarker,
-			priceLineVisible: false,
-			title: 'Midpoint',
-			visible: true
+		mainSeries = createPriceSeries(priceChart, {
+			up, down, midpoint: themeColor('--chart-midpoint-line'),
+			range: themeColor('--chart-range-line'), priceLine: valueMarker
 		});
 		syncDrawingManagerAttachment();
 
-		volumeSeries = priceChart.addSeries(
-			HistogramSeries,
-			{
-				priceFormat: { type: 'volume' },
-				priceScaleId: 'right',
-				priceLineColor: valueMarker,
-				title: 'Volume'
-			},
-			1
-		);
+		const volume = priceChart.addSeries(HistogramSeries, {
+			priceFormat: { type: 'volume' },
+			priceScaleId: 'right',
+			priceLineColor: valueMarker,
+			title: 'Volume'
+		}, 1);
+		setVolumeData = createSeriesDataUpdater<VolumePoint>(volume);
 
 		const pricePane = priceChart.panes()[0];
 		const volumePane = priceChart.panes()[1];
@@ -694,11 +594,8 @@
 			indicatorPanes.clear();
 			priceChart?.remove();
 			priceChart = null;
-			priceSeries = null;
-			midpointSeries = null;
-			highSeries = null;
-			lowSeries = null;
-			volumeSeries = null;
+			mainSeries = null;
+			setVolumeData = null;
 		};
 	});
 </script>

@@ -1,4 +1,5 @@
-import type { UTCTimestamp } from 'lightweight-charts';
+import type { CustomSeriesWhitespaceData, UTCTimestamp } from 'lightweight-charts';
+import type { HLCAreaData } from '@tradingview/lwc-plugin-hlc-area-series';
 import { downsampleSeries } from './downsample';
 import type { CandlePoint, MarketSeriesEntry, StockBar, StockInterval, VolumePoint } from './types';
 
@@ -93,23 +94,22 @@ const getStockInterval = (entry: MarketSeriesEntry, currency: string): StockInte
 	};
 };
 
-export const buildRangeLineData = (
-	candles: CandlePoint[]
-): { midpointData: VolumePoint[]; highData: VolumePoint[]; lowData: VolumePoint[] } => {
-	const midpointData: VolumePoint[] = [];
-	const highData: VolumePoint[] = [];
-	const lowData: VolumePoint[] = [];
-
+export const buildRangeLineData = (candles: CandlePoint[], intervalSeconds: number) => {
+	const points: Array<HLCAreaData<UTCTimestamp> | CustomSeriesWhitespaceData<UTCTimestamp>> = [];
+	let previousTime: UTCTimestamp | undefined;
 	for (const candle of candles) {
-		midpointData.push({
+		if (previousTime !== undefined && candle.time - previousTime > intervalSeconds) {
+			points.push({ time: (previousTime + intervalSeconds) as UTCTimestamp });
+		}
+		points.push({
 			time: candle.time,
-			value: (candle.high + candle.low) / 2
+			high: candle.high,
+			low: candle.low,
+			close: (candle.high + candle.low) / 2
 		});
-		highData.push({ time: candle.time, value: candle.high });
-		lowData.push({ time: candle.time, value: candle.low });
+		previousTime = candle.time;
 	}
-
-	return { midpointData, highData, lowData };
+	return points;
 };
 
 export type RawRangeCandle = {
@@ -148,37 +148,25 @@ export const buildChartSeries = (input: {
 	entries: MarketSeriesEntry[];
 	baseCurrency: string;
 	quoteCurrency: string;
-	forcePairReverse: boolean;
-	autoReverseIfQuoteLower: boolean;
+	reversed: boolean;
 	barSizeHours: number;
 }): {
-	autoPairReversed: boolean;
-	shouldReverse: boolean;
 	candles: CandlePoint[];
 	volumes: VolumePoint[];
 	stocks: StockBar[];
 } => {
 	const allEntries = [...input.entries].sort((a, b) => a.timestamp - b.timestamp);
-	const representativeRate = getRepresentativeRate(allEntries, input.baseCurrency, input.quoteCurrency);
-	const autoPairReversed = Boolean(
-		input.autoReverseIfQuoteLower && representativeRate != null && representativeRate < 1
-	);
-	const shouldReverse = input.forcePairReverse || autoPairReversed;
-	const chartBaseCurrency = shouldReverse ? input.quoteCurrency : input.baseCurrency;
-	const chartQuoteCurrency = shouldReverse ? input.baseCurrency : input.quoteCurrency;
-
-	const displayedRepresentativeRate =
-		shouldReverse && representativeRate != null && representativeRate !== 0
-			? 1 / representativeRate
-			: representativeRate;
-	let previousClose: number | null = displayedRepresentativeRate;
+	const chartBaseCurrency = input.reversed ? input.quoteCurrency : input.baseCurrency;
+	const chartQuoteCurrency = input.reversed ? input.baseCurrency : input.quoteCurrency;
+	// Seed the first candle at its own midpoint to keep its open stable across appends.
+	let previousClose: number | null = null;
 	const chartPoints: CandlePoint[] = allEntries
 		.map((entry) => {
 			const bounds = getRatioBounds(
 				entry,
 				chartBaseCurrency,
 				chartQuoteCurrency,
-				previousClose ?? displayedRepresentativeRate
+				previousClose
 			);
 			if (bounds == null) return null;
 
@@ -230,8 +218,6 @@ export const buildChartSeries = (input: {
 			: { candles: chartPoints, volumes: volumePoints, stocks: stockPoints };
 
 	return {
-		autoPairReversed,
-		shouldReverse,
 		candles: aggregated.candles,
 		volumes: aggregated.volumes,
 		stocks: aggregated.stocks
