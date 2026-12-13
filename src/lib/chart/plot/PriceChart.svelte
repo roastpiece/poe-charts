@@ -38,7 +38,7 @@
 	} from '#lib/chart/types.ts';
 
 	const INITIAL_RIGHT_OFFSET_BARS = 12;
-	const priceFormat: PriceFormatCustom = { type: 'custom', minMove: 1e-12, formatter: formatChartPrice };
+	const priceFormat: PriceFormatCustom = { type: 'custom', minMove: 1e-7, formatter: formatChartPrice };
 
 	let {
 		loading, error, mobile, series, comparisons: comparisonData, mode, barSizeHours, timeZone, layout,
