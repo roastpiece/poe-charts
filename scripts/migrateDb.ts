@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { SQL } from 'bun';
 import { closePool, getPool } from '../src/lib/common/db/pool.ts';
 import { createLogger } from '../src/lib/common/logger.ts';
-import { CommandUsageError, runCommand } from './runCommand.ts';
+import { CommandFailableError, CommandUsageError, runCommand } from './runCommand.ts';
 
 const log = createLogger('migrate_database');
 
@@ -135,7 +135,7 @@ async function migrate(direction: 'up' | 'down', count: number): Promise<void> {
 	const client = await getPool().reserve();
 	try {
 		const [lock] = await client`SELECT pg_try_advisory_lock(${MIGRATION_LOCK}::bigint) AS acquired`;
-		if (!lock.acquired) throw new CommandUsageError('Another database migration is already running.');
+		if (!lock.acquired) throw new CommandFailableError('Another database migration is already running.');
 
 		try {
 			await client`
